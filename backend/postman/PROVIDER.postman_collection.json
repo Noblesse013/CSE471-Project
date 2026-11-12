@@ -1,0 +1,782 @@
+{
+  "info": {
+    "name": "UTSHOB A03 - Providers",
+    "description": "Provider management, admin credential review, location search and provider matching. Run `npm run seed:provider:reset` first, start the server (`npm start`, port 1544), then send requests 01 -> 24 in order.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 Create provider",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/providers",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "providers"
+          ]
+        },
+        "description": "Saves the new provider's id into {{newProviderId}} for later requests.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Lakeview Convention\",\n  \"category\": \"venue\",\n  \"email\": \"lakeview{{$timestamp}}@example.com\",\n  \"phone\": \"+8801711000099\",\n  \"description\": \"Lakeside convention hall in Uttara\",\n  \"location\": {\n    \"address\": \"Sector 7, Uttara, Dhaka\",\n    \"area\": \"Uttara\",\n    \"city\": \"Dhaka\",\n    \"lat\": 23.8759,\n    \"lon\": 90.3795\n  },\n  \"capacity\": {\n    \"minGuests\": 50,\n    \"maxGuests\": 500\n  },\n  \"outsideCatering\": {\n    \"allowed\": true,\n    \"fee\": 10000\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const json = pm.response.json();",
+              "if (json.success) pm.collectionVariables.set(\"newProviderId\", json.data._id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 List providers",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/providers?category=venue&credentialStatus=approved",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "providers"
+          ],
+          "query": [
+            {
+              "key": "category",
+              "value": "venue"
+            },
+            {
+              "key": "credentialStatus",
+              "value": "approved"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "03 Get provider by id",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/providers/{{grandHallId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "providers",
+            "{{grandHallId}}"
+          ]
+        }
+      }
+    },
+    {
+      "name": "04 Update provider",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/providers/{{newProviderId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "providers",
+            "{{newProviderId}}"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Lakeview Convention Centre\",\n  \"phone\": \"+8801711000100\",\n  \"location\": {\n    \"area\": \"Uttara Sector 7\"\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "05 Submit credential document",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/providers/{{newProviderId}}/documents",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "providers",
+            "{{newProviderId}}",
+            "documents"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"type\": \"trade_license\",\n  \"url\": \"https://files.example.com/lakeview/trade-license.pdf\",\n  \"fileName\": \"trade-license.pdf\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "06 List packages",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/providers/{{grandHallId}}/packages",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "providers",
+            "{{grandHallId}}",
+            "packages"
+          ]
+        }
+      }
+    },
+    {
+      "name": "07 Create package",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/providers/{{newProviderId}}/packages",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "providers",
+            "{{newProviderId}}",
+            "packages"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Platinum Reception\",\n  \"description\": \"Premium hall setup with dinner\",\n  \"pricingType\": \"per_guest\",\n  \"price\": 1800,\n  \"minGuests\": 100,\n  \"maxGuests\": 400,\n  \"inclusions\": [\n    \"Hall rental\",\n    \"Dinner buffet\",\n    \"Live music\"\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const json = pm.response.json();",
+              "if (json.success) pm.collectionVariables.set(\"newPackageId\", json.data._id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 Update package",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/providers/{{newProviderId}}/packages/{{newPackageId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "providers",
+            "{{newProviderId}}",
+            "packages",
+            "{{newPackageId}}"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"price\": 1650,\n  \"isActive\": true\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "09 Delete package",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/providers/{{newProviderId}}/packages/{{newPackageId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "providers",
+            "{{newProviderId}}",
+            "packages",
+            "{{newPackageId}}"
+          ]
+        }
+      }
+    },
+    {
+      "name": "10 Get capacity",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/providers/{{grandHallId}}/capacity",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "providers",
+            "{{grandHallId}}",
+            "capacity"
+          ]
+        }
+      }
+    },
+    {
+      "name": "11 Update capacity",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/providers/{{newProviderId}}/capacity",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "providers",
+            "{{newProviderId}}",
+            "capacity"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"minGuests\": 50,\n  \"maxGuests\": 600\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "12 Check capacity",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/providers/{{grandHallId}}/capacity/check",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "providers",
+            "{{grandHallId}}",
+            "capacity",
+            "check"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"date\": \"{{eventDate}}\",\n  \"guestCount\": 300,\n  \"shift\": \"evening\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "13 Get availability",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/providers/{{grandHallId}}/availability?from={{availabilityFrom}}&to={{availabilityTo}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "providers",
+            "{{grandHallId}}",
+            "availability"
+          ],
+          "query": [
+            {
+              "key": "from",
+              "value": "{{availabilityFrom}}"
+            },
+            {
+              "key": "to",
+              "value": "{{availabilityTo}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "14 Add blackout date",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/providers/{{newProviderId}}/availability/blackout-dates",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "providers",
+            "{{newProviderId}}",
+            "availability",
+            "blackout-dates"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"date\": \"{{blackoutDate}}\",\n  \"reason\": \"Private family event\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "15 Remove blackout date",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/providers/{{newProviderId}}/availability/blackout-dates/{{blackoutDate}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "providers",
+            "{{newProviderId}}",
+            "availability",
+            "blackout-dates",
+            "{{blackoutDate}}"
+          ]
+        }
+      }
+    },
+    {
+      "name": "16 Update shift",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/providers/{{newProviderId}}/availability/shifts/evening",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "providers",
+            "{{newProviderId}}",
+            "availability",
+            "shifts",
+            "evening"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"startTime\": \"18:00\",\n  \"endTime\": \"23:30\",\n  \"isAvailable\": true\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "17 List notifications",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/providers/{{grandHallId}}/notifications",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "providers",
+            "{{grandHallId}}",
+            "notifications"
+          ]
+        }
+      }
+    },
+    {
+      "name": "18 Mark notifications read",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/providers/{{grandHallId}}/notifications",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "providers",
+            "{{grandHallId}}",
+            "notifications"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"notificationIds\": [\n    \"{{notificationId}}\"\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "19 Admin - list credentials",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "x-user-role",
+            "value": "admin"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/credentials?status=pending",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "admin",
+            "credentials"
+          ],
+          "query": [
+            {
+              "key": "status",
+              "value": "pending"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "20 Admin - get credential",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "x-user-role",
+            "value": "admin"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/credentials/{{elysianId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "admin",
+            "credentials",
+            "{{elysianId}}"
+          ]
+        }
+      }
+    },
+    {
+      "name": "21 Admin - approve credential",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "x-user-role",
+            "value": "admin"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/credentials/{{elysianId}}/approve",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "admin",
+            "credentials",
+            "{{elysianId}}",
+            "approve"
+          ]
+        },
+        "description": "Works once. To repeat, run: npm run seed:provider:reset",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"note\": \"Trade license and NID verified.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "22 Admin - reject credential",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "x-user-role",
+            "value": "admin"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/credentials/{{newProviderId}}/reject",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "admin",
+            "credentials",
+            "{{newProviderId}}",
+            "reject"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"The trade license photo is blurry. Please upload a clearer copy.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "23 Location search (Nominatim)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/locations/search?q=Gulshan&limit=5",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "locations",
+            "search"
+          ],
+          "query": [
+            {
+              "key": "q",
+              "value": "Gulshan"
+            },
+            {
+              "key": "limit",
+              "value": "5"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "24 Search matching providers",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/search/providers?date={{eventDate}}&guests=200&budget=300000&outsideCatering=true",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "search",
+            "providers"
+          ],
+          "query": [
+            {
+              "key": "date",
+              "value": "{{eventDate}}"
+            },
+            {
+              "key": "guests",
+              "value": "200"
+            },
+            {
+              "key": "budget",
+              "value": "300000"
+            },
+            {
+              "key": "outsideCatering",
+              "value": "true"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:1544"
+    },
+    {
+      "key": "grandHallId",
+      "value": "a03b00000000000000000001"
+    },
+    {
+      "key": "spiceGardenId",
+      "value": "a03b00000000000000000002"
+    },
+    {
+      "key": "shahiDawatId",
+      "value": "a03b00000000000000000003"
+    },
+    {
+      "key": "elysianId",
+      "value": "a03b00000000000000000004"
+    },
+    {
+      "key": "notificationId",
+      "value": "a03b00000000000000001102"
+    },
+    {
+      "key": "newProviderId",
+      "value": ""
+    },
+    {
+      "key": "newPackageId",
+      "value": ""
+    },
+    {
+      "key": "eventDate",
+      "value": "2026-12-20"
+    },
+    {
+      "key": "blackoutDate",
+      "value": "2026-12-25"
+    },
+    {
+      "key": "availabilityFrom",
+      "value": "2026-11-20"
+    },
+    {
+      "key": "availabilityTo",
+      "value": "2026-11-30"
+    }
+  ]
+}

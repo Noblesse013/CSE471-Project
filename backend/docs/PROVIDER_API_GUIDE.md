@@ -1,0 +1,357 @@
+# UTSHOB – Assignment 03 API Guide: Service Providers
+
+**Feature:** Provider management (profiles, packages, capacity, availability, notifications), admin credential review, location search (OpenStreetMap Nominatim) and provider matching.
+**Local URL:** `http://localhost:<PORT>` (your `PORT` from `.env`)
+
+> **Security notice:** There is no login yet. Admin routes only check the `x-user-role: admin` header, which anyone can send. These endpoints are for local coursework only. A public version would need real authentication, ownership checks (a provider may only edit itself), rate limiting and HTTPS.
+
+---
+
+## 1. Setup and run
+
+From the `backend` folder:
+
+```powershell
+npm install
+Copy-Item .env.example .env   # only if you have no .env yet; then fill in MONGODB_URI and PORT
+npm test                      # all tests, in-memory MongoDB, never Atlas, never the internet
+npm run seed:provider         # adds the 4 sample providers if they are missing
+npm start
+```
+
+No new environment variables are needed. Location search calls the public Nominatim server and needs internet access when the server runs (but never during tests).
+
+## 2. Seeding and resetting
+
+| Command | What it does |
+|---|---|
+| `npm run seed:provider` | Inserts the 4 sample providers **only if they are missing**. Existing records are left unchanged. |
+| `npm run seed:provider:reset` | Puts **only** those 4 providers back to their starting state (packages, blackout dates, shifts, notifications, credential). |
+
+- Every seeded provider has a fixed `_id` built from the prefix `a03b` and a `seedKey` starting with `a03-provider-`.
+- The seed never drops collections, never runs on server start and never touches providers it did not create (for example ones made with `POST /api/providers`).
+- Blackout dates are set relative to the day you seed (today + 10 and today + 14).
+
+| Provider | `_id` | Category | Credential | Notes |
+|---|---|---|---|---|
+| Grand Hall | `a03b00000000000000000001` | venue | approved | Gulshan, 100–800 guests, allows outside catering (fee 15,000), blackout on today + 10 |
+| Spice Garden | `a03b00000000000000000002` | restaurant | approved | Banani, 20–150 guests, no outside catering, morning shift closed |
+| Shahi Dawat | `a03b00000000000000000003` | caterer | approved | Lalbagh, 50–1500 guests, blackout on today + 14 |
+| Elysian | `a03b00000000000000000004` | event_planner | **pending** | Dhanmondi, 2 documents waiting for review |
+
+Package ids: Grand Hall Silver `a03b00000000000000000101`, Gold `…0102`; Spice Garden Family `…0201`, Corporate `…0202`; Shahi Dawat Kacchi `…0301`, Mughlai `…0302`; Elysian Full Planning `…0401`.
+
+## 3. File structure
+
+```text
+backend/
+├── models/Provider.js                         one model; packages, blackoutDates, shifts, notifications, credential embedded
+├── controllers/providerController.js          profiles, documents, packages, capacity, availability, notifications
+├── controllers/providerAdminController.js     x-user-role check + credential review
+├── controllers/providerSearchController.js    Nominatim location search + provider matching
+├── routes/api/providerRoutes.js               all URLs below
+├── scripts/seedProvider.js                    idempotent seed with --reset
+└── tests/provider.test.js                     38 tests
+```
+
+## 4. Response format
+
+Same as the rest of the API:
+
+```json
+{ "success": true, "data": { } }                       // one item
+{ "success": true, "count": 2, "data": [ ] }           // lists
+{ "success": true, "message": "Package created.", "data": { } }   // 201 on create
+{ "success": false, "error": { "code": "PACKAGE_NOT_FOUND", "message": "Package not found." } }
+```
+
+Dates for availability are calendar days as text: `"YYYY-MM-DD"`. Shift times are 24-hour `"HH:MM"`. Shift names are `morning`, `afternoon`, `evening`. Categories are `venue`, `restaurant`, `caterer`, `event_planner`.
+
+---
+
+## 5. Endpoints
+
+### Profiles
+
+#### `POST /api/providers` – create a provider
+```json
+{
+  "name": "Lakeview Convention",
+  "category": "venue",
+  "email": "info@lakeview.example.com",
+  "phone": "+8801711000099",
+  "description": "Lakeside hall",
+  "location": { "address": "Uttara Sector 7", "area": "Uttara", "city": "Dhaka", "lat": 23.87, "lon": 90.39 },
+  "capacity": { "minGuests": 50, "maxGuests": 500 },
+  "outsideCatering": { "allowed": true, "fee": 10000 }
+}
+```
+Required: `name`, `category`, `email`. New providers get the 3 default shifts, credential status `not_submitted` and a welcome notification. Only `venue`/`restaurant` may set `outsideCatering.allowed: true`.
+**201** → the profile. **400** invalid input. **409** `PROVIDER_EMAIL_TAKEN`.
+
+Profiles never include the `notifications` list; they include `unreadNotifications` (a number) instead.
+
+#### `GET /api/providers` – list
+Optional query: `category`, `credentialStatus` (`not_submitted|pending|approved|rejected`), `city` (exact, case-insensitive), `active` (`true|false`).
+`GET /api/providers?category=venue&credentialStatus=approved` → `{ success, count, data: [...] }`. **400** for invalid filter values.
+
+#### `GET /api/providers/:id` – one profile
+**200**, **400** `INVALID_ID`, **404** `PROVIDER_NOT_FOUND`.
+
+#### `PUT /api/providers/:id` – update profile
+Allowed fields: `name`, `description`, `email`, `phone`, `location` (merged, so you can send only `{ "area": "Gulshan 2" }`), `outsideCatering` (merged), `isActive`.
+```json
+{ "name": "Grand Hall Gulshan", "outsideCatering": { "fee": 20000 } }
+```
+Sending `capacity`, `packages`, `shifts`, `blackoutDates`, `notifications`, `credential` or `category` returns **400** and names the right endpoint. Unknown fields and an empty body are **400**. **404** missing provider. **409** `PROVIDER_EMAIL_TAKEN`.
+
+#### `POST /api/providers/:id/documents` – submit a credential document
+```json
+{ "type": "trade_license", "url": "https://files.example.com/my-license.pdf", "fileName": "my-license.pdf" }
+```
+`type`: `trade_license`, `national_id`, `tax_certificate`, `food_safety_license`, `venue_permit`, `other`. `url` must be `http(s)://` (the file itself is stored elsewhere).
+Sets the credential to `pending` (also after a rejection, which clears the rejection reason) and adds a notification.
+**201** → the credential. **400** bad type/url. **404**. **409** `CREDENTIAL_ALREADY_APPROVED`, `DOCUMENT_ALREADY_SUBMITTED` (same URL).
+
+### Packages
+
+#### `GET /api/providers/:id/packages` (optional `?active=true|false`)
+**200** list, **400** bad `active`, **404**.
+
+#### `POST /api/providers/:id/packages`
+```json
+{
+  "name": "Platinum Reception",
+  "description": "Premium setup",
+  "pricingType": "per_guest",
+  "price": 1800,
+  "minGuests": 300,
+  "maxGuests": 800,
+  "inclusions": ["Live music", "Dinner buffet"],
+  "isActive": true
+}
+```
+`pricingType`: `per_guest` (price × guests) or `flat`. Required: `name`, `pricingType`, `price > 0`.
+**201** → the package. **400** invalid. **404** provider. **409** `PACKAGE_NAME_TAKEN` (case-insensitive, per provider), `PACKAGE_EXCEEDS_CAPACITY` (guest range above the provider's `capacity.maxGuests`).
+
+#### `PUT /api/providers/:id/packages/:packageId`
+Any package field(s), e.g. `{ "price": 1350 }` or `{ "isActive": false }`. Same rules as create, checked against the merged result.
+**200**, **400** (incl. empty body, bad `packageId`), **404** `PACKAGE_NOT_FOUND`, **409** as above.
+
+#### `DELETE /api/providers/:id/packages/:packageId`
+**200** → the removed package. **404** `PACKAGE_NOT_FOUND` (also when deleting twice).
+
+### Capacity
+
+#### `GET /api/providers/:id/capacity`
+```json
+{ "success": true, "data": { "minGuests": 100, "maxGuests": 800 } }
+```
+
+#### `PUT /api/providers/:id/capacity`
+```json
+{ "minGuests": 60, "maxGuests": 2000 }
+```
+Either or both. **200**. **400** non-integers, `minGuests > maxGuests`, empty body. **404**. **409** `CAPACITY_BELOW_PACKAGE` if an active package allows more guests than the new maximum (deactivate or edit it first).
+
+#### `POST /api/providers/:id/capacity/check`
+```json
+{ "date": "2026-12-20", "guestCount": 300, "shift": "evening" }
+```
+`shift` is optional (without it, any open shift counts). Response:
+```json
+{
+  "success": true,
+  "data": {
+    "providerId": "a03b00000000000000000001",
+    "date": "2026-12-20",
+    "guestCount": 300,
+    "shift": "evening",
+    "available": true,
+    "reasons": [],
+    "capacity": { "minGuests": 100, "maxGuests": 800 },
+    "availableShifts": ["evening"]
+  }
+}
+```
+Possible `reasons`: `GUEST_COUNT_BELOW_MINIMUM`, `GUEST_COUNT_ABOVE_MAXIMUM`, `DATE_BLACKED_OUT`, `SHIFT_UNAVAILABLE`, `NO_SHIFT_AVAILABLE`.
+**400** past/invalid date, `guestCount` not a positive integer, unknown shift. **404**. **409** `CAPACITY_NOT_SET` (provider has no `maxGuests` yet).
+
+### Availability
+
+#### `GET /api/providers/:id/availability?from=2026-12-01&to=2026-12-31`
+Defaults: `from` = today, `to` = 30 days. Max range 90 days.
+```json
+{
+  "success": true,
+  "data": {
+    "providerId": "a03b00000000000000000001",
+    "from": "2026-12-01",
+    "to": "2026-12-31",
+    "shifts": [{ "name": "morning", "startTime": "08:00", "endTime": "12:00", "isAvailable": true }],
+    "blackoutDates": [{ "date": "2026-12-16", "reason": "Annual maintenance" }],
+    "calendar": [
+      { "date": "2026-12-16", "available": false, "reason": "DATE_BLACKED_OUT", "availableShifts": [] },
+      { "date": "2026-12-17", "available": true, "reason": null, "availableShifts": ["morning", "afternoon", "evening"] }
+    ]
+  }
+}
+```
+**400** invalid dates, `to` before `from`, range > 90 days. **404**.
+
+#### `POST /api/providers/:id/availability/blackout-dates`
+```json
+{ "date": "2026-12-25", "reason": "Private event" }
+```
+**201** → all blackout dates, sorted. **400** missing/invalid/past date. **404**. **409** `BLACKOUT_DATE_EXISTS`. Two identical requests at the same time add the date only once.
+
+#### `DELETE /api/providers/:id/availability/blackout-dates/:date`
+`DELETE /api/providers/a03b00000000000000000001/availability/blackout-dates/2026-12-25`
+**200** → remaining blackout dates. **400** bad date format. **404** `BLACKOUT_DATE_NOT_FOUND`.
+
+#### `PUT /api/providers/:id/availability/shifts/:shift`
+```json
+{ "startTime": "18:00", "endTime": "23:30", "isAvailable": false }
+```
+Any of the three fields. **200** → the shift. **400** bad time format, `startTime >= endTime`, non-boolean `isAvailable`, empty body. **404** `SHIFT_NOT_FOUND` (not morning/afternoon/evening) or missing provider. **409** `SHIFT_OVERLAP` with another shift.
+
+### Notifications
+
+Created automatically: welcome on sign-up, documents submitted/resubmitted, credential approved, credential rejected (with the reason). The newest 100 are kept.
+
+#### `GET /api/providers/:id/notifications` (optional `?unread=true|false`)
+```json
+{ "success": true, "count": 2, "unreadCount": 1, "data": [ { "_id": "...", "type": "credential", "title": "You are verified", "message": "...", "read": false, "createdAt": "..." } ] }
+```
+Newest first. **400** bad `unread`. **404**.
+
+#### `PUT /api/providers/:id/notifications`
+```json
+{ "notificationIds": ["a03b00000000000000001102"] }
+{ "all": true }
+{ "notificationIds": ["a03b00000000000000001101"], "read": false }
+```
+Send exactly one of `notificationIds` or `all: true`. `read` defaults to `true`.
+**200** → `{ success, message, updated, unreadCount, data }`. **400** neither/both, invalid ids, non-boolean `read`. **404** `NOTIFICATION_NOT_FOUND` (id not owned by this provider).
+
+### Admin credential review
+
+Every admin route needs the header **`x-user-role: admin`**, otherwise **403** `ADMIN_ONLY`. Optional `x-user-name: Rafi` is stored as `reviewedBy` (default `admin`).
+
+#### `GET /api/admin/credentials?status=pending`
+`status`: `pending` (default), `approved`, `rejected`, `not_submitted` or `all`. Oldest submission first.
+```json
+{ "success": true, "count": 1, "data": [ { "providerId": "a03b00000000000000000004", "name": "Elysian", "category": "event_planner", "email": "hello@elysian.example.com", "status": "pending", "documentsCount": 2, "submittedAt": "...", "reviewedAt": null } ] }
+```
+**400** bad status.
+
+#### `GET /api/admin/credentials/:providerId`
+**200** → `{ provider: { _id, name, category, email, phone, location, isActive }, credential: { status, documents, submittedAt, reviewedAt, reviewedBy, reviewNote, rejectionReason } }`. **400**, **404**.
+
+#### `POST /api/admin/credentials/:providerId/approve`
+Optional body `{ "note": "All documents verified." }`.
+**200** → same shape as above, status `approved`; the provider is notified. **404**. **409** `CREDENTIAL_NOT_PENDING` (already approved/rejected, or nothing submitted). If two admins review at the same moment only one succeeds.
+
+#### `POST /api/admin/credentials/:providerId/reject`
+```json
+{ "reason": "The trade license photo is blurry." }
+```
+`reason` is required, 10–1000 characters. **200**, **400**, **404**, **409** `CREDENTIAL_NOT_PENDING`. The provider can upload new documents, which puts it back in the pending queue.
+
+### Location search
+
+#### `GET /api/locations/search?q=Gulshan&limit=5&country=bd`
+Looks up places with OpenStreetMap Nominatim. `q` 2–200 chars (required), `limit` 1–10 (default 5), `country` 2-letter code (default `bd`). Results are cached in memory for 10 minutes (`"source": "cache"`), which keeps us within Nominatim's usage policy (max 1 request/second, identifying `User-Agent`).
+```json
+{
+  "success": true,
+  "count": 1,
+  "source": "nominatim",
+  "data": [
+    {
+      "displayName": "Gulshan, Dhaka, Bangladesh",
+      "lat": 23.7925, "lon": 90.4078,
+      "type": "suburb", "osmType": "relation", "osmId": 123,
+      "location": { "address": "Gulshan, Dhaka, Bangladesh", "area": "Gulshan", "city": "Dhaka", "lat": 23.7925, "lon": 90.4078 }
+    }
+  ]
+}
+```
+`location` has the same shape as a provider's `location`, so the frontend can send it straight to `POST`/`PUT /api/providers`. No matches → `count: 0`.
+**400** invalid query. **502** `GEOCODER_UNAVAILABLE` (network/timeout after 5 s) or `GEOCODER_ERROR` (Nominatim returned an error, e.g. 429).
+
+### Provider matching
+
+#### `GET /api/search/providers`
+All filters are optional:
+
+| Query | Meaning |
+|---|---|
+| `date` | `YYYY-MM-DD`, not in the past. Excludes blackout dates and providers with no open shift. |
+| `shift` | `morning`/`afternoon`/`evening`; needs `date`. That shift must be open. |
+| `guests` | Must fit the provider's `minGuests`–`maxGuests`. Also picks which packages fit. |
+| `budget` | Needs `guests`. At least one package's estimated total must be ≤ budget. |
+| `category` | `venue`, `restaurant`, `caterer`, `event_planner`. |
+| `outsideCatering` | `true` = the customer brings their own caterer: venues/restaurants that don't allow it are excluded, and their outside-catering fee is added to every estimate. Caterers and planners are unaffected. |
+| `area` | Text matched against location area, city or address (case-insensitive). |
+
+Only providers with an **approved** credential and `isActive: true` are ever returned. Estimates: `per_guest` = price × guests (or × the package's `minGuests` when no guest count is given), `flat` = price. Results are sorted by `lowestEstimate` (cheapest first; providers without an estimate last).
+
+`GET /api/search/providers?date=2026-12-20&guests=200&budget=300000&outsideCatering=true`
+```json
+{
+  "success": true,
+  "count": 2,
+  "criteria": { "date": "2026-12-20", "shift": null, "guests": 200, "budget": 300000, "category": null, "outsideCatering": true, "area": null },
+  "data": [
+    {
+      "_id": "a03b00000000000000000003", "name": "Shahi Dawat", "category": "caterer",
+      "availableShifts": ["morning", "afternoon", "evening"],
+      "outsideCateringFee": 0, "lowestEstimate": 110000,
+      "matchingPackages": [
+        { "_id": "a03b00000000000000000301", "name": "Kacchi Biryani Feast", "pricingType": "per_guest", "price": 550, "minGuests": 50, "maxGuests": 1500, "estimatedTotal": 110000 },
+        { "_id": "a03b00000000000000000302", "name": "Royal Mughlai Buffet", "pricingType": "per_guest", "price": 950, "minGuests": 100, "maxGuests": 1500, "estimatedTotal": 190000 }
+      ]
+    },
+    { "_id": "a03b00000000000000000001", "name": "Grand Hall", "category": "venue", "outsideCateringFee": 15000, "lowestEstimate": 165000, "matchingPackages": [ "…" ] }
+  ]
+}
+```
+(Each result also has `description`, `phone`, `location`, `capacity`, `outsideCatering`.) Spice Garden is excluded because it refuses outside caterers; Elysian because it is not approved.
+**400** for any invalid filter, `budget` without `guests`, or `shift` without `date`. No matches is **200** with `count: 0`.
+
+---
+
+## 6. Error codes
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | Missing/invalid body, params or query |
+| 400 | `INVALID_ID` | Malformed provider/package/notification id |
+| 400 | `MALFORMED_JSON` | Body is not valid JSON |
+| 403 | `ADMIN_ONLY` | Admin route without `x-user-role: admin` |
+| 404 | `PROVIDER_NOT_FOUND`, `PACKAGE_NOT_FOUND`, `BLACKOUT_DATE_NOT_FOUND`, `SHIFT_NOT_FOUND`, `NOTIFICATION_NOT_FOUND` | Not found |
+| 404 | `ROUTE_NOT_FOUND` | Unknown `/api` URL |
+| 409 | `PROVIDER_EMAIL_TAKEN` | Email already used by another provider |
+| 409 | `PACKAGE_NAME_TAKEN` | Provider already has a package with that name |
+| 409 | `PACKAGE_EXCEEDS_CAPACITY` | Package guest range above provider capacity |
+| 409 | `CAPACITY_BELOW_PACKAGE` | New max capacity below an active package |
+| 409 | `CAPACITY_NOT_SET` | Capacity check before `maxGuests` is set |
+| 409 | `BLACKOUT_DATE_EXISTS` | Date already blacked out |
+| 409 | `SHIFT_OVERLAP` | Shift times overlap another shift |
+| 409 | `CREDENTIAL_ALREADY_APPROVED` | Uploading documents after approval |
+| 409 | `DOCUMENT_ALREADY_SUBMITTED` | Same document URL uploaded twice |
+| 409 | `CREDENTIAL_NOT_PENDING` | Approve/reject a credential that is not pending |
+| 502 | `GEOCODER_UNAVAILABLE`, `GEOCODER_ERROR` | Nominatim unreachable or returned an error |
+| 500 | `INTERNAL_ERROR` | Unexpected server error |
+
+## 7. Tests
+
+```powershell
+npm test                                                    # every test file (existing + provider)
+node --test --test-concurrency=1 tests/provider.test.js    # only this feature
+```
+
+`tests/provider.test.js` (38 tests) uses `node:test`, a temporary `mongodb-memory-server` database and real HTTP calls to the app. Before each test it clears only the `providers` collection and reruns the seed. Server-side `fetch` is replaced with a stub that throws, so the tests can never reach Nominatim or any other site; location tests install their own fake Nominatim responses.
+
+Covered: seed idempotency and reset; every endpoint's success, 400, 404 and 409 paths; admin header enforcement; credential state transitions (pending → approved/rejected → resubmit); simultaneous approve/reject and simultaneous blackout-date adds; capacity/package consistency; shift overlap; Nominatim request shape, caching and failures; matching by date, shift, guests, budget, category, area and outside-catering rules.

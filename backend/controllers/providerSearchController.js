@@ -1,0 +1,201 @@
+const Provider = require("../models/Provider");
+const { ApiError } = require("../utils/apiResponse");
+const { helpers } = require("./providerController");
+
+const { bad, parseQueryInt, parseQueryBool, requireDate, dayAvailability, escapeRegex } = helpers;
+const { CATEGORIES, HOSTING_CATEGORIES, SHIFT_NAMES } = Provider;
+
+// ================= Location search (OpenStreetMap Nominatim) =================
+
+const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
+// Nominatim's usage policy asks every app to identify itself.
+const USER_AGENT = "UTSHOB-CSE471-Project/1.0 (student coursework)";
+const TIMEOUT_MS = 5000;
+const CACHE_TTL_MS = 10 * 60 * 1000;
+const CACHE_MAX = 200;
+const MAX_LIMIT = 10;
+
+// Repeated searches are answered from memory, which keeps us well inside Nominatim's rate limit.
+const cache = new Map();
+
+function clearLocationCache() {
+  cache.clear();
+}
+
+function toLocation(place) {
+  const a = place.address || {};
+  return {
+    displayName: place.display_name,
+    lat: Number(place.lat),
+    lon: Number(place.lon),
+    type: place.type || null,
+    osmType: place.osm_type || null,
+    osmId: place.osm_id ?? null,
+    // Same shape as a provider's location, so a result can be saved directly.
+    location: {
+      address: place.display_name,
+      area: a.suburb || a.neighbourhood || a.quarter || a.city_district || "",
+      city: a.city || a.town || a.village || a.state_district || a.state || "",
+      lat: Number(place.lat),
+      lon: Number(place.lon)
+    }
+  };
+}
+
+// GET /api/locations/search?q=Gulshan&limit=5&country=bd
+async function searchLocations(req, res) {
+  const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  if (q.length < 2) throw bad("q is required (at least 2 characters).");
+  if (q.length > 200) throw bad("q must be at most 200 characters.");
+  const limit = parseQueryInt(req.query.limit, "limit") ?? 5;
+  if (limit > MAX_LIMIT) throw bad(`limit can be at most ${MAX_LIMIT}.`);
+  const country = req.query.country === undefined ? "bd" : String(req.query.country).toLowerCase();
+  if (!/^[a-z]{2}$/.test(country)) throw bad("country must be a 2-letter country code, e.g. bd.");
+
+  const key = `${q.toLowerCase()}|${limit}|${country}`;
+  const hit = cache.get(key);
+  if (hit && hit.expires > Date.now()) {
+    return res.json({ success: true, count: hit.data.length, source: "cache", data: hit.data });
+  }
+
+  const params = new URLSearchParams({ q, format: "jsonv2", addressdetails: "1", limit: String(limit), countrycodes: country });
+  let response;
+  try {
+    response = await globalThis.fetch(`${NOMINATIM_URL}?${params}`, {
+      headers: { "User-Agent": USER_AGENT, "Accept-Language": "en" },
+      signal: AbortSignal.timeout(TIMEOUT_MS)
+    });
+  } catch {
+    throw new ApiError(502, "GEOCODER_UNAVAILABLE", "The location service could not be reached. Try again later.");
+  }
+  if (!response.ok) {
+    throw new ApiError(502, "GEOCODER_ERROR", `The location service returned an error (HTTP ${response.status}).`);
+  }
+
+  let places;
+  try {
+    places = await response.json();
+  } catch {
+    throw new ApiError(502, "GEOCODER_ERROR", "The location service sent an unreadable response.");
+  }
+  if (!Array.isArray(places)) throw new ApiError(502, "GEOCODER_ERROR", "The location service sent an unexpected response.");
+
+  const data = places.map(toLocation);
+  if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value);
+  cache.set(key, { data, expires: Date.now() + CACHE_TTL_MS });
+  res.json({ success: true, count: data.length, source: "nominatim", data });
+}
+
+// ================= Provider matching =================
+
+// Price of one package for this event, or null if the package cannot serve this guest count.
+function estimatePackage(pkg, provider, guests) {
+  if (!pkg.isActive) return null;
+  const maxGuests = pkg.maxGuests ?? provider.capacity.maxGuests ?? Infinity;
+  if (guests !== undefined && (guests < pkg.minGuests || guests > maxGuests)) return null;
+  const headcount = guests ?? pkg.minGuests;
+  return pkg.pricingType === "per_guest" ? pkg.price * headcount : pkg.price;
+}
+
+// GET /api/search/providers?date=2026-12-20&guests=200&budget=300000&category=venue&outsideCatering=true&shift=evening&area=Gulshan
+async function searchProviders(req, res) {
+  const { category, shift, area } = req.query;
+  if (category !== undefined && !CATEGORIES.includes(category)) {
+    throw bad(`category must be one of: ${CATEGORIES.join(", ")}.`);
+  }
+  if (shift !== undefined && !SHIFT_NAMES.includes(shift)) throw bad(`shift must be one of: ${SHIFT_NAMES.join(", ")}.`);
+  const date = req.query.date === undefined ? undefined : requireDate(req.query.date, "date");
+  if (shift !== undefined && date === undefined) throw bad("shift needs a date.");
+  const guests = parseQueryInt(req.query.guests, "guests");
+  let budget;
+  if (req.query.budget !== undefined) {
+    budget = Number(req.query.budget);
+    if (req.query.budget === "" || !Number.isFinite(budget) || budget <= 0) throw bad("budget must be a number greater than 0.");
+    if (guests === undefined) throw bad("guests is required when budget is given, so the price can be worked out.");
+  }
+  // outsideCatering=true: the customer brings their own caterer, so venues and restaurants must allow it.
+  const outsideCatering = parseQueryBool(req.query.outsideCatering, "outsideCatering");
+  if (area !== undefined && (typeof area !== "string" || area.trim().length < 2)) throw bad("area must be at least 2 characters.");
+
+  // Only verified, active providers are ever shown to customers.
+  const filter = { "credential.status": "approved", isActive: true };
+  if (category) filter.category = category;
+  if (area) {
+    const pattern = new RegExp(escapeRegex(area.trim()), "i");
+    filter.$or = [{ "location.area": pattern }, { "location.city": pattern }, { "location.address": pattern }];
+  }
+  const providers = await Provider.find(filter);
+
+  const results = [];
+  for (const provider of providers) {
+    const hosts = HOSTING_CATEGORIES.includes(provider.category);
+    if (outsideCatering && hosts && !provider.outsideCatering.allowed) continue;
+
+    if (guests !== undefined) {
+      const { minGuests, maxGuests } = provider.capacity;
+      if (maxGuests == null || guests < minGuests || guests > maxGuests) continue;
+    }
+
+    let availableShifts = null;
+    if (date) {
+      const day = dayAvailability(provider, date, shift);
+      if (!day.available) continue;
+      availableShifts = day.availableShifts;
+    }
+
+    const extraFee = outsideCatering && hosts ? provider.outsideCatering.fee : 0;
+    const matchingPackages = [];
+    for (const pkg of provider.packages) {
+      const cost = estimatePackage(pkg, provider, guests);
+      if (cost === null) continue;
+      const estimatedTotal = cost + extraFee;
+      if (budget !== undefined && estimatedTotal > budget) continue;
+      matchingPackages.push({
+        _id: pkg._id,
+        name: pkg.name,
+        pricingType: pkg.pricingType,
+        price: pkg.price,
+        minGuests: pkg.minGuests,
+        maxGuests: pkg.maxGuests,
+        estimatedTotal
+      });
+    }
+    if (budget !== undefined && !matchingPackages.length) continue;
+    matchingPackages.sort((a, b) => a.estimatedTotal - b.estimatedTotal);
+
+    results.push({
+      _id: provider._id,
+      name: provider.name,
+      category: provider.category,
+      description: provider.description,
+      phone: provider.phone,
+      location: provider.location,
+      capacity: provider.capacity,
+      outsideCatering: provider.outsideCatering,
+      availableShifts,
+      outsideCateringFee: extraFee,
+      lowestEstimate: matchingPackages.length ? matchingPackages[0].estimatedTotal : null,
+      matchingPackages
+    });
+  }
+
+  // Cheapest first; providers without a price estimate go last.
+  results.sort((a, b) => (a.lowestEstimate ?? Infinity) - (b.lowestEstimate ?? Infinity) || a.name.localeCompare(b.name));
+
+  res.json({
+    success: true,
+    count: results.length,
+    criteria: {
+      date: date ?? null,
+      shift: shift ?? null,
+      guests: guests ?? null,
+      budget: budget ?? null,
+      category: category ?? null,
+      outsideCatering: outsideCatering ?? null,
+      area: area ? area.trim() : null
+    },
+    data: results
+  });
+}
+
+module.exports = { searchLocations, searchProviders, clearLocationCache };
