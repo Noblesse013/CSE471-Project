@@ -7,14 +7,20 @@ const express = require("express");
 const path = require("path");
 const connectDB = require("./config/db");
 const routes = require("./routes");
+const { apiNotFound, apiErrorHandler } = require("./middleware/apiErrors");
 
 const app = express();
-const port = process.env.PORT || 3000;
+app.use(express.json());
+const port = process.env.PORT || 1024;
 
 app.set("view engine", "ejs");
 app.set("views", path.join(__dirname, "views"));
 app.use(express.static(path.join(__dirname, "public")));
 app.use(routes);
+
+// JSON 404s and errors (including malformed JSON bodies) for /api; pages keep the EJS handlers below.
+app.use("/api", apiNotFound);
+app.use("/api", apiErrorHandler);
 
 app.use((req, res) => {
   res.status(404).render("error", { title: "Not Found", statusCode: 404, message: "Page not found." });
@@ -35,6 +41,9 @@ async function startServer() {
   }
 }
 
-startServer();
+// Tests import the app without connecting to the configured database.
+if (require.main === module) {
+  startServer();
+}
 
 module.exports = app;
