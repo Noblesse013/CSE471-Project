@@ -1,0 +1,121 @@
+const mongoose = require("mongoose");
+
+const EVENT_TYPES = ["wedding", "birthday", "corporate", "religious", "community", "other"];
+const DIVISIONS = ["Dhaka", "Chattogram", "Rajshahi", "Khulna", "Barishal", "Sylhet", "Rangpur", "Mymensingh"];
+const EVENT_STATUSES = ["draft", "published", "completed", "cancelled"];
+const LOCKED_STATUSES = ["completed", "cancelled"];
+
+// draft -> published needs an invitation; published -> completed needs the event date to have passed.
+const STATUS_TRANSITIONS = {
+  draft: ["published", "cancelled"],
+  published: ["completed", "cancelled"],
+  completed: [],
+  cancelled: []
+};
+
+const MENU_CATEGORIES = ["main", "side", "dessert", "drink", "snack"];
+const FOOD_UNITS = ["kg", "litre", "piece", "plate", "bowl", "packet"];
+// Weighed or poured units can be planned in tenths; the rest are whole items.
+const CONTINUOUS_UNITS = ["kg", "litre"];
+const DIETARY_TAGS = ["vegetarian", "vegan", "halal", "gluten_free", "nut_free", "dairy_free", "diabetic"];
+
+const INVITATION_TEMPLATES = ["classic", "floral", "modern", "minimal"];
+const RSVP_RESPONSES = ["yes", "no", "maybe"];
+const MAX_PARTY_SIZE = 10;
+
+const HISTORY_TYPES = ["created", "updated", "status_changed", "invitation_updated", "food_plan_updated"];
+
+const menuItemSchema = new mongoose.Schema({
+  name: { type: String, required: true, trim: true, minlength: 2, maxlength: 80 },
+  category: { type: String, enum: MENU_CATEGORIES, default: "main" },
+  portionPerGuest: {
+    type: Number,
+    required: true,
+    validate: { validator: (v) => v > 0 && v <= 10, message: "portionPerGuest must be more than 0 and at most 10." }
+  },
+  unit: { type: String, enum: FOOD_UNITS, required: true },
+  dietaryTags: { type: [{ type: String, enum: DIETARY_TAGS }], default: [] },
+  // How much the host currently plans to prepare. Updated by PATCH /api/events/:id/food-plan.
+  plannedQuantity: { type: Number, min: 0, default: 0 }
+});
+
+const invitationSchema = new mongoose.Schema(
+  {
+    template: { type: String, enum: INVITATION_TEMPLATES, required: true },
+    message: { type: String, required: true, trim: true, minlength: 10, maxlength: 1000 },
+    rsvpDeadline: { type: Date, required: true },
+    updatedAt: { type: Date, required: true }
+  },
+  { _id: false }
+);
+
+const rsvpSchema = new mongoose.Schema({
+  guestName: { type: String, required: true, trim: true, minlength: 2, maxlength: 80 },
+  // Lower-cased email or phone. One RSVP per contact per event; answering again updates it.
+  contact: { type: String, required: true, trim: true, lowercase: true, maxlength: 120 },
+  response: { type: String, enum: RSVP_RESPONSES, required: true },
+  // How many invited people this reply covers (the guest plus family), whatever the answer.
+  partySize: { type: Number, min: 1, max: MAX_PARTY_SIZE, required: true },
+  dietaryNeeds: { type: [{ type: String, enum: DIETARY_TAGS }], default: [] },
+  respondedAt: { type: Date, required: true },
+  updatedAt: { type: Date, required: true }
+});
+
+const historySchema = new mongoose.Schema({
+  type: { type: String, enum: HISTORY_TYPES, required: true },
+  changes: { type: [{ field: String, from: mongoose.Schema.Types.Mixed, to: mongoose.Schema.Types.Mixed, _id: false }], default: [] },
+  note: { type: String, trim: true, maxlength: 300 },
+  at: { type: Date, default: Date.now, required: true }
+});
+
+const eventSchema = new mongoose.Schema(
+  {
+    title: { type: String, required: true, trim: true, minlength: 3, maxlength: 120 },
+    eventType: { type: String, enum: EVENT_TYPES, required: true },
+    eventDate: { type: Date, required: true },
+    division: { type: String, enum: DIVISIONS, required: true },
+    venue: { type: String, required: true, trim: true, maxlength: 200 },
+    guestCount: { type: Number, required: true, min: 1, max: 5000 },
+    budget: { type: Number, required: true, min: 0 },
+    currency: { type: String, default: "BDT" },
+    // Names of the people sharing the costs (used by the expense split in Feature 2).
+    organizers: {
+      type: [{ type: String, trim: true, minlength: 2, maxlength: 80 }],
+      validate: { validator: (v) => v.length >= 1 && v.length <= 10, message: "organizers must have 1 to 10 names." }
+    },
+    menu: { type: [menuItemSchema], default: [] },
+    dietaryRequirements: { type: [{ type: String, trim: true, maxlength: 120 }], default: [] },
+    status: { type: String, enum: EVENT_STATUSES, default: "draft" },
+    cancellationReason: { type: String, trim: true, maxlength: 300, default: null },
+    invitation: { type: invitationSchema, default: null },
+    rsvps: { type: [rsvpSchema], default: [] },
+    // Headcount the current plannedQuantity values were last calculated for.
+    foodPlan: {
+      headcount: { type: Number, min: 0, default: null },
+      updatedAt: { type: Date, default: null }
+    },
+    history: { type: [historySchema], default: [] },
+    seedKey: { type: String, unique: true, sparse: true }
+  },
+  // optimisticConcurrency: a save fails if another request changed the event after it was read.
+  { timestamps: true, collection: "events", optimisticConcurrency: true }
+);
+
+eventSchema.index({ status: 1, eventDate: 1 });
+eventSchema.index({ division: 1 });
+
+module.exports = mongoose.model("Event", eventSchema);
+Object.assign(module.exports, {
+  EVENT_TYPES,
+  DIVISIONS,
+  EVENT_STATUSES,
+  LOCKED_STATUSES,
+  STATUS_TRANSITIONS,
+  MENU_CATEGORIES,
+  FOOD_UNITS,
+  CONTINUOUS_UNITS,
+  DIETARY_TAGS,
+  INVITATION_TEMPLATES,
+  RSVP_RESPONSES,
+  MAX_PARTY_SIZE
+});

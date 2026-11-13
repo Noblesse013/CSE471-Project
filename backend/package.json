@@ -9,6 +9,8 @@
     "seed": "node scripts/seed.js",
     "seed:assignment": "node scripts/seedAssignment03.js",
     "seed:assignment:reset": "node scripts/seedAssignment03.js --reset",
+    "seed:event": "node scripts/seedEvent.js",
+    "seed:event:reset": "node scripts/seedEvent.js --reset",
     "test": "node --test --test-concurrency=1 \"tests/**/*.test.js\""
   },
   "keywords": [
