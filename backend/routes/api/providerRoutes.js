@@ -4,6 +4,8 @@ const providers = require("../../controllers/providerController");
 const admin = require("../../controllers/providerAdminController");
 const search = require("../../controllers/providerSearchController");
 
+const { authenticate } = require("../../middleware/authenticate");
+
 const router = express.Router();
 
 // Profiles and credential documents
@@ -34,11 +36,11 @@ router.put("/providers/:id/availability/shifts/:shift", asyncHandler(providers.u
 router.get("/providers/:id/notifications", asyncHandler(providers.listNotifications));
 router.put("/providers/:id/notifications", asyncHandler(providers.updateNotifications));
 
-// Admin credential review (header x-user-role: admin)
-router.get("/admin/credentials", admin.requireAdmin, asyncHandler(admin.listCredentials));
-router.get("/admin/credentials/:providerId", admin.requireAdmin, asyncHandler(admin.getCredential));
-router.post("/admin/credentials/:providerId/approve", admin.requireAdmin, asyncHandler(admin.approveCredential));
-router.post("/admin/credentials/:providerId/reject", admin.requireAdmin, asyncHandler(admin.rejectCredential));
+// Admin credential review with a verified bearer principal
+router.get("/admin/credentials", authenticate, admin.requireAdmin, asyncHandler(admin.listCredentials));
+router.get("/admin/credentials/:providerId", authenticate, admin.requireAdmin, asyncHandler(admin.getCredential));
+router.post("/admin/credentials/:providerId/approve", authenticate, admin.requireAdmin, asyncHandler(admin.approveCredential));
+router.post("/admin/credentials/:providerId/reject", authenticate, admin.requireAdmin, asyncHandler(admin.rejectCredential));
 
 // Location lookup and provider matching
 router.get("/locations/search", asyncHandler(search.searchLocations));

@@ -122,7 +122,7 @@ function profileView(provider) {
 }
 
 function notify(provider, type, title, message) {
-  provider.notifications.push({ type, title, message, read: false, createdAt: new Date() });
+  provider.notifications.push({ type, title, message: message.slice(0, 1000), read: false, createdAt: new Date() });
   if (provider.notifications.length > MAX_NOTIFICATIONS) {
     provider.notifications.splice(0, provider.notifications.length - MAX_NOTIFICATIONS);
   }
@@ -180,7 +180,7 @@ function parseOutsideCatering(value, category) {
     result.allowed = value.allowed;
   }
   if (value.fee !== undefined) {
-    if (typeof value.fee !== "number" || !(value.fee >= 0)) throw bad("outsideCatering.fee must be 0 or more.");
+    if (typeof value.fee !== "number" || !Number.isFinite(value.fee) || !(value.fee >= 0)) throw bad("outsideCatering.fee must be 0 or more.");
     result.fee = value.fee;
   }
   if (result.allowed && !HOSTING_CATEGORIES.includes(category)) {
@@ -325,6 +325,8 @@ async function submitDocument(req, res) {
 
   const now = new Date();
   const wasRejected = provider.credential.status === "rejected";
+  // Preserve first submissions/resubmissions, but reject a review racing this read.
+  provider.$where = { "credential.status": provider.credential.status };
   provider.credential.documents.push({ type: body.type, url, fileName, uploadedAt: now });
   provider.credential.status = "pending";
   provider.credential.submittedAt = now;
@@ -355,7 +357,7 @@ function findPackage(provider, packageId) {
 function checkPackage(provider, pkg, packageId = null) {
   if (!pkg.name || pkg.name.length < 2) throw bad("name is required (at least 2 characters).");
   if (!PRICING_TYPES.includes(pkg.pricingType)) throw bad(`pricingType must be one of: ${PRICING_TYPES.join(", ")}.`);
-  if (typeof pkg.price !== "number" || !(pkg.price > 0)) throw bad("price must be a number greater than 0.");
+  if (typeof pkg.price !== "number" || !Number.isFinite(pkg.price) || !(pkg.price > 0)) throw bad("price must be a number greater than 0.");
   if (pkg.maxGuests != null && pkg.minGuests > pkg.maxGuests) throw bad("minGuests cannot be more than maxGuests.");
 
   const duplicate = provider.packages.some(
@@ -546,7 +548,7 @@ async function addBlackoutDate(req, res) {
   // Atomic: two identical requests cannot both add the same date.
   const provider = await Provider.findOneAndUpdate(
     { _id: req.params.id, "blackoutDates.date": { $ne: date } },
-    { $push: { blackoutDates: { date, reason } } },
+    { $push: { blackoutDates: { date, reason } }, $inc: { __v: 1 } },
     { new: true, runValidators: true }
   );
   if (!provider) {
@@ -672,25 +674,40 @@ function escapeRegex(text) {
   return String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function withRevisionRetry(handler, retry = true) {
+  return async (req, res) => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await handler(req, res);
+      } catch (error) {
+        if (!(error instanceof mongoose.Error.VersionError)) throw error;
+        if (!retry || attempt >= 4) {
+          throw new ApiError(409, "PROVIDER_CHANGED", "Provider changed concurrently. Reload and retry.");
+        }
+      }
+    }
+  };
+}
+
 module.exports = {
   createProvider,
   listProviders,
   getProvider,
-  updateProvider,
-  submitDocument,
+  updateProvider: withRevisionRetry(updateProvider),
+  submitDocument: withRevisionRetry(submitDocument, false),
   listPackages,
-  createPackage,
-  updatePackage,
-  deletePackage,
+  createPackage: withRevisionRetry(createPackage),
+  updatePackage: withRevisionRetry(updatePackage),
+  deletePackage: withRevisionRetry(deletePackage),
   getCapacity,
-  updateCapacity,
+  updateCapacity: withRevisionRetry(updateCapacity),
   checkCapacity,
   getAvailability,
   addBlackoutDate,
-  removeBlackoutDate,
-  updateShift,
+  removeBlackoutDate: withRevisionRetry(removeBlackoutDate),
+  updateShift: withRevisionRetry(updateShift),
   listNotifications,
-  updateNotifications,
+  updateNotifications: withRevisionRetry(updateNotifications),
   // helpers reused by the admin and search controllers
   helpers: {
     bad,

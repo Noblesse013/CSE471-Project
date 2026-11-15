@@ -116,7 +116,7 @@ const providerSchema = new mongoose.Schema(
     isActive: { type: Boolean, default: true },
     seedKey: { type: String, unique: true, sparse: true }
   },
-  { timestamps: true, collection: "providers" }
+  { timestamps: true, collection: "providers", optimisticConcurrency: true }
 );
 
 providerSchema.index({ category: 1, "credential.status": 1 });

@@ -15,8 +15,24 @@ const CACHE_TTL_MS = 10 * 60 * 1000;
 const CACHE_MAX = 200;
 const MAX_LIMIT = 10;
 
-// Repeated searches are answered from memory, which keeps us well inside Nominatim's rate limit.
+// Cache hits bypass the shared outbound-start queue.
 const cache = new Map();
+// Shared by all requests in this server process. Deploy one geocoding worker.
+let startQueue = Promise.resolve();
+let lastStart = -Infinity;
+function rateLimitedFetch(url, options) {
+  const request = startQueue.then(async () => {
+    let remaining;
+    while ((remaining = 1000 - (performance.now() - lastStart)) > 0) {
+      await new Promise((resolve) => setTimeout(resolve, Math.ceil(remaining)));
+    }
+    lastStart = performance.now();
+    // Start the timeout only when the outbound request actually starts.
+    return { response: globalThis.fetch(url, { ...options, signal: AbortSignal.timeout(TIMEOUT_MS) }) };
+  });
+  startQueue = request.then(() => undefined, () => undefined);
+  return request.then(({ response }) => response);
+}
 
 function clearLocationCache() {
   cache.clear();
@@ -61,9 +77,8 @@ async function searchLocations(req, res) {
   const params = new URLSearchParams({ q, format: "jsonv2", addressdetails: "1", limit: String(limit), countrycodes: country });
   let response;
   try {
-    response = await globalThis.fetch(`${NOMINATIM_URL}?${params}`, {
-      headers: { "User-Agent": USER_AGENT, "Accept-Language": "en" },
-      signal: AbortSignal.timeout(TIMEOUT_MS)
+    response = await rateLimitedFetch(`${NOMINATIM_URL}?${params}`, {
+      headers: { "User-Agent": USER_AGENT, "Accept-Language": "en" }
     });
   } catch {
     throw new ApiError(502, "GEOCODER_UNAVAILABLE", "The location service could not be reached. Try again later.");
@@ -93,7 +108,8 @@ function estimatePackage(pkg, provider, guests) {
   if (!pkg.isActive) return null;
   const maxGuests = pkg.maxGuests ?? provider.capacity.maxGuests ?? Infinity;
   if (guests !== undefined && (guests < pkg.minGuests || guests > maxGuests)) return null;
-  const headcount = guests ?? pkg.minGuests;
+  const headcount = guests ?? Math.max(pkg.minGuests, provider.capacity.minGuests);
+  if (headcount > maxGuests) return null;
   return pkg.pricingType === "per_guest" ? pkg.price * headcount : pkg.price;
 }
 

@@ -19,7 +19,16 @@ const PR = str(IDS.providers);
 const PK = str(IDS.packages);
 const NT = str(IDS.notifications);
 const MISSING_ID = "0123456789abcdef01234567";
-const ADMIN = { "x-user-role": "admin" };
+const { randomBytes, createHash } = require("node:crypto");
+const token = randomBytes(32).toString("base64url");
+const providerToken = randomBytes(32).toString("base64url");
+const expiredToken = randomBytes(32).toString("base64url");
+process.env.AUTH_PRINCIPALS = JSON.stringify([
+  { tokenHash: createHash("sha256").update(token).digest("hex"), id: "Rafi", role: "admin", expiresAt: "2099-01-01" },
+  { tokenHash: createHash("sha256").update(providerToken).digest("hex"), id: "Provider", role: "provider", expiresAt: "2099-01-01" },
+  { tokenHash: createHash("sha256").update(expiredToken).digest("hex"), id: "Expired", role: "admin", expiresAt: "2000-01-01" }
+]);
+const ADMIN = { authorization: `Bearer ${token}` };
 
 // Calendar dates relative to today, matching the seed (Grand Hall blackout = +10, Shahi Dawat = +14).
 const day = (n) => helpers.addDays(helpers.todayString(), n);
@@ -447,18 +456,24 @@ describe("notifications", () => {
 });
 
 describe("admin credential review", () => {
-  test("every admin route needs x-user-role: admin", async () => {
+  test("every admin route requires authentication and a trusted administrator role", async () => {
     for (const [method, path] of [
       ["GET", "/api/admin/credentials"],
       ["GET", `/api/admin/credentials/${PR.ELYSIAN}`],
       ["POST", `/api/admin/credentials/${PR.ELYSIAN}/approve`],
       ["POST", `/api/admin/credentials/${PR.ELYSIAN}/reject`]
     ]) {
-      const res = await api(method, path, undefined, { headers: { "x-user-role": "provider" } });
-      assert.equal(res.status, 403, `${method} ${path}`);
-      assert.equal(res.body.error.code, "ADMIN_ONLY");
+      const res = await api(method, path, undefined, { headers: { "x-user-role": "admin" } });
+      assert.equal(res.status, 401, `${method} ${path}`);
+      assert.equal(res.body.error.code, "AUTH_REQUIRED");
+      for (const invalid of ["invalid", expiredToken]) {
+        assert.equal((await api(method, path, undefined, { headers: { authorization: `Bearer ${invalid}` } })).status, 401);
+      }
+      const denied = await api(method, path, undefined, { headers: { authorization: `Bearer ${providerToken}`, "x-user-role": "admin" } });
+      assert.equal(denied.status, 403);
+      assert.equal(denied.body.error.code, "ADMIN_ONLY");
     }
-    assert.equal((await api("GET", "/api/admin/credentials")).status, 403);
+    assert.equal((await api("GET", "/api/admin/credentials")).status, 401);
     assert.equal((await Provider.findById(PR.ELYSIAN)).credential.status, "pending");
   });
 
@@ -482,7 +497,7 @@ describe("admin credential review", () => {
   });
 
   test("approve: only pending credentials, once, and the provider is notified", async () => {
-    const res = await api("POST", `/api/admin/credentials/${PR.ELYSIAN}/approve`, { note: "All good" }, { headers: { ...ADMIN, "x-user-name": "Rafi" } });
+    const res = await api("POST", `/api/admin/credentials/${PR.ELYSIAN}/approve`, { note: "All good" }, { headers: { ...ADMIN, "x-user-name": "Spoofed" } });
     assert.equal(res.status, 200);
     assert.equal(res.body.data.credential.status, "approved");
     assert.equal(res.body.data.credential.reviewedBy, "Rafi");
@@ -635,5 +650,121 @@ describe("provider matching", () => {
     assert.equal((await search("guests=10&budget=abc")).status, 400);
     assert.equal((await search("outsideCatering=maybe")).status, 400);
     assert.equal((await search("area=a")).status, 400);
+  });
+});
+
+// Pause both writes after their reads/validation, making stale-revision races deterministic.
+async function raceWrites(operations) {
+  const original = Provider.prototype.save;
+  let arrivals = 0;
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  Provider.prototype.save = async function (...args) {
+    if (++arrivals <= 2) {
+      if (arrivals === 2) release();
+      await gate;
+    }
+    return original.apply(this, args);
+  };
+  try { return await Promise.all(operations.map((operation) => operation())); }
+  finally { Provider.prototype.save = original; }
+}
+
+describe("review regressions", () => {
+  test("maximum length reviews retain full detail and cap notifications atomically", async () => {
+    for (const decision of ["approve", "reject"]) {
+      await Provider.updateOne({ _id: PR.ELYSIAN }, { $set: {
+        "credential.status": "pending",
+        notifications: Array.from({ length: 100 }, () => ({ type: "system", title: "Old", message: "Old" }))
+      } });
+      const text = "x".repeat(1000);
+      const result = await admin("POST", `/api/admin/credentials/${PR.ELYSIAN}/${decision}`, decision === "approve" ? { note: text } : { reason: text });
+      assert.equal(result.status, 200);
+      const saved = await Provider.findById(PR.ELYSIAN);
+      assert.equal(saved.notifications.length, 100);
+      assert.equal(saved.notifications.at(-1).message.length, 1000);
+      assert.equal(decision === "approve" ? saved.credential.reviewNote : saved.credential.rejectionReason, text);
+    }
+  });
+
+  test("a review committed after a submission read prevents the stale submission", async () => {
+    const original = Provider.prototype.save;
+    let intercepted = false;
+    Provider.prototype.save = async function (...args) {
+      if (!intercepted) {
+        intercepted = true;
+        assert.equal((await admin("POST", `/api/admin/credentials/${PR.ELYSIAN}/approve`)).status, 200);
+      }
+      return original.apply(this, args);
+    };
+    try {
+      const result = await api("POST", `/api/providers/${PR.ELYSIAN}/documents`, { type: "other", url: "https://files.example.com/race.pdf" });
+      assert.equal(result.status, 409);
+      const saved = await Provider.findById(PR.ELYSIAN);
+      assert.equal(saved.credential.status, "approved");
+      assert.equal(saved.credential.documents.length, 2);
+    } finally { Provider.prototype.save = original; }
+  });
+
+  test("concurrent package creates and renames retain case-insensitive uniqueness", async () => {
+    const path = `/api/providers/${PR.GRAND_HALL}/packages`;
+    const results = await raceWrites(["Unique", "UNIQUE"].map((name) => () => api("POST", path, { name, pricingType: "flat", price: 1 })));
+    assert.deepEqual(results.map((r) => r.status).sort(), [201, 409]);
+    assert.equal(results.find((r) => r.status === 409).body.error.code, "PACKAGE_NAME_TAKEN");
+    const saved = await Provider.findById(PR.GRAND_HALL);
+    const renames = await raceWrites(saved.packages.slice(0, 2).map((pkg) => () => api("PUT", `${path}/${pkg._id}`, { name: "Same rename" })));
+    assert.deepEqual(renames.map((r) => r.status).sort(), [200, 409]);
+    assert.equal(renames.find((r) => r.status === 409).body.error.code, "PACKAGE_NAME_TAKEN");
+  });
+
+  test("capacity and package writers revalidate their shared revision", async () => {
+    const created = await newProvider({ capacity: { minGuests: 1, maxGuests: 500 } });
+    const path = `/api/providers/${created.body.data._id}`;
+    const results = await raceWrites([
+      () => api("PUT", `${path}/capacity`, { maxGuests: 100 }),
+      () => api("POST", `${path}/packages`, { name: "Large", pricingType: "flat", price: 1, maxGuests: 200 })
+    ]);
+    assert.equal(results.filter((r) => r.status === 409).length, 1);
+    const saved = await Provider.findById(created.body.data._id);
+    assert.ok(saved.packages.every((p) => !p.isActive || (p.maxGuests ?? p.minGuests) <= saved.capacity.maxGuests));
+  });
+
+  test("concurrent changes to different shifts cannot introduce overlap", async () => {
+    const path = `/api/providers/${PR.GRAND_HALL}/availability/shifts`;
+    const results = await raceWrites([
+      () => api("PUT", `${path}/morning`, { endTime: "12:45" }),
+      () => api("PUT", `${path}/afternoon`, { startTime: "12:30" })
+    ]);
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+    assert.equal(results.find((r) => r.status === 409).body.error.code, "SHIFT_OVERLAP");
+  });
+
+  test("numeric overflow is rejected for price and outside catering fee", async () => {
+    assert.equal((await api("POST", `/api/providers/${PR.GRAND_HALL}/packages`, undefined,
+      { raw: '{"name":"Overflow","pricingType":"flat","price":1e400}' })).status, 400);
+    assert.equal((await api("PUT", `/api/providers/${PR.GRAND_HALL}`, undefined,
+      { raw: '{"outsideCatering":{"fee":1e400}}' })).status, 400);
+  });
+
+  test("unspecified guests respect provider minimum and exclude impossible packages", async () => {
+    await Provider.updateOne({ _id: PR.GRAND_HALL }, { $set: { "capacity.minGuests": 100, packages: [
+      { name: "Fits", pricingType: "per_guest", price: 10, minGuests: 1, maxGuests: 200 },
+      { name: "Too small", pricingType: "flat", price: 10, minGuests: 1, maxGuests: 50 }
+    ] } });
+    const result = await api("GET", "/api/search/providers");
+    const hall = result.body.data.find((p) => p._id === PR.GRAND_HALL);
+    assert.deepEqual(hall.matchingPackages.map((p) => p.name), ["Fits"]);
+    assert.equal(hall.lowestEstimate, 1000);
+  });
+
+  test("concurrent uncached geocoding starts are spaced and cached hits bypass the queue", async () => {
+    const starts = [];
+    globalThis.fetch = async () => { starts.push(performance.now()); return { ok: true, json: async () => [] }; };
+    await api("GET", "/api/locations/search?q=Cached");
+    const requests = ["First", "Second", "Third"].map((q) => api("GET", `/api/locations/search?q=${q}`));
+    assert.equal((await api("GET", "/api/locations/search?q=Cached")).body.source, "cache");
+    await Promise.all(requests);
+    assert.equal(starts.length, 4);
+    for (let i = 1; i < starts.length; i++) assert.ok(starts[i] - starts[i - 1] >= 1000);
   });
 });

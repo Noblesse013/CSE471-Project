@@ -2,19 +2,18 @@ const Provider = require("../models/Provider");
 const { ApiError } = require("../utils/apiResponse");
 const { helpers } = require("./providerController");
 
-const { bad, requireBody, optionalString, requireObjectId, findProvider, notify } = helpers;
-const { CREDENTIAL_STATUSES } = Provider;
+const { bad, requireBody, optionalString, requireObjectId, findProvider } = helpers;
+const { CREDENTIAL_STATUSES, MAX_NOTIFICATIONS } = Provider;
 
-// There is no login yet: admin routes trust the x-user-role header. Replace with real auth later.
+// Authentication middleware establishes this principal from server configuration.
 function requireAdmin(req, res, next) {
-  const role = String(req.get("x-user-role") || "").trim().toLowerCase();
-  if (role !== "admin") return next(new ApiError(403, "ADMIN_ONLY", "This endpoint needs the header x-user-role: admin."));
+  if (!req.principal) return next(new ApiError(401, "AUTH_REQUIRED", "A valid bearer token is required."));
+  if (req.principal.role !== "admin") return next(new ApiError(403, "ADMIN_ONLY", "Administrator access required."));
   next();
 }
 
 function reviewerName(req) {
-  const name = String(req.get("x-user-name") || "").trim();
-  return name ? name.slice(0, 100) : "admin";
+  return req.principal.id;
 }
 
 function credentialSummary(provider) {
@@ -67,7 +66,7 @@ async function getCredential(req, res) {
 
 // Only a pending credential can be reviewed. The status check and the update happen in one
 // database operation, so two admins clicking at the same time cannot both review it.
-async function review(req, decision, extra) {
+async function review(req, decision, extra, title, message) {
   requireObjectId(req.params.providerId, "provider id");
   const now = new Date();
   const set = {
@@ -78,7 +77,11 @@ async function review(req, decision, extra) {
   };
   const provider = await Provider.findOneAndUpdate(
     { _id: req.params.providerId, "credential.status": "pending" },
-    { $set: set },
+    {
+      $set: set,
+      $inc: { __v: 1 },
+      $push: { notifications: { $each: [{ type: "credential", title, message: message.slice(0, 1000), read: false, createdAt: now }], $slice: -MAX_NOTIFICATIONS } }
+    },
     { new: true, runValidators: true }
   );
   if (!provider) {
@@ -96,10 +99,8 @@ async function review(req, decision, extra) {
 async function approveCredential(req, res) {
   const body = req.body === undefined ? {} : requireBody(req);
   const note = optionalString(body, "note", { max: 1000 }) ?? "";
-  const provider = await review(req, "approved", { "credential.reviewNote": note, "credential.rejectionReason": "" });
-
-  notify(provider, "credential", "You are verified", note ? `Your documents were approved. Note: ${note}` : "Your documents were approved.");
-  await provider.save();
+  const provider = await review(req, "approved", { "credential.reviewNote": note, "credential.rejectionReason": "" },
+    "You are verified", note ? `Your documents were approved. Note: ${note}` : "Your documents were approved.");
   res.json({ success: true, message: "Credential approved.", data: credentialDetail(provider) });
 }
 
@@ -107,10 +108,8 @@ async function approveCredential(req, res) {
 async function rejectCredential(req, res) {
   const body = requireBody(req);
   const reason = optionalString(body, "reason", { required: true, min: 10, max: 1000 });
-  const provider = await review(req, "rejected", { "credential.rejectionReason": reason, "credential.reviewNote": "" });
-
-  notify(provider, "credential", "Documents rejected", `Reason: ${reason} Please upload corrected documents.`);
-  await provider.save();
+  const provider = await review(req, "rejected", { "credential.rejectionReason": reason, "credential.reviewNote": "" },
+    "Documents rejected", `Reason: ${reason} Please upload corrected documents.`);
   res.json({ success: true, message: "Credential rejected.", data: credentialDetail(provider) });
 }
 

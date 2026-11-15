@@ -1,9 +1,13 @@
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:299058fac75b382a844a1775339c7cd01a6670c140313d18bd00127bac1fcf80 -->
+
 # UTSHOB – Assignment 03 API Guide: Service Providers
 
 **Feature:** Provider management (profiles, packages, capacity, availability, notifications), admin credential review, location search (OpenStreetMap Nominatim) and provider matching.
 **Local URL:** `http://localhost:<PORT>` (your `PORT` from `.env`)
 
-> **Security notice:** There is no login yet. Admin routes only check the `x-user-role: admin` header, which anyone can send. These endpoints are for local coursework only. A public version would need real authentication, ownership checks (a provider may only edit itself), rate limiting and HTTPS.
+> **Authentication:** Admin routes require a verified bearer token configured by the server operator (see below). Provider mutation routes still lack ownership checks and are intended for local coursework. Use HTTPS when transmitting bearer tokens.
 
 ---
 
@@ -19,7 +23,7 @@ npm run seed:provider         # adds the 4 sample providers if they are missing
 npm start
 ```
 
-No new environment variables are needed. Location search calls the public Nominatim server and needs internet access when the server runs (but never during tests).
+Configure `AUTH_PRINCIPALS` to enable administrator access. Location search calls the public Nominatim server and needs internet access when the server runs (but never during tests).
 
 ## 2. Seeding and resetting
 
@@ -47,7 +51,7 @@ Package ids: Grand Hall Silver `a03b00000000000000000101`, Gold `…0102`; Spice
 backend/
 ├── models/Provider.js                         one model; packages, blackoutDates, shifts, notifications, credential embedded
 ├── controllers/providerController.js          profiles, documents, packages, capacity, availability, notifications
-├── controllers/providerAdminController.js     x-user-role check + credential review
+├── controllers/providerAdminController.js     authenticated role check + credential review
 ├── controllers/providerSearchController.js    Nominatim location search + provider matching
 ├── routes/api/providerRoutes.js               all URLs below
 ├── scripts/seedProvider.js                    idempotent seed with --reset
@@ -236,7 +240,11 @@ Send exactly one of `notificationIds` or `all: true`. `read` defaults to `true`.
 
 ### Admin credential review
 
-Every admin route needs the header **`x-user-role: admin`**, otherwise **403** `ADMIN_ONLY`. Optional `x-user-name: Rafi` is stored as `reviewedBy` (default `admin`).
+Every admin route requires **`Authorization: Bearer <token>`**. Missing, unknown or expired tokens return **401** `AUTH_REQUIRED`; authenticated non-admin principals receive **403** `ADMIN_ONLY`. Both `x-user-role` and `x-user-name` are ignored. The server-configured principal `id` is stored as `reviewedBy`.
+
+The trusted principal registry is the server environment variable `AUTH_PRINCIPALS`, a JSON array of `{ "tokenHash": "<64 lowercase hex characters>", "id": "<reviewer identity, 1–100 characters>", "role": "admin", "expiresAt": "<ISO timestamp>" }`. Supported roles are `admin` and `provider`. An absent registry denies all tokens; malformed configuration returns **503** `AUTH_UNAVAILABLE`. Keep this configuration under operator control, never populate it from request data.
+
+Provision each token offline using `crypto.randomBytes(32).toString("base64url")` in Node, store its SHA-256 hex digest as `tokenHash`, and securely deliver the original token to its principal. Set an explicit expiry. Remove an entry to revoke it or replace its hash to rotate it. Tokens are opaque credentials, not self-asserted role claims; there is no public issuance endpoint. Never commit actual tokens. Postman uses the local `adminToken` variable.
 
 #### `GET /api/admin/credentials?status=pending`
 `status`: `pending` (default), `approved`, `rejected`, `not_submitted` or `all`. Oldest submission first.
@@ -261,7 +269,7 @@ Optional body `{ "note": "All documents verified." }`.
 ### Location search
 
 #### `GET /api/locations/search?q=Gulshan&limit=5&country=bd`
-Looks up places with OpenStreetMap Nominatim. `q` 2–200 chars (required), `limit` 1–10 (default 5), `country` 2-letter code (default `bd`). Results are cached in memory for 10 minutes (`"source": "cache"`), which keeps us within Nominatim's usage policy (max 1 request/second, identifying `User-Agent`).
+Looks up places with OpenStreetMap Nominatim. `q` 2–200 chars (required), `limit` 1–10 (default 5), `country` 2-letter code (default `bd`). Results are cached in memory for 10 minutes (`"source": "cache"`). Cache hits return before reserving a slot. A shared process-wide queue spaces actual outbound starts by at least one second, including after errors; queued time does not consume the five-second fetch timeout. The identifying `User-Agent` is retained. Run one geocoding worker: multiple server processes require a shared external limiter before scaling this endpoint.
 ```json
 {
   "success": true,
@@ -329,7 +337,10 @@ Only providers with an **approved** credential and `isActive: true` are ever ret
 | 400 | `VALIDATION_ERROR` | Missing/invalid body, params or query |
 | 400 | `INVALID_ID` | Malformed provider/package/notification id |
 | 400 | `MALFORMED_JSON` | Body is not valid JSON |
-| 403 | `ADMIN_ONLY` | Admin route without `x-user-role: admin` |
+| 401 | `AUTH_REQUIRED` | Missing, invalid or expired bearer token |
+| 403 | `ADMIN_ONLY` | Authenticated principal is not an administrator |
+| 503 | `AUTH_UNAVAILABLE` | Malformed authentication configuration |
+| 409 | `PROVIDER_CHANGED` | Concurrent modification; reload and retry |
 | 404 | `PROVIDER_NOT_FOUND`, `PACKAGE_NOT_FOUND`, `BLACKOUT_DATE_NOT_FOUND`, `SHIFT_NOT_FOUND`, `NOTIFICATION_NOT_FOUND` | Not found |
 | 404 | `ROUTE_NOT_FOUND` | Unknown `/api` URL |
 | 409 | `PROVIDER_EMAIL_TAKEN` | Email already used by another provider |
@@ -352,6 +363,9 @@ npm test                                                    # every test file (e
 node --test --test-concurrency=1 tests/provider.test.js    # only this feature
 ```
 
-`tests/provider.test.js` (38 tests) uses `node:test`, a temporary `mongodb-memory-server` database and real HTTP calls to the app. Before each test it clears only the `providers` collection and reruns the seed. Server-side `fetch` is replaced with a stub that throws, so the tests can never reach Nominatim or any other site; location tests install their own fake Nominatim responses.
+`tests/provider.test.js` uses `node:test`, a temporary `mongodb-memory-server` database and real HTTP calls to the app. Before each test it clears only the `providers` collection and reruns the seed. Server-side `fetch` is replaced with a stub that throws, so the tests can never reach Nominatim or any other site; location tests install their own fake Nominatim responses.
 
-Covered: seed idempotency and reset; every endpoint's success, 400, 404 and 409 paths; admin header enforcement; credential state transitions (pending → approved/rejected → resubmit); simultaneous approve/reject and simultaneous blackout-date adds; capacity/package consistency; shift overlap; Nominatim request shape, caching and failures; matching by date, shift, guests, budget, category, area and outside-catering rules.
+Covered: seed idempotency and reset; every endpoint's success, 400, 404 and 409 paths; bearer authentication and administrator role enforcement; credential state transitions (pending → approved/rejected → resubmit); simultaneous approve/reject and simultaneous blackout-date adds; capacity/package consistency; shift overlap; Nominatim request shape, caching and failures; matching by date, shift, guests, budget, category, area and outside-catering rules.
+
+
+<!-- /coderabbit-ai-generated:v1 -->
