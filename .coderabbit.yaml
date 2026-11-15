@@ -1,0 +1,9 @@
+language: en-US
+
+reviews:
+  auto_review:
+    enabled: true
+  in_progress_fortune: true
+
+chat:
+  art: true
