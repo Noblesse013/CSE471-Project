@@ -1,0 +1,477 @@
+// Feature 1 - Event planning: events, invitations, RSVPs and the food plan.
+const Event = require("../models/Event");
+const Expense = require("../models/Expense");
+const { ApiError } = require("../utils/apiResponse");
+const {
+  fail,
+  withPrefix,
+  isPlainObject,
+  requireObjectBody,
+  rejectUnknownFields,
+  readString,
+  readNumber,
+  readMoney,
+  readDate,
+  readEnum,
+  readStringArray,
+  readQueryEnum,
+  findEvent,
+  saveEvent,
+  escapeRegex
+} = require("../utils/eventHelpers");
+
+const {
+  EVENT_TYPES, DIVISIONS, EVENT_STATUSES, LOCKED_STATUSES, STATUS_TRANSITIONS, MENU_CATEGORIES,
+  FOOD_UNITS, CONTINUOUS_UNITS, DIETARY_TAGS, INVITATION_TEMPLATES, RSVP_RESPONSES, MAX_PARTY_SIZE
+} = Event;
+
+const EVENT_FIELDS = ["title", "eventType", "eventDate", "division", "venue", "guestCount", "budget", "organizers", "menu", "dietaryRequirements"];
+const REQUIRED_ON_CREATE = ["title", "eventType", "eventDate", "division", "venue", "guestCount", "budget", "organizers"];
+const FIELD_HINTS = {
+  status: "Change the status with PATCH /api/events/:id/status.",
+  invitation: "Customize the invitation with PUT /api/events/:id/invitation.",
+  rsvps: "Guests reply with POST /api/events/:id/rsvps.",
+  foodPlan: "Update the food plan with PATCH /api/events/:id/food-plan."
+};
+const MENU_ITEM_FIELDS = ["name", "category", "portionPerGuest", "unit", "dietaryTags"];
+const PLACEHOLDERS = ["guest", "title", "date", "venue", "deadline"];
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// ---------- helpers ----------
+
+function readDivision(body, required) {
+  const value = body.division;
+  if (value === undefined || value === null || value === "") {
+    if (required) fail("division is required.");
+    return undefined;
+  }
+  const match = typeof value === "string" && DIVISIONS.find((d) => d.toLowerCase() === value.trim().toLowerCase());
+  if (!match) fail(`division must be one of Bangladesh's eight divisions: ${DIVISIONS.join(", ")}.`);
+  return match;
+}
+
+function readMenu(value) {
+  if (!Array.isArray(value) || value.length > 30) fail("menu must be a list of up to 30 items.");
+  const menu = value.map((item, i) => withPrefix(`menu[${i}]`, () => {
+    if (!isPlainObject(item)) fail("each menu item must be an object.");
+    rejectUnknownFields(item, MENU_ITEM_FIELDS);
+    return {
+      name: readString(item, "name", { required: true, min: 2, max: 80 }),
+      category: readEnum(item, "category", MENU_CATEGORIES) || "main",
+      portionPerGuest: readNumber(item, "portionPerGuest", { required: true, positive: true, max: 10 }),
+      unit: readEnum(item, "unit", FOOD_UNITS, { required: true }),
+      dietaryTags: readStringArray(item, "dietaryTags", { maxItems: DIETARY_TAGS.length, values: DIETARY_TAGS }) || []
+    };
+  }));
+  if (new Set(menu.map((m) => m.name.toLowerCase())).size !== menu.length) fail("menu item names must be unique.");
+  return menu;
+}
+
+// Validates a create (partial = false) or update (partial = true) body and returns only the fields sent.
+function parseEventFields(body, { partial }) {
+  requireObjectBody(body);
+  rejectUnknownFields(body, EVENT_FIELDS, FIELD_HINTS);
+  const need = (field) => (partial ? Object.hasOwn(body, field) : REQUIRED_ON_CREATE.includes(field));
+  const fields = {
+    title: readString(body, "title", { required: need("title"), min: 3, max: 120 }),
+    eventType: readEnum(body, "eventType", EVENT_TYPES, { required: need("eventType") }),
+    eventDate: readDate(body, "eventDate", { required: need("eventDate"), future: true }),
+    division: readDivision(body, need("division")),
+    venue: readString(body, "venue", { required: need("venue"), min: 3, max: 200 }),
+    guestCount: readNumber(body, "guestCount", { required: need("guestCount"), integer: true, min: 1, max: 5000 }),
+    budget: readMoney(body, "budget", { required: need("budget"), allowZero: true }),
+    organizers: readStringArray(body, "organizers", { required: need("organizers"), minItems: 1, maxItems: 10, maxLength: 80 }),
+    menu: Object.hasOwn(body, "menu") ? readMenu(body.menu) : undefined,
+    dietaryRequirements: readStringArray(body, "dietaryRequirements", { required: need("dietaryRequirements"), maxItems: 20 })
+  };
+  return Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
+}
+
+function assertEditable(event) {
+  if (LOCKED_STATUSES.includes(event.status)) {
+    throw new ApiError(409, "EVENT_LOCKED", `This event is ${event.status} and can no longer be changed.`);
+  }
+}
+
+// kg and litre are planned in tenths; plates, pieces etc. in whole numbers. Always rounded up.
+function quantityFor(item, headcount) {
+  const raw = Number((item.portionPerGuest * headcount).toFixed(6));
+  return CONTINUOUS_UNITS.includes(item.unit) ? Math.ceil(raw * 10) / 10 : Math.ceil(raw);
+}
+
+function rsvpStatusOf(event, now) {
+  if (event.invitation && event.invitation.rsvpDeadline <= now) return "closed";
+  if (event.status === "published" && event.invitation) return "open";
+  return "not_open";
+}
+
+// Head counts are in people: each reply covers partySize people.
+function rsvpSummary(event, now = new Date()) {
+  const people = { yes: 0, maybe: 0, no: 0 };
+  for (const r of event.rsvps) people[r.response] += r.partySize;
+  return {
+    expectedGuests: event.guestCount,
+    replies: event.rsvps.length,
+    attending: people.yes,
+    maybe: people.maybe,
+    declined: people.no,
+    awaitingReply: Math.max(0, event.guestCount - people.yes - people.maybe - people.no),
+    rsvpStatus: rsvpStatusOf(event, now)
+  };
+}
+
+// While RSVPs are open, guests who have not replied yet are still planned for.
+// After the deadline only "yes" and "maybe" replies count.
+function buildFoodPlan(event, now = new Date()) {
+  const rsvp = rsvpSummary(event, now);
+  const countAwaiting = rsvp.rsvpStatus !== "closed";
+  const headcount = rsvp.attending + rsvp.maybe + (countAwaiting ? rsvp.awaitingReply : 0);
+
+  const items = event.menu.map((item) => {
+    const recommendedQuantity = quantityFor(item, headcount);
+    return {
+      menuItemId: item._id,
+      name: item.name,
+      unit: item.unit,
+      portionPerGuest: item.portionPerGuest,
+      plannedQuantity: item.plannedQuantity,
+      recommendedQuantity,
+      change: Math.round((recommendedQuantity - item.plannedQuantity) * 10) / 10
+    };
+  });
+
+  const needs = {};
+  for (const r of event.rsvps) {
+    if (r.response === "no") continue;
+    for (const need of r.dietaryNeeds) needs[need] = (needs[need] || 0) + r.partySize;
+  }
+  const dietaryNeeds = Object.entries(needs).map(([need, guests]) => ({
+    need,
+    guests,
+    servedBy: event.menu.filter((m) => m.dietaryTags.includes(need)).map((m) => m.name)
+  }));
+
+  return {
+    eventId: event._id,
+    eventStatus: event.status,
+    headcount,
+    headcountRule: countAwaiting
+      ? "attending + maybe + awaiting reply (RSVPs are not closed yet)"
+      : "attending + maybe (the RSVP deadline has passed)",
+    lastPlannedFor: event.foodPlan.headcount,
+    needsUpdate: items.some((i) => i.change !== 0),
+    rsvp,
+    items,
+    dietaryNeeds,
+    unmetDietaryNeeds: dietaryNeeds.filter((d) => d.servedBy.length === 0).map((d) => d.need)
+  };
+}
+
+function withSummary(event) {
+  return { ...event.toObject(), rsvpSummary: rsvpSummary(event) };
+}
+
+function formatDhaka(date) {
+  return new Date(date).toLocaleString("en-GB", { timeZone: "Asia/Dhaka", dateStyle: "full", timeStyle: "short" });
+}
+
+function renderInvitation(event, guestName) {
+  const values = {
+    guest: guestName,
+    title: event.title,
+    date: formatDhaka(event.eventDate),
+    venue: event.venue,
+    deadline: formatDhaka(event.invitation.rsvpDeadline)
+  };
+  return event.invitation.message.replace(/\{(\w+)\}/g, (_, key) => values[key]);
+}
+
+function readContact(body) {
+  const raw = readString(body, "contact", { required: true, min: 5, max: 120 });
+  if (EMAIL.test(raw)) return raw.toLowerCase();
+  const phone = raw.replace(/[\s-]/g, "");
+  if (/^\+?\d{7,15}$/.test(phone)) return phone;
+  return fail("contact must be an email address or a phone number.");
+}
+
+// ---------- API 1 - POST /api/events ----------
+async function createEvent(req, res) {
+  const fields = parseEventFields(req.body, { partial: false });
+  const now = new Date();
+  const menu = (fields.menu || []).map((item) => ({ ...item, plannedQuantity: quantityFor(item, fields.guestCount) }));
+
+  const event = await Event.create({
+    ...fields,
+    menu,
+    status: "draft",
+    foodPlan: { headcount: fields.guestCount, updatedAt: now },
+    history: [{ type: "created", note: "Event created as a draft.", at: now }]
+  });
+  res.status(201).json({ success: true, message: "Event created as a draft.", data: withSummary(event) });
+}
+
+// ---------- API 2 - GET /api/events?status=published&division=Dhaka&q=wedding&upcoming=true ----------
+async function listEvents(req, res) {
+  const status = readQueryEnum(req.query, "status", EVENT_STATUSES);
+  const eventType = readQueryEnum(req.query, "eventType", EVENT_TYPES);
+  const division = readQueryEnum(req.query, "division", DIVISIONS);
+  const upcoming = readQueryEnum(req.query, "upcoming", ["true", "false"]);
+  const { q } = req.query;
+  if (q !== undefined && (typeof q !== "string" || q.trim().length < 2 || q.length > 100)) {
+    fail("q must be 2 to 100 characters.");
+  }
+
+  const filter = {};
+  if (status) filter.status = status;
+  if (eventType) filter.eventType = eventType;
+  if (division) filter.division = division;
+  if (upcoming === "true") filter.eventDate = { $gte: new Date() };
+  if (q) filter.title = { $regex: escapeRegex(q.trim()), $options: "i" };
+
+  const events = await Event.find(filter).sort({ eventDate: 1 });
+  const data = events.map((event) => {
+    const { rsvps, history, ...rest } = event.toObject();
+    return { ...rest, rsvpSummary: rsvpSummary(event) };
+  });
+  res.json({ success: true, count: data.length, data });
+}
+
+// ---------- API 3 - GET /api/events/:id ----------
+async function getEvent(req, res) {
+  const event = await findEvent(req.params.id);
+  res.json({ success: true, data: withSummary(event) });
+}
+
+// ---------- API 4 - PATCH /api/events/:id   (edit details, reschedule, change guests/budget/menu) ----------
+async function updateEvent(req, res) {
+  const fields = parseEventFields(req.body, { partial: true });
+  if (Object.keys(fields).length === 0) fail("Send at least one field to update.");
+
+  const event = await findEvent(req.params.id);
+  assertEditable(event);
+
+  const rsvp = rsvpSummary(event);
+  if (fields.guestCount !== undefined && fields.guestCount < rsvp.attending + rsvp.maybe) {
+    throw new ApiError(409, "GUEST_COUNT_TOO_LOW",
+      `guestCount cannot be below the ${rsvp.attending + rsvp.maybe} guests who already replied yes or maybe.`);
+  }
+  if (fields.eventDate && event.invitation && fields.eventDate <= event.invitation.rsvpDeadline) {
+    throw new ApiError(409, "DEADLINE_AFTER_EVENT",
+      "The new eventDate is not after the RSVP deadline. Move the deadline with PUT /api/events/:id/invitation first.");
+  }
+  if (fields.organizers) {
+    const kept = fields.organizers.map((o) => o.toLowerCase());
+    const removed = event.organizers.filter((o) => !kept.includes(o.toLowerCase()));
+    const used = removed.length && await Expense.exists({
+      event: event._id,
+      $or: [{ paidBy: { $in: removed } }, { "shares.member": { $in: removed } }]
+    });
+    if (used) {
+      throw new ApiError(409, "ORGANIZER_HAS_EXPENSES", `Cannot remove ${removed.join(", ")}: they already have shared expenses.`);
+    }
+  }
+
+  const before = event.toObject();
+  const changes = [];
+  for (const [field, value] of Object.entries(fields)) {
+    if (field === "menu") {
+      const same = JSON.stringify(before.menu.map(({ name, category, portionPerGuest, unit, dietaryTags }) =>
+        ({ name, category, portionPerGuest, unit, dietaryTags }))) === JSON.stringify(value);
+      if (same) continue;
+      // New menu is planned for the same headcount as the current plan.
+      const headcount = event.foodPlan.headcount ?? event.guestCount;
+      event.menu = value.map((item) => ({ ...item, plannedQuantity: quantityFor(item, headcount) }));
+      changes.push({ field: "menu", from: `${before.menu.length} items`, to: `${value.length} items` });
+      continue;
+    }
+    if (JSON.stringify(before[field]) === JSON.stringify(value)) continue;
+    changes.push({ field, from: before[field], to: value });
+    event[field] = value;
+  }
+
+  if (changes.length === 0) {
+    return res.json({ success: true, message: "Nothing changed.", data: withSummary(event) });
+  }
+  event.history.push({ type: "updated", changes });
+  const saved = await saveEvent(event);
+  res.json({
+    success: true,
+    message: `Event updated: ${changes.map((c) => c.field).join(", ")}.`,
+    foodPlanNeedsUpdate: buildFoodPlan(saved).needsUpdate,
+    data: withSummary(saved)
+  });
+}
+
+// ---------- API 5 - PUT /api/events/:id/invitation   body: { template, message, rsvpDeadline } ----------
+async function updateInvitation(req, res) {
+  const body = requireObjectBody(req.body);
+  rejectUnknownFields(body, ["template", "message", "rsvpDeadline"]);
+  const template = readEnum(body, "template", INVITATION_TEMPLATES, { required: true });
+  const message = readString(body, "message", { required: true, min: 10, max: 1000 });
+  const rsvpDeadline = readDate(body, "rsvpDeadline", { required: true, future: true });
+  const unknown = [...message.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).find((p) => !PLACEHOLDERS.includes(p));
+  if (unknown) fail(`Unknown placeholder {${unknown}}. You can use: ${PLACEHOLDERS.map((p) => `{${p}}`).join(", ")}.`);
+
+  const event = await findEvent(req.params.id);
+  assertEditable(event);
+  if (rsvpDeadline >= event.eventDate) fail("rsvpDeadline must be before the event date.");
+
+  const previous = event.invitation;
+  event.invitation = { template, message, rsvpDeadline, updatedAt: new Date() };
+  event.history.push({
+    type: "invitation_updated",
+    changes: [
+      { field: "template", from: previous ? previous.template : null, to: template },
+      { field: "rsvpDeadline", from: previous ? previous.rsvpDeadline : null, to: rsvpDeadline }
+    ]
+  });
+  const saved = await saveEvent(event);
+  res.json({
+    success: true,
+    message: "Invitation saved.",
+    data: { invitation: saved.invitation, preview: renderInvitation(saved, "Guest") }
+  });
+}
+
+// ---------- API 6 - PATCH /api/events/:id/status   body: { status, reason } ----------
+async function updateEventStatus(req, res) {
+  const body = requireObjectBody(req.body);
+  rejectUnknownFields(body, ["status", "reason"]);
+  const status = readEnum(body, "status", EVENT_STATUSES, { required: true });
+  const reason = readString(body, "reason", { max: 300 });
+  if (status === "cancelled" && !reason) fail("reason is required to cancel an event.");
+
+  const event = await findEvent(req.params.id);
+  if (!STATUS_TRANSITIONS[event.status].includes(status)) {
+    throw new ApiError(409, "INVALID_TRANSITION", `Cannot change status from ${event.status} to ${status}.`);
+  }
+  const now = new Date();
+  if (status === "published") {
+    if (!event.invitation) {
+      throw new ApiError(409, "INVITATION_MISSING", "Customize the invitation (PUT /api/events/:id/invitation) before publishing.");
+    }
+    if (event.eventDate <= now) throw new ApiError(409, "EVENT_DATE_PASSED", "The event date has passed. Reschedule it before publishing.");
+    if (event.invitation.rsvpDeadline <= now) {
+      throw new ApiError(409, "RSVP_DEADLINE_PASSED", "The RSVP deadline has passed. Set a new one before publishing.");
+    }
+  }
+  if (status === "completed" && event.eventDate > now) {
+    throw new ApiError(409, "EVENT_NOT_HELD_YET", "An event can only be completed after its date.");
+  }
+
+  const set = { status };
+  if (status === "cancelled") set.cancellationReason = reason;
+  // Update only if the status is still the one we checked, so two requests can't both change it.
+  const updated = await Event.findOneAndUpdate(
+    { _id: event._id, status: event.status },
+    {
+      $set: set,
+      $push: { history: { type: "status_changed", changes: [{ field: "status", from: event.status, to: status }], note: reason, at: now } },
+      $inc: { __v: 1 }
+    },
+    { new: true, runValidators: true }
+  );
+  if (!updated) throw new ApiError(409, "STATUS_CHANGED", "Status was changed by another request. Try again.");
+  res.json({ success: true, message: `Event ${status}.`, data: withSummary(updated) });
+}
+
+// ---------- API 7 - POST /api/events/:id/rsvps   body: { guestName, contact, response, partySize, dietaryNeeds } ----------
+async function submitRsvp(req, res) {
+  const body = requireObjectBody(req.body);
+  rejectUnknownFields(body, ["guestName", "contact", "response", "partySize", "dietaryNeeds"]);
+  const guestName = readString(body, "guestName", { required: true, min: 2, max: 80 });
+  const contact = readContact(body);
+  const response = readEnum(body, "response", RSVP_RESPONSES, { required: true });
+  const partySize = readNumber(body, "partySize", { integer: true, min: 1, max: MAX_PARTY_SIZE }) ?? 1;
+  const dietaryNeeds = readStringArray(body, "dietaryNeeds", { maxItems: DIETARY_TAGS.length, values: DIETARY_TAGS }) || [];
+
+  const event = await findEvent(req.params.id);
+  const now = new Date();
+  if (event.status !== "published") {
+    throw new ApiError(409, "EVENT_NOT_OPEN", `RSVPs are only accepted for published events. This event is ${event.status}.`);
+  }
+  if (event.invitation.rsvpDeadline <= now) throw new ApiError(409, "RSVP_CLOSED", "The RSVP deadline has passed.");
+
+  // Answering again with the same contact updates the earlier reply instead of adding a second one.
+  const existing = event.rsvps.find((r) => r.contact === contact);
+  const others = rsvpSummary({ ...event.toObject(), rsvps: event.rsvps.filter((r) => r !== existing) }, now);
+  if (response !== "no" && others.attending + others.maybe + partySize > event.guestCount) {
+    throw new ApiError(409, "GUEST_LIMIT_REACHED",
+      `Only ${event.guestCount - others.attending - others.maybe} more guests fit the planned guest count of ${event.guestCount}.`);
+  }
+
+  const reply = { guestName, response, partySize, dietaryNeeds, updatedAt: now };
+  // __v must still match what we read, so two replies saved at the same moment can't both pass the checks above.
+  const updated = existing
+    ? await Event.findOneAndUpdate(
+      { _id: event._id, __v: event.__v, "rsvps.contact": contact },
+      { $set: Object.fromEntries(Object.entries(reply).map(([k, v]) => [`rsvps.$.${k}`, v])), $inc: { __v: 1 } },
+      { new: true, runValidators: true }
+    )
+    : await Event.findOneAndUpdate(
+      { _id: event._id, __v: event.__v },
+      { $push: { rsvps: { ...reply, contact, respondedAt: now } }, $inc: { __v: 1 } },
+      { new: true, runValidators: true }
+    );
+  if (!updated) throw new ApiError(409, "RSVP_CONFLICT", "The event changed while this RSVP was being saved. Try again.");
+
+  const plan = buildFoodPlan(updated, now);
+  res.status(existing ? 200 : 201).json({
+    success: true,
+    message: existing ? "RSVP updated." : "RSVP recorded.",
+    data: {
+      rsvp: updated.rsvps.find((r) => r.contact === contact),
+      attendance: plan.rsvp,
+      foodPlanNeedsUpdate: plan.needsUpdate
+    }
+  });
+}
+
+// ---------- API 8 - GET /api/events/:id/food-plan ----------
+async function getFoodPlan(req, res) {
+  const event = await findEvent(req.params.id);
+  res.json({ success: true, data: buildFoodPlan(event) });
+}
+
+// ---------- API 9 - PATCH /api/events/:id/food-plan   body: { note } ----------
+async function applyFoodPlan(req, res) {
+  const body = requireObjectBody(req.body);
+  rejectUnknownFields(body, ["note"]);
+  const note = readString(body, "note", { max: 300 });
+
+  const event = await findEvent(req.params.id);
+  assertEditable(event);
+  if (event.menu.length === 0) throw new ApiError(409, "MENU_EMPTY", "Add menu items before planning food.");
+
+  const plan = buildFoodPlan(event);
+  if (!plan.needsUpdate && plan.headcount === event.foodPlan.headcount) {
+    throw new ApiError(409, "FOOD_PLAN_UP_TO_DATE", `The food plan already matches ${plan.headcount} guests.`);
+  }
+
+  const changes = [{ field: "headcount", from: event.foodPlan.headcount, to: plan.headcount }];
+  event.menu.forEach((item, i) => {
+    const next = plan.items[i].recommendedQuantity;
+    if (next !== item.plannedQuantity) changes.push({ field: `${item.name} (${item.unit})`, from: item.plannedQuantity, to: next });
+    item.plannedQuantity = next;
+  });
+  event.foodPlan = { headcount: plan.headcount, updatedAt: new Date() };
+  event.history.push({ type: "food_plan_updated", changes, note });
+  const saved = await saveEvent(event);
+
+  res.json({ success: true, message: `Food plan updated for ${plan.headcount} guests.`, changes, data: buildFoodPlan(saved) });
+}
+
+module.exports = {
+  createEvent,
+  listEvents,
+  getEvent,
+  updateEvent,
+  updateEventStatus,
+  updateInvitation,
+  submitRsvp,
+  getFoodPlan,
+  applyFoodPlan,
+  // used by the tests and the seed
+  quantityFor,
+  buildFoodPlan
+};

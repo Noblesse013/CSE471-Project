@@ -1,0 +1,512 @@
+const { test, before, after, beforeEach, describe } = require("node:test");
+const assert = require("node:assert/strict");
+const { once } = require("node:events");
+const mongoose = require("mongoose");
+const { MongoMemoryServer } = require("mongodb-memory-server");
+
+const { IDS, seedEvent } = require("../scripts/seedEvent");
+const Event = require("../models/Event");
+const Expense = require("../models/Expense");
+const Contribution = require("../models/Contribution");
+const { splitCents } = require("../controllers/eventFinanceController");
+
+let mongod;
+let server;
+let base;
+
+const E = Object.fromEntries(Object.entries(IDS.events).map(([k, v]) => [k, String(v)]));
+const C = Object.fromEntries(Object.entries(IDS.contributions).map(([k, v]) => [k, String(v)]));
+const MISSING_ID = "0123456789abcdef01234567";
+const DAY = 24 * 60 * 60 * 1000;
+const inDays = (n) => new Date(Date.now() + n * DAY).toISOString();
+
+async function api(method, path, body, { raw } = {}) {
+  const hasBody = body !== undefined || raw !== undefined;
+  const res = await fetch(base + path, {
+    method,
+    headers: hasBody ? { "Content-Type": "application/json" } : {},
+    body: raw !== undefined ? raw : hasBody ? JSON.stringify(body) : undefined
+  });
+  const text = await res.text();
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = undefined;
+  }
+  return { status: res.status, body: json };
+}
+
+const code = (res) => res.body && res.body.error && res.body.error.code;
+
+const newEvent = (overrides = {}) => ({
+  title: "Graduation Dinner",
+  eventType: "community",
+  eventDate: inDays(21),
+  division: "dhaka",
+  venue: "Gulshan Club, Dhaka",
+  guestCount: 50,
+  budget: 100000,
+  organizers: ["Tareq Sujat", "Rumana Akter"],
+  menu: [
+    { name: "Beef tehari", portionPerGuest: 0.3, unit: "kg", dietaryTags: ["halal"] },
+    { name: "Lemonade", category: "drink", portionPerGuest: 0.25, unit: "litre", dietaryTags: ["vegan"] }
+  ],
+  ...overrides
+});
+
+const rsvp = (overrides = {}) => ({ guestName: "Test Guest", contact: "guest@example.com", response: "yes", partySize: 2, ...overrides });
+
+before(async () => {
+  mongod = await MongoMemoryServer.create();
+  const uri = mongod.getUri();
+  assert.match(uri, /^mongodb:\/\/127\.0\.0\.1:/, "tests must only use the local in-memory database");
+  await mongoose.connect(uri, { dbName: "utshob_event_test" });
+  const app = require("../app");
+  server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(async () => {
+  if (server) server.close();
+  await mongoose.disconnect();
+  if (mongod) await mongod.stop();
+});
+
+beforeEach(async () => {
+  // Only this feature's collections are cleared.
+  await Promise.all([Event.deleteMany({}), Expense.deleteMany({}), Contribution.deleteMany({})]);
+  await seedEvent({ log: () => {} });
+});
+
+describe("event seed script", () => {
+  test("is idempotent, and reset restores only seeded records", async () => {
+    const counts = async () => [await Event.countDocuments(), await Expense.countDocuments(), await Contribution.countDocuments()];
+    const first = await counts();
+    await seedEvent({ log: () => {} });
+    assert.deepEqual(await counts(), first);
+
+    const mine = await api("POST", "/api/events", newEvent());
+    await api("PATCH", `/api/events/${E.E02}`, { guestCount: 45 });
+    await api("POST", `/api/events/${E.E01}/expenses`, { title: "Test", category: "other", amount: 100, paidBy: "Arif Hossain", splitType: "equal" });
+
+    await seedEvent({ reset: true, log: () => {} });
+    assert.equal((await Event.findById(E.E02)).guestCount, 40);
+    assert.equal(await Expense.countDocuments({ event: E.E01 }), 4);
+    assert.ok(await Event.findById(mine.body.data._id), "events created through the API must survive a reset");
+  });
+});
+
+describe("Feature 1: events, invitations, RSVPs and food plan", () => {
+  test("POST /api/events creates a draft and plans food for the guest count", async () => {
+    const res = await api("POST", "/api/events", newEvent());
+    assert.equal(res.status, 201);
+    assert.equal(res.body.data.status, "draft");
+    assert.equal(res.body.data.division, "Dhaka");
+    assert.equal(res.body.data.menu[0].plannedQuantity, 15);
+    assert.equal(res.body.data.menu[1].plannedQuantity, 12.5);
+    assert.equal(res.body.data.history[0].type, "created");
+  });
+
+  test("POST /api/events validates input", async () => {
+    const bad = [
+      newEvent({ title: undefined }),
+      newEvent({ eventDate: "2001-01-01" }),
+      newEvent({ eventDate: "not a date" }),
+      newEvent({ division: "Narnia" }),
+      newEvent({ guestCount: 0 }),
+      newEvent({ guestCount: 2.5 }),
+      newEvent({ budget: "5000" }),
+      newEvent({ organizers: [] }),
+      newEvent({ menu: [{ name: "Rice", portionPerGuest: 0.2, unit: "bucket" }] }),
+      newEvent({ menu: [{ name: "Rice", portionPerGuest: 0.2, unit: "kg" }, { name: "rice", portionPerGuest: 0.1, unit: "kg" }] }),
+      newEvent({ status: "published" })
+    ];
+    for (const body of bad) {
+      const res = await api("POST", "/api/events", body);
+      assert.equal(res.status, 400, JSON.stringify(body));
+      assert.equal(res.body.success, false);
+    }
+    const nested = await api("POST", "/api/events", newEvent({ menu: [{ name: "Rice", unit: "kg" }] }));
+    assert.match(nested.body.error.message, /^menu\[0\]: portionPerGuest is required/);
+    assert.equal(code(await api("POST", "/api/events", undefined, { raw: "{\"title\": " })), "MALFORMED_JSON");
+  });
+
+  test("GET /api/events lists, filters and validates filters", async () => {
+    const all = await api("GET", "/api/events");
+    assert.equal(all.status, 200);
+    assert.equal(all.body.count, 5);
+    assert.equal(all.body.data[0].rsvps, undefined, "list hides full RSVP lists");
+    assert.ok(all.body.data[0].rsvpSummary);
+
+    const published = await api("GET", "/api/events?status=published");
+    assert.deepEqual(published.body.data.map((e) => e._id).sort(), [E.E01, E.E05].sort());
+    assert.equal((await api("GET", "/api/events?division=Sylhet")).body.count, 1);
+    assert.equal((await api("GET", "/api/events?q=wedding")).body.data[0]._id, E.E01);
+    assert.equal((await api("GET", "/api/events?q=((")).body.count, 0, "search text is not treated as a regex");
+    assert.ok((await api("GET", "/api/events?upcoming=true")).body.data.every((e) => new Date(e.eventDate) >= new Date()));
+
+    assert.equal((await api("GET", "/api/events?status=finished")).status, 400);
+    assert.equal((await api("GET", "/api/events?q=a")).status, 400);
+  });
+
+  test("GET /api/events/:id returns the event with an RSVP summary; 400 bad id; 404 missing", async () => {
+    const res = await api("GET", `/api/events/${E.E01}`);
+    assert.equal(res.status, 200);
+    assert.deepEqual(
+      { ...res.body.data.rsvpSummary },
+      { expectedGuests: 150, replies: 6, attending: 14, maybe: 2, declined: 2, awaitingReply: 132, rsvpStatus: "open" }
+    );
+    assert.equal(code(await api("GET", "/api/events/abc")), "INVALID_ID");
+    assert.equal(code(await api("GET", `/api/events/${MISSING_ID}`)), "EVENT_NOT_FOUND");
+  });
+
+  test("PATCH /api/events/:id updates details and records the change history", async () => {
+    const res = await api("PATCH", `/api/events/${E.E02}`, { guestCount: 55, budget: 75000, eventDate: inDays(15) });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.guestCount, 55);
+    assert.equal(res.body.foodPlanNeedsUpdate, true);
+    const entry = res.body.data.history.at(-1);
+    assert.equal(entry.type, "updated");
+    assert.deepEqual(entry.changes.find((c) => c.field === "guestCount"), { field: "guestCount", from: 40, to: 55 });
+
+    const same = await api("PATCH", `/api/events/${E.E02}`, { guestCount: 55 });
+    assert.equal(same.body.message, "Nothing changed.");
+  });
+
+  test("PATCH /api/events/:id: 400 for bad input, 404, 409 for locked events and rule conflicts", async () => {
+    assert.equal((await api("PATCH", `/api/events/${E.E02}`, {})).status, 400);
+    assert.equal((await api("PATCH", `/api/events/${E.E02}`, { title: "" })).status, 400);
+    assert.equal(code(await api("PATCH", `/api/events/${E.E02}`, { status: "published" })), "VALIDATION_ERROR");
+    assert.equal((await api("PATCH", `/api/events/${MISSING_ID}`, { budget: 1 })).status, 404);
+
+    assert.equal(code(await api("PATCH", `/api/events/${E.E03}`, { budget: 1 })), "EVENT_LOCKED");
+    assert.equal(code(await api("PATCH", `/api/events/${E.E04}`, { budget: 1 })), "EVENT_LOCKED");
+    // 16 guests already said yes or maybe to E01.
+    assert.equal(code(await api("PATCH", `/api/events/${E.E01}`, { guestCount: 10 })), "GUEST_COUNT_TOO_LOW");
+    // E01's RSVP deadline is in 20 days, so the event cannot move to 10 days from now.
+    assert.equal(code(await api("PATCH", `/api/events/${E.E01}`, { eventDate: inDays(10) })), "DEADLINE_AFTER_EVENT");
+    assert.equal(code(await api("PATCH", `/api/events/${E.E01}`, { organizers: ["Arif Hossain"] })), "ORGANIZER_HAS_EXPENSES");
+  });
+
+  test("PUT /api/events/:id/invitation saves the template and renders a preview", async () => {
+    const res = await api("PUT", `/api/events/${E.E02}/invitation`, {
+      template: "modern",
+      message: "Hi {guest}! Join us for {title} at {venue}. RSVP by {deadline}.",
+      rsvpDeadline: inDays(10)
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.invitation.template, "modern");
+    assert.match(res.body.data.preview, /^Hi Guest! Join us for Ayaan's 5th Birthday Party at Rooftop Garden/);
+
+    const good = { template: "modern", message: "Join us for {title}!", rsvpDeadline: inDays(10) };
+    assert.equal((await api("PUT", `/api/events/${E.E02}/invitation`, { ...good, template: "neon" })).status, 400);
+    assert.equal((await api("PUT", `/api/events/${E.E02}/invitation`, { ...good, message: "Hello {nickname}, welcome!" })).status, 400);
+    assert.equal((await api("PUT", `/api/events/${E.E02}/invitation`, { ...good, rsvpDeadline: inDays(-1) })).status, 400);
+    assert.equal((await api("PUT", `/api/events/${E.E02}/invitation`, { ...good, rsvpDeadline: inDays(20) })).status, 400, "deadline after the event");
+    assert.equal((await api("PUT", `/api/events/${MISSING_ID}/invitation`, good)).status, 404);
+    assert.equal(code(await api("PUT", `/api/events/${E.E04}/invitation`, good)), "EVENT_LOCKED");
+  });
+
+  test("PATCH /api/events/:id/status follows the allowed transitions", async () => {
+    // A draft needs an invitation before it can be published.
+    assert.equal(code(await api("PATCH", `/api/events/${E.E02}/status`, { status: "published" })), "INVITATION_MISSING");
+    await api("PUT", `/api/events/${E.E02}/invitation`, { template: "classic", message: "Join us for {title}!", rsvpDeadline: inDays(10) });
+    const published = await api("PATCH", `/api/events/${E.E02}/status`, { status: "published" });
+    assert.equal(published.status, 200);
+    assert.equal(published.body.data.status, "published");
+
+    // Skipping or going back is not allowed; completed/cancelled are final.
+    assert.equal(code(await api("PATCH", `/api/events/${E.E02}/status`, { status: "draft" })), "INVALID_TRANSITION");
+    assert.equal(code(await api("PATCH", `/api/events/${E.E03}/status`, { status: "cancelled", reason: "x" })), "INVALID_TRANSITION");
+    assert.equal(code(await api("PATCH", `/api/events/${E.E04}/status`, { status: "published" })), "INVALID_TRANSITION");
+    // An event can only be completed after it has happened.
+    assert.equal(code(await api("PATCH", `/api/events/${E.E01}/status`, { status: "completed" })), "EVENT_NOT_HELD_YET");
+    const done = await api("PATCH", `/api/events/${E.E05}/status`, { status: "completed" });
+    assert.equal(done.status, 200);
+    assert.deepEqual(done.body.data.history.at(-1).changes[0], { field: "status", from: "published", to: "completed" });
+
+    // Cancelling needs a reason.
+    assert.equal((await api("PATCH", `/api/events/${E.E01}/status`, { status: "cancelled" })).status, 400);
+    const cancelled = await api("PATCH", `/api/events/${E.E01}/status`, { status: "cancelled", reason: "Family emergency" });
+    assert.equal(cancelled.body.data.cancellationReason, "Family emergency");
+
+    assert.equal((await api("PATCH", `/api/events/${E.E01}/status`, {})).status, 400);
+    assert.equal((await api("PATCH", `/api/events/${E.E01}/status`, { status: "archived" })).status, 400);
+    assert.equal((await api("PATCH", `/api/events/${MISSING_ID}/status`, { status: "published" })).status, 404);
+  });
+
+  test("simultaneous status changes: only one succeeds", async () => {
+    const results = await Promise.all([
+      api("PATCH", `/api/events/${E.E05}/status`, { status: "completed" }),
+      api("PATCH", `/api/events/${E.E05}/status`, { status: "cancelled", reason: "Rain" })
+    ]);
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+    assert.equal((await Event.findById(E.E05)).history.filter((h) => h.type === "status_changed").length, 2);
+  });
+
+  test("POST /api/events/:id/rsvps records a reply, updates it on a second reply, and reports attendance", async () => {
+    const first = await api("POST", `/api/events/${E.E01}/rsvps`, rsvp({ dietaryNeeds: ["vegan"] }));
+    assert.equal(first.status, 201);
+    assert.equal(first.body.data.attendance.attending, 16);
+    assert.equal(first.body.data.foodPlanNeedsUpdate, true);
+
+    const again = await api("POST", `/api/events/${E.E01}/rsvps`, rsvp({ contact: "  GUEST@example.com ", response: "no" }));
+    assert.equal(again.status, 200);
+    assert.equal(again.body.message, "RSVP updated.");
+    assert.equal(again.body.data.attendance.attending, 14);
+    assert.equal(again.body.data.attendance.declined, 4);
+    assert.equal((await Event.findById(E.E01)).rsvps.length, 7, "no duplicate reply for the same contact");
+  });
+
+  test("POST /api/events/:id/rsvps: 400 bad input, 404, 409 when not open, closed or full", async () => {
+    assert.equal((await api("POST", `/api/events/${E.E01}/rsvps`, rsvp({ response: "perhaps" }))).status, 400);
+    assert.equal((await api("POST", `/api/events/${E.E01}/rsvps`, rsvp({ contact: "not-a-contact" }))).status, 400);
+    assert.equal((await api("POST", `/api/events/${E.E01}/rsvps`, rsvp({ partySize: 11 }))).status, 400);
+    assert.equal((await api("POST", `/api/events/${E.E01}/rsvps`, rsvp({ dietaryNeeds: ["keto"] }))).status, 400);
+    assert.equal((await api("POST", `/api/events/${MISSING_ID}/rsvps`, rsvp())).status, 404);
+
+    assert.equal(code(await api("POST", `/api/events/${E.E02}/rsvps`, rsvp())), "EVENT_NOT_OPEN");
+    assert.equal(code(await api("POST", `/api/events/${E.E04}/rsvps`, rsvp())), "EVENT_NOT_OPEN");
+    assert.equal(code(await api("POST", `/api/events/${E.E05}/rsvps`, rsvp())), "RSVP_CLOSED");
+
+    await api("PATCH", `/api/events/${E.E01}`, { guestCount: 17 });
+    assert.equal(code(await api("POST", `/api/events/${E.E01}/rsvps`, rsvp({ partySize: 2 }))), "GUEST_LIMIT_REACHED");
+    assert.equal((await api("POST", `/api/events/${E.E01}/rsvps`, rsvp({ partySize: 1 }))).status, 201);
+  });
+
+  test("simultaneous RSVPs from the same contact never create two replies", async () => {
+    const results = await Promise.all([1, 2, 3].map(() => api("POST", `/api/events/${E.E01}/rsvps`, rsvp({ contact: "+8801700000999" }))));
+    assert.ok(results.every((r) => [200, 201, 409].includes(r.status)));
+    const event = await Event.findById(E.E01);
+    assert.equal(event.rsvps.filter((r) => r.contact === "+8801700000999").length, 1);
+  });
+
+  test("GET /api/events/:id/food-plan recommends quantities from attendance and flags unmet dietary needs", async () => {
+    const res = await api("GET", `/api/events/${E.E01}/food-plan`);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.headcount, 148);
+    assert.equal(res.body.data.needsUpdate, true);
+    const biryani = res.body.data.items.find((i) => i.name === "Mutton kacchi biryani");
+    assert.deepEqual([biryani.plannedQuantity, biryani.recommendedQuantity, biryani.change], [60, 59.2, -0.8]);
+    assert.deepEqual(res.body.data.unmetDietaryNeeds, ["diabetic"]);
+
+    // After the deadline only yes + maybe count: E05 has 7 yes and 2 maybe.
+    const closed = await api("GET", `/api/events/${E.E05}/food-plan`);
+    assert.equal(closed.body.data.headcount, 9);
+    assert.equal((await api("GET", `/api/events/${MISSING_ID}/food-plan`)).status, 404);
+  });
+
+  test("PATCH /api/events/:id/food-plan applies the recommendation once", async () => {
+    const res = await api("PATCH", `/api/events/${E.E01}/food-plan`, { note: "Updated after first RSVPs" });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.needsUpdate, false);
+    assert.equal(res.body.data.lastPlannedFor, 148);
+    assert.ok(res.body.changes.some((c) => c.field === "Chicken roast (piece)" && c.from === 150 && c.to === 148));
+
+    assert.equal(code(await api("PATCH", `/api/events/${E.E01}/food-plan`, {})), "FOOD_PLAN_UP_TO_DATE");
+    assert.equal(code(await api("PATCH", `/api/events/${E.E03}/food-plan`, {})), "EVENT_LOCKED");
+    assert.equal((await api("PATCH", `/api/events/${E.E01}/food-plan`, { headcount: 5 })).status, 400);
+    assert.equal((await api("PATCH", `/api/events/${MISSING_ID}/food-plan`, {})).status, 404);
+
+    const empty = await api("POST", "/api/events", newEvent({ menu: [] }));
+    assert.equal(code(await api("PATCH", `/api/events/${empty.body.data._id}/food-plan`, {})), "MENU_EMPTY");
+  });
+});
+
+describe("Feature 2: expenses, cost splitting and contributions", () => {
+  const expense = (overrides = {}) => ({
+    title: "Sound system rental", category: "entertainment", amount: 10000, paidBy: "mitu rahman", splitType: "equal", ...overrides
+  });
+
+  test("splitCents always adds up exactly", () => {
+    assert.deepEqual(splitCents(10000, [1, 1, 1]), [3334, 3333, 3333]);
+    assert.deepEqual(splitCents(1, [50, 50, 0]), [1, 0, 0]);
+    assert.equal(splitCents(9999, [33.3, 33.3, 33.4]).reduce((a, b) => a + b), 9999);
+  });
+
+  test("POST /api/events/:id/expenses supports equal, custom and percentage splits", async () => {
+    const equal = await api("POST", `/api/events/${E.E01}/expenses`, expense());
+    assert.equal(equal.status, 201);
+    assert.equal(equal.body.data.paidBy, "Mitu Rahman");
+    assert.deepEqual(equal.body.data.shares.map((s) => s.amount), [3333.34, 3333.33, 3333.33]);
+    assert.equal(equal.body.budget.spent, 463000);
+
+    const some = await api("POST", `/api/events/${E.E01}/expenses`, expense({ participants: ["Arif Hossain", "Sabbir Ahmed"] }));
+    assert.deepEqual(some.body.data.shares.map((s) => s.amount), [5000, 5000]);
+
+    const custom = await api("POST", `/api/events/${E.E01}/expenses`, expense({
+      splitType: "custom", shares: [{ member: "Arif Hossain", amount: 7000 }, { member: "Mitu Rahman", amount: 3000 }]
+    }));
+    assert.equal(custom.status, 201);
+
+    const percent = await api("POST", `/api/events/${E.E01}/expenses`, expense({
+      amount: 999.99, splitType: "percentage",
+      shares: [{ member: "Arif Hossain", percent: 50 }, { member: "Mitu Rahman", percent: 30 }, { member: "Sabbir Ahmed", percent: 20 }]
+    }));
+    assert.equal(percent.status, 201);
+    const total = percent.body.data.shares.reduce((a, s) => a + Math.round(s.amount * 100), 0);
+    assert.equal(total, 99999);
+  });
+
+  test("POST /api/events/:id/expenses warns when the budget is exceeded", async () => {
+    const res = await api("POST", `/api/events/${E.E05}/expenses`, expense({ amount: 30000, paidBy: "Rakib Hossain" }));
+    assert.equal(res.status, 201);
+    assert.equal(res.body.budget.overBudget, true);
+    assert.match(res.body.message, /over budget by BDT 2000/);
+  });
+
+  test("POST /api/events/:id/expenses: 400 bad input and bad splits, 404, 409 cancelled event", async () => {
+    const bad = [
+      expense({ amount: 0 }),
+      expense({ amount: 10.555 }),
+      expense({ category: "jewellery" }),
+      expense({ splitType: "half" }),
+      expense({ paidBy: "Stranger" }),
+      expense({ participants: ["Nobody"] }),
+      expense({ splitType: "custom" }),
+      expense({ splitType: "custom", shares: [{ member: "Arif Hossain", amount: 9000 }] }),
+      expense({ splitType: "percentage", shares: [{ member: "Arif Hossain", percent: 60 }, { member: "Mitu Rahman", percent: 30 }] }),
+      expense({ splitType: "custom", shares: [{ member: "Arif Hossain", amount: 5000 }, { member: "arif hossain", amount: 5000 }] }),
+      expense({ shares: [{ member: "Arif Hossain", amount: 10000 }] })
+    ];
+    for (const body of bad) {
+      assert.equal((await api("POST", `/api/events/${E.E01}/expenses`, body)).status, 400, JSON.stringify(body));
+    }
+    assert.equal(code(await api("POST", `/api/events/${E.E01}/expenses`, expense({ paidBy: "Stranger" }))), "UNKNOWN_MEMBER");
+    assert.equal(code(await api("POST", `/api/events/${E.E01}/expenses`, bad[7])), "SPLIT_MISMATCH");
+    assert.equal((await api("POST", `/api/events/${MISSING_ID}/expenses`, expense())).status, 404);
+    assert.equal(code(await api("POST", `/api/events/${E.E04}/expenses`, expense({ paidBy: "Tania Akter" }))), "EVENT_CANCELLED");
+  });
+
+  test("GET /api/events/:id/expenses lists expenses with a budget summary", async () => {
+    const res = await api("GET", `/api/events/${E.E01}/expenses`);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.count, 4);
+    assert.equal(res.body.budget.spent, 453000);
+    assert.equal(res.body.budget.remaining, 347000);
+    assert.equal(res.body.budget.byCategory.venue, 200000);
+
+    assert.equal((await api("GET", `/api/events/${E.E01}/expenses?category=venue`)).body.count, 1);
+    assert.equal((await api("GET", `/api/events/${E.E03}/expenses`)).body.budget.overBudget, true);
+    assert.equal((await api("GET", `/api/events/${E.E01}/expenses?category=gold`)).status, 400);
+    assert.equal((await api("GET", `/api/events/${MISSING_ID}/expenses`)).status, 404);
+  });
+
+  test("GET /api/events/:id/balances shows who owes whom and settles everyone", async () => {
+    const res = await api("GET", `/api/events/${E.E01}/balances`);
+    assert.equal(res.status, 200);
+    const arif = res.body.data.balances.find((b) => b.member === "Arif Hossain");
+    assert.deepEqual([arif.paid, arif.share, arif.net, arif.status], [350000, 150666.67, 199333.33, "gets_back"]);
+    assert.deepEqual(res.body.data.settlements, [
+      { from: "Sabbir Ahmed", to: "Arif Hossain", amount: 133166.66 },
+      { from: "Mitu Rahman", to: "Arif Hossain", amount: 66166.67 }
+    ]);
+    const net = res.body.data.balances.reduce((a, b) => a + Math.round(b.net * 100), 0);
+    assert.equal(net, 0, "balances always cancel out");
+    assert.equal(res.body.data.contributionsReceived, 38000, "only received money counts, not pledges");
+
+    const empty = await api("GET", `/api/events/${E.E02}/balances`);
+    assert.deepEqual(empty.body.data.settlements, []);
+    assert.equal((await api("GET", `/api/events/${MISSING_ID}/balances`)).status, 404);
+  });
+
+  test("POST /api/events/:id/contributions records cash, sponsorship and in-kind pledges", async () => {
+    const cash = await api("POST", `/api/events/${E.E01}/contributions`, { contributorName: "Shahana Parvin", contributorType: "family", kind: "cash", amount: 15000 });
+    assert.equal(cash.status, 201);
+    assert.equal(cash.body.data.status, "pledged");
+    assert.equal(cash.body.data.receivedAmount, null);
+    assert.equal(cash.body.data.dedupeKey, undefined);
+
+    const goods = await api("POST", `/api/events/${E.E01}/contributions`, {
+      contributorName: "Monir Hossain", contributorType: "friend", kind: "in_kind", itemDescription: "Sound system for the night", estimatedValue: 8000
+    });
+    assert.equal(goods.status, 201);
+    assert.equal(goods.body.data.pledgedAmount, null);
+  });
+
+  test("POST /api/events/:id/contributions: 400 bad input, 404, 409 duplicate or cancelled event", async () => {
+    const ok = { contributorName: "Shahana Parvin", contributorType: "family", kind: "cash", amount: 15000 };
+    const bad = [
+      { ...ok, kind: "crypto" },
+      { ...ok, amount: -5 },
+      { ...ok, amount: undefined },
+      { ...ok, kind: "in_kind" },
+      { ...ok, itemDescription: "rice" },
+      { ...ok, kind: "sponsorship" }
+    ];
+    for (const body of bad) {
+      assert.equal((await api("POST", `/api/events/${E.E01}/contributions`, body)).status, 400, JSON.stringify(body));
+    }
+    assert.equal((await api("POST", `/api/events/${MISSING_ID}/contributions`, ok)).status, 404);
+    assert.equal(code(await api("POST", `/api/events/${E.E04}/contributions`, ok)), "EVENT_CANCELLED");
+
+    // Seeded open pledge: Jamal Hossain, cash, 50000.
+    const dup = await api("POST", `/api/events/${E.E01}/contributions`, { contributorName: "jamal hossain", contributorType: "family", kind: "cash", amount: 50000 });
+    assert.equal(code(dup), "DUPLICATE_PLEDGE");
+  });
+
+  test("simultaneous identical pledges: only one is saved", async () => {
+    const body = { contributorName: "Rupa Das", contributorType: "guest", kind: "cash", amount: 2000 };
+    const results = await Promise.all([1, 2, 3].map(() => api("POST", `/api/events/${E.E01}/contributions`, body)));
+    assert.deepEqual(results.map((r) => r.status).sort(), [201, 409, 409]);
+  });
+
+  test("GET /api/events/:id/contributions keeps pledged and received money separate", async () => {
+    const res = await api("GET", `/api/events/${E.E01}/contributions`);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.count, 5);
+    assert.deepEqual(res.body.summary.money, { pledgedNotYetReceived: 50000, received: 38000 });
+    assert.deepEqual(res.body.summary.counts, { pledged: 2, received: 2, cancelled: 1 });
+
+    assert.equal((await api("GET", `/api/events/${E.E01}/contributions?status=received`)).body.count, 2);
+    assert.equal((await api("GET", `/api/events/${E.E01}/contributions?kind=in_kind`)).body.count, 1);
+    assert.equal((await api("GET", `/api/events/${E.E01}/contributions?status=promised`)).status, 400);
+    assert.equal((await api("GET", `/api/events/${MISSING_ID}/contributions`)).status, 404);
+  });
+
+  test("PATCH contribution: receive a pledge (partial amounts allowed) and keep the pledge amount", async () => {
+    const res = await api("PATCH", `/api/events/${E.E01}/contributions/${C.C01}`, { status: "received", receivedAmount: 45000, paymentMethod: "bank_transfer" });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.pledgedAmount, 50000);
+    assert.equal(res.body.data.receivedAmount, 45000);
+    assert.deepEqual(res.body.pledgeCheck, { pledged: 50000, received: 45000, difference: -5000, fullyReceived: false });
+
+    const list = await api("GET", `/api/events/${E.E01}/contributions`);
+    assert.deepEqual(list.body.summary.money, { pledgedNotYetReceived: 0, received: 83000 });
+
+    const goods = await api("PATCH", `/api/events/${E.E01}/contributions/${C.C03}`, { status: "received" });
+    assert.equal(goods.status, 200);
+    assert.equal(goods.body.pledgeCheck, undefined);
+  });
+
+  test("PATCH contribution: 400 bad input, 404, 409 for finished contributions", async () => {
+    const url = `/api/events/${E.E01}/contributions/${C.C01}`;
+    assert.equal((await api("PATCH", url, { status: "received" })).status, 400, "money needs receivedAmount");
+    assert.equal((await api("PATCH", url, { status: "received", receivedAmount: 100 })).status, 400, "money needs paymentMethod");
+    assert.equal((await api("PATCH", url, { status: "received", receivedAmount: 100, paymentMethod: "cheque" })).status, 400);
+    assert.equal((await api("PATCH", url, { status: "cancelled" })).status, 400, "cancel needs a reason");
+    assert.equal((await api("PATCH", url, { status: "refunded" })).status, 400);
+    assert.equal((await api("PATCH", `/api/events/${E.E01}/contributions/${C.C03}`, { status: "received", receivedAmount: 5 })).status, 400);
+
+    assert.equal(code(await api("PATCH", `/api/events/${E.E01}/contributions/${MISSING_ID}`, { status: "cancelled", reason: "x" })), "CONTRIBUTION_NOT_FOUND");
+    assert.equal(code(await api("PATCH", `/api/events/${E.E03}/contributions/${C.C01}`, { status: "cancelled", reason: "x" })), "CONTRIBUTION_NOT_FOUND", "must belong to the event");
+    assert.equal(code(await api("PATCH", `/api/events/${E.E01}/contributions/abc`, { status: "cancelled", reason: "x" })), "INVALID_ID");
+
+    assert.equal(code(await api("PATCH", `/api/events/${E.E01}/contributions/${C.C02}`, { status: "received", receivedAmount: 1, paymentMethod: "cash" })), "INVALID_TRANSITION");
+    assert.equal(code(await api("PATCH", `/api/events/${E.E01}/contributions/${C.C05}`, { status: "cancelled", reason: "again" })), "INVALID_TRANSITION");
+    assert.equal(code(await api("PATCH", url, { status: "pledged" })), "INVALID_TRANSITION");
+
+    const cancelled = await api("PATCH", url, { status: "cancelled", reason: "Uncle changed his mind" });
+    assert.equal(cancelled.status, 200);
+    assert.equal(cancelled.body.data.cancellationReason, "Uncle changed his mind");
+  });
+
+  test("simultaneous receipts of one pledge: only one succeeds", async () => {
+    const url = `/api/events/${E.E01}/contributions/${C.C01}`;
+    const body = { status: "received", receivedAmount: 50000, paymentMethod: "cash" };
+    const results = await Promise.all([api("PATCH", url, body), api("PATCH", url, body)]);
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+  });
+});
