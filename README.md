@@ -2,5 +2,3 @@
 
 
 This repository contains files for CSE471 project.
-
-STACK : MERN
