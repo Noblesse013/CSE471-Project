@@ -27,9 +27,16 @@ function cookieOptions() {
 }
 
 // Logs the user in: stores a new session and sends its token as a cookie.
+// `user` must be the document whose password was just checked: the session takes its sessionVersion,
+// so if the password was reset in the meantime, this session is already invalid.
 async function startSession(res, user) {
   const token = randomBytes(32).toString("base64url");
-  await Session.create({ tokenHash: hashToken(token), user: user._id, expiresAt: new Date(Date.now() + SESSION_MS) });
+  await Session.create({
+    tokenHash: hashToken(token),
+    user: user._id,
+    version: user.sessionVersion || 0,
+    expiresAt: new Date(Date.now() + SESSION_MS)
+  });
   res.cookie(COOKIE_NAME, token, { ...cookieOptions(), maxAge: SESSION_MS });
 }
 
@@ -55,7 +62,8 @@ async function loadUser(req, res, next) {
     if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return next();
     const session = await Session.findOne({ tokenHash: hashToken(token), expiresAt: { $gt: new Date() } });
     const user = session && await User.findById(session.user);
-    if (user) {
+    // A password or role reset since this session started (sessionVersion raised) ends it.
+    if (user && (session.version || 0) === (user.sessionVersion || 0)) {
       req.user = user;
       res.locals.currentUser = user.toPublic();
     }

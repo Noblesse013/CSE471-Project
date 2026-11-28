@@ -88,7 +88,7 @@ The cookie is SameSite=Lax. That works because `localhost:5173` and `localhost:<
 - Passwords are hashed with Node's built-in `scrypt` and a random salt per password (`utils/password.js`). The hash is never returned by queries unless asked for with `.select("+passwordHash")`.
 - The cookie holds a random 256-bit token. Only its SHA-256 hash is stored in the `sessions` collection, and a TTL index removes expired sessions.
 - Logging in replaces the browser's previous session.
-- `npm run create-admin` logs out every existing session of the account it promotes or resets.
+- `npm run create-admin` logs out every existing session of the account it promotes or resets. Each session stores the user's `sessionVersion` from when it was created, and a reset raises that number in the same write as the new password. Older sessions are refused from then on, even if deleting them fails or a login was halfway through during the reset. A future "change password" feature should raise `sessionVersion` the same way.
 
 ## Scripts
 
