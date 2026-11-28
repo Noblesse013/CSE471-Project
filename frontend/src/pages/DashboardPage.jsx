@@ -14,7 +14,8 @@ export default function DashboardPage() {
   if (loading) return null
   // Couldn't reach the server: we don't know if they're logged in, so don't send them to the login page.
   if (checkError) return <SessionCheckError error={checkError} onRetry={retryCheck} />
-  if (!user) return <Navigate to="/login" replace />
+  // While logging out, handleLogout decides where to go (home), not this redirect.
+  if (!user) return leaving ? null : <Navigate to="/login" replace />
 
   async function handleLogout() {
     setLeaving(true)
