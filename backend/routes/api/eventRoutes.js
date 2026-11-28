@@ -1,28 +1,37 @@
 const express = require("express");
 const { asyncHandler } = require("../../utils/apiResponse");
+const { requireRole } = require("../../middleware/requireAuth");
+const { requireEventOwner } = require("../../utils/eventHelpers");
 const events = require("../../controllers/eventController");
 const finance = require("../../controllers/eventFinanceController");
 
 // Mounted at /api/events
 const router = express.Router();
 
+// Only Event Hosts use these routes. Vendors, donors, coordinators and admins get 403.
+const host = requireRole("host");
+// A host, and the event at :id is theirs (otherwise 404).
+const owner = [host, requireEventOwner];
+
 // Feature 1 - Event planning, invitations, RSVPs and food plan
-router.post("/", asyncHandler(events.createEvent));
-router.get("/", asyncHandler(events.listEvents));
-router.get("/:id", asyncHandler(events.getEvent));
-router.patch("/:id", asyncHandler(events.updateEvent));
-router.put("/:id/invitation", asyncHandler(events.updateInvitation));
-router.patch("/:id/status", asyncHandler(events.updateEventStatus));
+router.post("/", host, asyncHandler(events.createEvent));
+router.get("/", host, asyncHandler(events.listEvents));
+router.get("/:id", owner, asyncHandler(events.getEvent));
+router.patch("/:id", owner, asyncHandler(events.updateEvent));
+router.delete("/:id", owner, asyncHandler(events.deleteEvent));
+router.put("/:id/invitation", owner, asyncHandler(events.updateInvitation));
+router.patch("/:id/status", owner, asyncHandler(events.updateEventStatus));
+// Guests reply without an account.
 router.post("/:id/rsvps", asyncHandler(events.submitRsvp));
-router.get("/:id/food-plan", asyncHandler(events.getFoodPlan));
-router.patch("/:id/food-plan", asyncHandler(events.applyFoodPlan));
+router.get("/:id/food-plan", owner, asyncHandler(events.getFoodPlan));
+router.patch("/:id/food-plan", owner, asyncHandler(events.applyFoodPlan));
 
 // Feature 2 - Expenses, cost splitting and contributions
-router.post("/:id/expenses", asyncHandler(finance.addExpense));
-router.get("/:id/expenses", asyncHandler(finance.listExpenses));
-router.get("/:id/balances", asyncHandler(finance.getBalances));
-router.post("/:id/contributions", asyncHandler(finance.addContribution));
-router.get("/:id/contributions", asyncHandler(finance.listContributions));
-router.patch("/:id/contributions/:contributionId", asyncHandler(finance.updateContribution));
+router.post("/:id/expenses", owner, asyncHandler(finance.addExpense));
+router.get("/:id/expenses", owner, asyncHandler(finance.listExpenses));
+router.get("/:id/balances", owner, asyncHandler(finance.getBalances));
+router.post("/:id/contributions", owner, asyncHandler(finance.addContribution));
+router.get("/:id/contributions", owner, asyncHandler(finance.listContributions));
+router.patch("/:id/contributions/:contributionId", owner, asyncHandler(finance.updateContribution));
 
 module.exports = router;

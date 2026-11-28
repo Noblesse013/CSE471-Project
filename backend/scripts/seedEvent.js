@@ -4,6 +4,8 @@ const mongoose = require("mongoose");
 const Event = require("../models/Event");
 const Expense = require("../models/Expense");
 const Contribution = require("../models/Contribution");
+const User = require("../models/User");
+const { hashPassword } = require("../utils/password");
 const { quantityFor } = require("../controllers/eventController");
 
 const { ObjectId } = mongoose.Types;
@@ -18,7 +20,24 @@ const IDS = {
   contributions: ids(["C01", "C02", "C03", "C04", "C05", "C06"], 301)
 };
 
-function buildSeedData(now = new Date()) {
+// The seeded events belong to this Event Host. Log in as them to try the event API.
+// Password: SEED_USER_PASSWORD, or "password123" if it isn't set.
+const DEMO_HOST = { name: "Demo Event Host", email: "event.host@example.com", role: "host" };
+
+// Finds the demo host, or creates it. An existing account keeps its password.
+async function ensureDemoHost() {
+  const existing = await User.findOne({ email: DEMO_HOST.email });
+  if (existing) return existing;
+  const passwordHash = await hashPassword(process.env.SEED_USER_PASSWORD || "password123");
+  try {
+    return await User.create({ ...DEMO_HOST, passwordHash });
+  } catch (error) {
+    if (error.code === 11000) return User.findOne({ email: DEMO_HOST.email });
+    throw error;
+  }
+}
+
+function buildSeedData(now = new Date(), owner = null) {
   const day = 24 * 60 * 60 * 1000;
   const at = (days) => new Date(now.getTime() + days * day);
   // A day `days` from now at a fixed Dhaka clock time (UTC+6), e.g. onDay(30, 19) = 7:00 PM in 30 days.
@@ -44,6 +63,7 @@ function buildSeedData(now = new Date()) {
   const event = (key, fields) => ({
     _id: E[key],
     seedKey: `a03-event-${key.toLowerCase()}`,
+    owner,
     currency: "BDT",
     dietaryRequirements: [],
     cancellationReason: null,
@@ -297,14 +317,22 @@ async function writeAll(Model, docs, reset) {
 }
 
 async function seedEvent({ reset = false, now = new Date(), log = console.log } = {}) {
-  await Promise.all([Event.init(), Expense.init(), Contribution.init()]);
-  const data = buildSeedData(now);
+  await Promise.all([Event.init(), Expense.init(), Contribution.init(), User.init()]);
+  const host = await ensureDemoHost();
+  const data = buildSeedData(now, host._id);
   const summary = {
     events: await writeAll(Event, data.events, reset),
     expenses: await writeAll(Expense, data.expenses, reset),
     contributions: await writeAll(Contribution, data.contributions, reset),
     removedTestRecords: 0
   };
+
+  // Seeded events written before events had owners get the demo host.
+  await Event.updateMany(
+    { _id: { $in: Object.values(IDS.events) }, seedKey: { $exists: true }, owner: { $exists: false } },
+    { $set: { owner: host._id } },
+    { timestamps: false }
+  );
 
   if (reset) {
     // Expenses and contributions added by API testing to the SEEDED events are reset with them.
@@ -336,7 +364,8 @@ function printIdGuide(log = console.log) {
     ["inKindContributionId", IDS.contributions.C03, "in-kind pledge on E01 (rice)"],
     ["cancelledContributionId", IDS.contributions.C05, "cancelled pledge - 409 on update"]
   ];
-  log("\nIds for Postman (already filled in the EVENT environment file):");
+  log(`\nLog in as ${DEMO_HOST.email} (POST /api/auth/login) to use these events.`);
+  log("Ids for Postman (already filled in the EVENT environment file):");
   for (const [name, id, purpose] of rows) log(`  ${name.padEnd(26)} ${id}  ${purpose}`);
 }
 
@@ -363,4 +392,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { IDS, buildSeedData, seedEvent };
+module.exports = { IDS, DEMO_HOST, buildSeedData, seedEvent };
