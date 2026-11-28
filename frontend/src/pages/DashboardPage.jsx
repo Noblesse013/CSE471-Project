@@ -1,21 +1,32 @@
 import { useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/auth-context.js'
+import SessionCheckError from '../components/SessionCheckError.jsx'
 import { ROLE_LABELS } from '../lib/roles.js'
 
 // Placeholder for /dashboard/<role>, where login sends each role. Each feature replaces its own dashboard.
 export default function DashboardPage() {
-  const { user, loading, logout } = useAuth()
+  const { user, loading, checkError, retryCheck, logout } = useAuth()
   const navigate = useNavigate()
   const [leaving, setLeaving] = useState(false)
+  const [logoutError, setLogoutError] = useState('')
 
   if (loading) return null
+  // Couldn't reach the server: we don't know if they're logged in, so don't send them to the login page.
+  if (checkError) return <SessionCheckError error={checkError} onRetry={retryCheck} />
   if (!user) return <Navigate to="/login" replace />
 
   async function handleLogout() {
     setLeaving(true)
-    await logout()
-    navigate('/', { replace: true })
+    setLogoutError('')
+    try {
+      await logout()
+      navigate('/', { replace: true })
+    } catch (error) {
+      // Still logged in on the server, so stay here and let them try again.
+      setLogoutError(`Couldn't log out: ${error.message}`)
+      setLeaving(false)
+    }
   }
 
   return (
@@ -33,6 +44,7 @@ export default function DashboardPage() {
           {leaving ? 'Logging out…' : 'Log out'}
         </button>
       </div>
+      {logoutError && <p role="alert" className="mt-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{logoutError}</p>}
       {user.status === 'pending' && (
         <p className="mt-6 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-800">
           Your account is <strong>pending verification</strong>. An admin will check your documents soon.

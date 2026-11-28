@@ -46,7 +46,8 @@ export default function LoginPage() {
       subtitle="Welcome back to UTSHOB."
       footer={<>New here? <Link to="/register" className="font-medium text-emerald-700 hover:underline">Create an account</Link></>}
     >
-      <form onSubmit={submit} noValidate className="space-y-4">
+      <form onSubmit={submit} noValidate>
+        <fieldset disabled={saving} className="space-y-4">
         {message && <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{message}</p>}
         <FormField label="Email" name="email" type="email" autoComplete="email" value={form.email} onChange={update} error={errors.email} />
         <FormField
@@ -60,6 +61,7 @@ export default function LoginPage() {
         >
           {saving ? 'Logging in…' : 'Log in'}
         </button>
+        </fieldset>
       </form>
     </AuthCard>
   )

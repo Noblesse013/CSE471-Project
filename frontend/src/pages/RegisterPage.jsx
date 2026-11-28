@@ -75,7 +75,9 @@ export default function RegisterPage() {
       subtitle="One account for events, vendors and food sharing."
       footer={<>Already have an account? <Link to="/login" className="font-medium text-emerald-700 hover:underline">Log in</Link></>}
     >
-      <form onSubmit={submit} noValidate className="space-y-4">
+      <form onSubmit={submit} noValidate>
+        {/* Locked while saving, so the answer (e.g. "email taken") always matches what is on screen. */}
+        <fieldset disabled={saving} className="space-y-4">
         {message && <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{message}</p>}
         <FormField label="Full name" name="name" autoComplete="name" value={form.name} onChange={update} error={errors.name} />
         <FormField label="Email" name="email" type="email" autoComplete="email" value={form.email} onChange={update} error={errors.email} />
@@ -88,7 +90,11 @@ export default function RegisterPage() {
           value={form.confirmPassword} onChange={update} error={errors.confirmPassword}
         />
 
-        <fieldset aria-describedby={errors.role ? 'role-error' : undefined}>
+        <fieldset
+          role="radiogroup"
+          aria-invalid={errors.role ? 'true' : undefined}
+          aria-describedby={errors.role ? 'role-error' : undefined}
+        >
           <legend className="text-sm font-medium text-gray-800">I am a…</legend>
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
             {SIGNUP_ROLES.map((role) => (
@@ -111,7 +117,11 @@ export default function RegisterPage() {
         </fieldset>
 
         {form.role === 'coordinator' && (
-          <fieldset aria-describedby={errors.coordinatorType ? 'coordinatorType-error' : undefined}>
+          <fieldset
+            role="radiogroup"
+            aria-invalid={errors.coordinatorType ? 'true' : undefined}
+            aria-describedby={errors.coordinatorType ? 'coordinatorType-error' : undefined}
+          >
             <legend className="text-sm font-medium text-gray-800">Who do you coordinate for?</legend>
             <div className="mt-2 flex gap-4">
               {COORDINATOR_TYPES.map((type) => (
@@ -145,6 +155,7 @@ export default function RegisterPage() {
         >
           {saving ? 'Creating account…' : 'Create account'}
         </button>
+        </fieldset>
       </form>
     </AuthCard>
   )
