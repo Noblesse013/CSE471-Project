@@ -7,6 +7,7 @@ const express = require("express");
 const path = require("path");
 const connectDB = require("./config/db");
 const routes = require("./routes");
+const { loadUser } = require("./middleware/session");
 const { apiNotFound, apiErrorHandler } = require("./middleware/apiErrors");
 
 const app = express();
@@ -16,6 +17,7 @@ const port = process.env.PORT || 1024;
 app.set("view engine", "ejs");
 app.set("views", path.join(__dirname, "views"));
 app.use(express.static(path.join(__dirname, "public")));
+app.use(loadUser); // sets req.user / res.locals.currentUser from the session cookie
 app.use(routes);
 
 // JSON 404s and errors (including malformed JSON bodies) for /api; pages keep the EJS handlers below.

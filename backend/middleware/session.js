@@ -1,0 +1,68 @@
+const { createHash, randomBytes } = require("node:crypto");
+const Session = require("../models/Session");
+const User = require("../models/User");
+
+const COOKIE_NAME = "utshob_sid";
+const SESSION_DAYS = 7;
+const SESSION_MS = SESSION_DAYS * 24 * 60 * 60 * 1000;
+
+const hashToken = (token) => createHash("sha256").update(token).digest("hex");
+
+function readCookie(req, name) {
+  const header = req.headers.cookie || "";
+  for (const part of header.split(";")) {
+    const index = part.indexOf("=");
+    if (index !== -1 && part.slice(0, index).trim() === name) return part.slice(index + 1).trim();
+  }
+  return undefined;
+}
+
+function cookieOptions() {
+  return {
+    httpOnly: true, // page scripts cannot read it
+    sameSite: "lax", // not sent on cross-site POSTs
+    secure: process.env.NODE_ENV === "production",
+    path: "/"
+  };
+}
+
+// Logs the user in: stores a new session and sends its token as a cookie.
+async function startSession(res, user) {
+  const token = randomBytes(32).toString("base64url");
+  await Session.create({ tokenHash: hashToken(token), user: user._id, expiresAt: new Date(Date.now() + SESSION_MS) });
+  res.cookie(COOKIE_NAME, token, { ...cookieOptions(), maxAge: SESSION_MS });
+}
+
+// Deletes the session this request's cookie points to, so that token stops working.
+async function revokeSession(req) {
+  const token = readCookie(req, COOKIE_NAME);
+  if (token) await Session.deleteOne({ tokenHash: hashToken(token) });
+}
+
+// Logs the user out: revokes the session and clears the cookie.
+async function endSession(req, res) {
+  await revokeSession(req);
+  res.clearCookie(COOKIE_NAME, cookieOptions());
+}
+
+// Runs on every request. Sets req.user (and res.locals.currentUser for EJS views) when the
+// session cookie is valid, otherwise leaves them null. It does not block anyone by itself.
+async function loadUser(req, res, next) {
+  req.user = null;
+  res.locals.currentUser = null;
+  try {
+    const token = readCookie(req, COOKIE_NAME);
+    if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return next();
+    const session = await Session.findOne({ tokenHash: hashToken(token), expiresAt: { $gt: new Date() } });
+    const user = session && await User.findById(session.user);
+    if (user) {
+      req.user = user;
+      res.locals.currentUser = user.toPublic();
+    }
+    next();
+  } catch (error) {
+    next(error);
+  }
+}
+
+module.exports = { loadUser, startSession, revokeSession, endSession, COOKIE_NAME, SESSION_DAYS };

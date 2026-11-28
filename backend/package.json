@@ -7,6 +7,7 @@
     "start": "node app.js",
     "dev": "nodemon app.js",
     "seed": "node scripts/seed.js",
+    "create-admin": "node scripts/createAdmin.js",
     "seed:assignment": "node scripts/seedAssignment03.js",
     "seed:assignment:reset": "node scripts/seedAssignment03.js --reset",
     "seed:provider": "node scripts/seedProvider.js",

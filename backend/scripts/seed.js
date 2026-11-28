@@ -2,6 +2,10 @@ require("dotenv").config();
 
 const mongoose = require("mongoose");
 const User = require("../models/User");
+const { hashPassword } = require("../utils/password");
+
+// Demo accounts are Event Hosts. They all share this password (set SEED_USER_PASSWORD to change it).
+const DEMO_PASSWORD = process.env.SEED_USER_PASSWORD || "password123";
 
 const users = [
   { name: "John Doe", email: "john.doe@example.com" },
@@ -32,12 +36,20 @@ async function seed() {
     )
   );
 
+  // Give a password and role to demo users that do not have one yet (including ones seeded before login existed).
+  // Users who already have a password keep it.
+  await User.updateMany(
+    { email: { $in: users.map((user) => user.email) }, passwordHash: { $exists: false } },
+    { $set: { passwordHash: await hashPassword(DEMO_PASSWORD), role: "host", status: "active" } }
+  );
+
   const inserted = results.filter(r => r.upsertedCount === 1).length;
   const updated = results.filter(r => r.modifiedCount === 1).length;
   const skipped = results.filter(r => r.matchedCount === 1 && r.modifiedCount === 0).length;
 
   console.log(`${inserted} new users inserted, ${updated} existing users updated, and ${skipped} unchanged users skipped.`);
-    await mongoose.disconnect();
+  console.log(`Demo users log in with the password "${DEMO_PASSWORD}".`);
+  await mongoose.disconnect();
 }
 
 seed().catch(async (error) => {
