@@ -688,6 +688,23 @@ describe("#9: events belong to the user who created them", () => {
     assert.ok(await Event.findById(E.E02), "a rejected request deletes nothing");
   });
 
+  test("PATCH with an out-of-date version gets 409 instead of overwriting another tab's change", async () => {
+    const opened = (await api("GET", `/api/events/${E.E02}`)).body.data;
+    // Tab 1 saves first.
+    const first = await api("PATCH", `/api/events/${E.E02}`, { version: opened.__v, budget: 70000 });
+    assert.equal(first.status, 200);
+    assert.ok(first.body.data.__v > opened.__v);
+    // Tab 2 still has the old version.
+    const second = await api("PATCH", `/api/events/${E.E02}`, { version: opened.__v, budget: 90000 });
+    assert.equal(second.status, 409);
+    assert.equal(code(second), "EVENT_CHANGED");
+    assert.equal((await Event.findById(E.E02)).budget, 70000, "tab 1's change is kept");
+    // With the new version it works; without a version it still works as before.
+    assert.equal((await api("PATCH", `/api/events/${E.E02}`, { version: first.body.data.__v, budget: 90000 })).status, 200);
+    assert.equal((await api("PATCH", `/api/events/${E.E02}`, { budget: 95000 })).status, 200);
+    assert.equal((await api("PATCH", `/api/events/${E.E02}`, { version: "1", budget: 1 })).status, 400);
+  });
+
   test("guest count must be a positive whole number", async () => {
     for (const guestCount of [0, -5, 2.5, "abc", "50", null, 5001]) {
       const res = await api("POST", "/api/events", newEvent({ guestCount }));

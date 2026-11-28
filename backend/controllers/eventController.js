@@ -253,10 +253,17 @@ async function getEvent(req, res) {
 
 // ---------- API 4 - PATCH /api/events/:id   (edit details, reschedule, change guests/budget/menu) ----------
 async function updateEvent(req, res) {
-  const fields = parseEventFields(req.body, { partial: true });
+  // Optional "version": the event's __v when the edit form was opened. If the event was saved
+  // since (another tab, another device), answer 409 instead of silently overwriting that change.
+  const { version, ...rest } = requireObjectBody(req.body);
+  const expectedVersion = readNumber({ version }, "version", { integer: true, min: 0 });
+  const fields = parseEventFields(rest, { partial: true });
   if (Object.keys(fields).length === 0) fail("Send at least one field to update.");
 
   const event = await findEvent(req.params.id);
+  if (expectedVersion !== undefined && expectedVersion !== event.__v) {
+    throw new ApiError(409, "EVENT_CHANGED", "This event was changed somewhere else. Reload it to see the latest version.");
+  }
   assertEditable(event);
 
   const rsvp = rsvpSummary(event);
