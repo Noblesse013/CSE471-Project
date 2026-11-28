@@ -4,6 +4,8 @@
 //
 // If the email already belongs to an account, that account is promoted to an active admin,
 // its password is replaced, and every browser logged in to it is logged out.
+// Raising sessionVersion in the same write as the new password is what logs them out: old sessions
+// stop working even if deleting them below fails, or a login was halfway through during the reset.
 require("dotenv").config();
 
 const mongoose = require("mongoose");
@@ -23,10 +25,10 @@ async function createAdmin({ name, email, password }) {
   const passwordHash = await hashPassword(password);
   const result = await User.updateOne(
     { email },
-    { $set: { name, email, passwordHash, role: "admin", coordinatorType: null, status: "active" } },
+    { $set: { name, email, passwordHash, role: "admin", coordinatorType: null, status: "active" }, $inc: { sessionVersion: 1 } },
     { upsert: true, runValidators: true }
   );
-  // Old sessions must not carry over to the new password and role.
+  // Cleanup only. The old sessions already stopped working when sessionVersion went up.
   const user = await User.findOne({ email }).select("_id");
   await Session.deleteMany({ user: user._id });
   return result.upsertedCount === 1 ? "created" : "updated";

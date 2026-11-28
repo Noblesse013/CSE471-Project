@@ -38,6 +38,9 @@ const userSchema = new mongoose.Schema({
       return this.role === "coordinator";
     }
   },
+  // Raised whenever the password or role is reset. A session only works while it carries the
+  // current number, so a reset ends every older session even if deleting them fails.
+  sessionVersion: { type: Number, default: 0, min: 0 },
   status: {
     type: String,
     enum: USER_STATUSES,

@@ -53,6 +53,8 @@ before(async () => {
   assert.match(uri, /^mongodb:\/\/127\.0\.0\.1:/, "tests must only use the local in-memory database");
   await mongoose.connect(uri, { dbName: "utshob_auth_test" });
   await Promise.all([User.syncIndexes(), Session.syncIndexes()]);
+  // Fixed here so a developer's own CLIENT_URL in .env can't change the CORS test (dotenv never overrides it).
+  process.env.CLIENT_URL = "http://localhost:5173";
   const app = require("../app");
   server = app.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -305,6 +307,35 @@ describe("createAdmin script", () => {
     await createAdmin({ name: "Tareq Sujat", email: "tareq@example.com", password: "new-admin-password" });
     assert.equal((await api("GET", "/api/auth/me", undefined, { cookie })).status, 401);
     assert.equal((await User.findOne({ email: "tareq@example.com" })).coordinatorType, null);
+  });
+
+  test("old sessions stop working even if deleting them fails", async () => {
+    const { cookie } = await api("POST", "/api/auth/register", signup());
+    const original = Session.deleteMany;
+    Session.deleteMany = async () => { throw new Error("database unavailable"); };
+    try {
+      await assert.rejects(createAdmin({ name: "Tareq Sujat", email: "tareq@example.com", password: "new-admin-password" }), /database unavailable/);
+    } finally {
+      Session.deleteMany = original;
+    }
+    assert.equal(await Session.countDocuments(), 1, "the session document is still there");
+    const me = await api("GET", "/api/auth/me", undefined, { cookie });
+    assert.equal(me.status, 401, "but it no longer logs anyone in");
+  });
+
+  test("a login that checked the old password before a reset gets an unusable session", async () => {
+    await api("POST", "/api/auth/register", signup());
+    // What login holds after checking the password, just before it creates the session.
+    const checked = await User.findOne({ email: "tareq@example.com" });
+    await createAdmin({ name: "Tareq Sujat", email: "tareq@example.com", password: "new-admin-password" });
+
+    const { startSession } = require("../middleware/session");
+    let token;
+    await startSession({ cookie: (name, value) => { token = value; } }, checked);
+    assert.equal((await api("GET", "/api/auth/me", undefined, { cookie: token })).status, 401);
+
+    const fresh = await api("POST", "/api/auth/login", { email: "tareq@example.com", password: "new-admin-password" });
+    assert.equal((await api("GET", "/api/auth/me", undefined, { cookie: fresh.cookie })).status, 200, "new logins work");
   });
 
   test("refuses a short password", async () => {
