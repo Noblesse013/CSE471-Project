@@ -4,6 +4,8 @@ const mongoose = require("mongoose");
 const ROLES = ["host", "vendor", "donor", "coordinator", "admin"];
 const PUBLIC_ROLES = ["host", "vendor", "donor", "coordinator"];
 const ROLES_NEEDING_VERIFICATION = ["vendor", "coordinator"];
+// Orphanage and outreach coordinators are treated differently when accepting food (Module 3).
+const COORDINATOR_TYPES = ["orphanage", "outreach"];
 // "pending" = waiting for an admin to verify credentials (vendors and coordinators only).
 const USER_STATUSES = ["active", "pending", "rejected"];
 
@@ -27,6 +29,15 @@ const userSchema = new mongoose.Schema({
   // Never returned by queries unless asked for with .select("+passwordHash").
   passwordHash: { type: String, required: true, select: false },
   role: { type: String, enum: ROLES, required: true },
+  // Required for coordinators, null for everyone else.
+  coordinatorType: {
+    type: String,
+    enum: [...COORDINATOR_TYPES, null],
+    default: null,
+    required() {
+      return this.role === "coordinator";
+    }
+  },
   status: {
     type: String,
     enum: USER_STATUSES,
@@ -43,6 +54,7 @@ userSchema.methods.toPublic = function toPublic() {
     name: this.name,
     email: this.email,
     role: this.role,
+    coordinatorType: this.coordinatorType,
     status: this.status,
     createdAt: this.createdAt
   };
@@ -53,3 +65,4 @@ module.exports.ROLES = ROLES;
 module.exports.PUBLIC_ROLES = PUBLIC_ROLES;
 module.exports.ROLES_NEEDING_VERIFICATION = ROLES_NEEDING_VERIFICATION;
 module.exports.USER_STATUSES = USER_STATUSES;
+module.exports.COORDINATOR_TYPES = COORDINATOR_TYPES;

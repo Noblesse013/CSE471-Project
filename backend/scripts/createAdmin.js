@@ -2,12 +2,13 @@
 //
 //   ADMIN_NAME="Site Admin" ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD='a-long-password' npm run create-admin
 //
-// If the email already belongs to an account, that account is promoted to an active admin
-// and its password is replaced.
+// If the email already belongs to an account, that account is promoted to an active admin,
+// its password is replaced, and every browser logged in to it is logged out.
 require("dotenv").config();
 
 const mongoose = require("mongoose");
 const User = require("../models/User");
+const Session = require("../models/Session");
 const { hashPassword, MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH } = require("../utils/password");
 
 async function createAdmin({ name, email, password }) {
@@ -22,9 +23,12 @@ async function createAdmin({ name, email, password }) {
   const passwordHash = await hashPassword(password);
   const result = await User.updateOne(
     { email },
-    { $set: { name, email, passwordHash, role: "admin", status: "active" } },
+    { $set: { name, email, passwordHash, role: "admin", coordinatorType: null, status: "active" } },
     { upsert: true, runValidators: true }
   );
+  // Old sessions must not carry over to the new password and role.
+  const user = await User.findOne({ email }).select("_id");
+  await Session.deleteMany({ user: user._id });
   return result.upsertedCount === 1 ? "created" : "updated";
 }
 

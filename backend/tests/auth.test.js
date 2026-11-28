@@ -9,14 +9,15 @@ const Session = require("../models/Session");
 const { createAdmin } = require("../scripts/createAdmin");
 const { hashPassword, verifyPassword } = require("../utils/password");
 const { COOKIE_NAME } = require("../middleware/session");
+const { loginAttempts } = require("../routes/api/authRoutes");
 
 let mongod;
 let server;
 let base;
 
 // cookie: send this session cookie. Returns the response plus the cookie the server set, if any.
-async function api(method, path, body, { cookie, raw } = {}) {
-  const headers = {};
+async function api(method, path, body, { cookie, raw, headers: extra = {} } = {}) {
+  const headers = { ...extra };
   if (body !== undefined || raw !== undefined) headers["Content-Type"] = "application/json";
   if (cookie) headers.Cookie = `${COOKIE_NAME}=${cookie}`;
   const res = await fetch(base + path, {
@@ -32,7 +33,7 @@ async function api(method, path, body, { cookie, raw } = {}) {
   } catch {
     json = undefined;
   }
-  return { status: res.status, body: json, cookie: match ? match[1] : undefined, setCookie };
+  return { status: res.status, body: json, cookie: match ? match[1] : undefined, setCookie, headers: res.headers };
 }
 
 const code = (res) => res.body && res.body.error && res.body.error.code;
@@ -66,6 +67,7 @@ after(async () => {
 
 beforeEach(async () => {
   await Promise.all([User.deleteMany({}), Session.deleteMany({})]);
+  loginAttempts.resetAll();
 });
 
 describe("password hashing", () => {
@@ -105,12 +107,33 @@ describe("POST /api/auth/register", () => {
 
   test("vendors and coordinators start as pending verification", async () => {
     for (const role of ["vendor", "coordinator"]) {
-      const res = await api("POST", "/api/auth/register", signup({ email: `${role}@example.com`, role }));
+      const extra = role === "coordinator" ? { coordinatorType: "orphanage" } : {};
+      const res = await api("POST", "/api/auth/register", signup({ email: `${role}@example.com`, role, ...extra }));
       assert.equal(res.status, 201);
       assert.equal(res.body.data.user.status, "pending");
     }
     const donor = await api("POST", "/api/auth/register", signup({ email: "donor@example.com", role: "donor" }));
     assert.equal(donor.body.data.user.status, "active");
+  });
+
+  test("coordinators must say whether they are an orphanage or outreach coordinator", async () => {
+    const ok = await api("POST", "/api/auth/register", signup({ role: "coordinator", coordinatorType: "outreach" }));
+    assert.equal(ok.status, 201);
+    assert.equal(ok.body.data.user.coordinatorType, "outreach");
+
+    const host = await api("POST", "/api/auth/register", signup({ email: "host@example.com" }));
+    assert.equal(host.body.data.user.coordinatorType, null);
+
+    for (const overrides of [
+      { email: "c1@example.com", role: "coordinator" },
+      { email: "c2@example.com", role: "coordinator", coordinatorType: "school" },
+      { email: "c3@example.com", role: "host", coordinatorType: "orphanage" }
+    ]) {
+      const res = await api("POST", "/api/auth/register", signup(overrides));
+      assert.equal(res.status, 400, JSON.stringify(overrides));
+      assert.match(res.body.error.message, /coordinatorType/);
+    }
+    await assert.rejects(User.create({ name: "No Type", email: "c4@example.com", role: "coordinator", passwordHash: "x" }), /coordinatorType/);
   });
 
   test("admin accounts cannot be created through registration", async () => {
@@ -204,6 +227,22 @@ describe("POST /api/auth/login", () => {
     assert.equal((await api("GET", "/api/auth/me", undefined, { cookie: second.cookie })).status, 200);
   });
 
+  test("after 10 failed logins from one address, even the right password gets 429", async () => {
+    for (let i = 0; i < 10; i += 1) {
+      assert.equal((await api("POST", "/api/auth/login", { email: "tareq@example.com", password: `guess ${i}` })).status, 401);
+    }
+    const blocked = await api("POST", "/api/auth/login", { email: "tareq@example.com", password: "correct horse" });
+    assert.equal(blocked.status, 429);
+    assert.equal(code(blocked), "TOO_MANY_ATTEMPTS");
+    assert.equal(blocked.cookie, undefined);
+  });
+
+  test("successful logins do not count toward the limit", async () => {
+    for (let i = 0; i < 12; i += 1) {
+      assert.equal((await api("POST", "/api/auth/login", { email: "tareq@example.com", password: "correct horse" })).status, 200);
+    }
+  });
+
   test("only a hash of the session token is stored", async () => {
     const res = await api("POST", "/api/auth/login", { email: "tareq@example.com", password: "correct horse" });
     const session = await Session.findOne();
@@ -260,8 +299,30 @@ describe("createAdmin script", () => {
     assert.equal(promoted.status, "active");
   });
 
+  test("promoting an account logs out its existing sessions", async () => {
+    const { cookie } = await api("POST", "/api/auth/register", signup({ role: "coordinator", coordinatorType: "orphanage" }));
+    assert.equal((await api("GET", "/api/auth/me", undefined, { cookie })).status, 200);
+    await createAdmin({ name: "Tareq Sujat", email: "tareq@example.com", password: "new-admin-password" });
+    assert.equal((await api("GET", "/api/auth/me", undefined, { cookie })).status, 401);
+    assert.equal((await User.findOne({ email: "tareq@example.com" })).coordinatorType, null);
+  });
+
   test("refuses a short password", async () => {
     await assert.rejects(createAdmin({ name: "Site Admin", email: "admin@example.com", password: "short" }), /ADMIN_PASSWORD/);
     assert.equal(await User.countDocuments(), 0);
+  });
+});
+
+describe("CORS for the React app", () => {
+  test("the configured client origin may call /api with cookies; other origins may not", async () => {
+    const preflight = (origin) => api("OPTIONS", "/api/auth/login", undefined, {
+      headers: { Origin: origin, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type" }
+    });
+    const allowed = await preflight("http://localhost:5173");
+    assert.equal(allowed.headers.get("access-control-allow-origin"), "http://localhost:5173");
+    assert.equal(allowed.headers.get("access-control-allow-credentials"), "true");
+
+    const other = await preflight("https://evil.example");
+    assert.equal(other.headers.get("access-control-allow-origin"), null);
   });
 });

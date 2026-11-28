@@ -1,5 +1,5 @@
 const User = require("../models/User");
-const { PUBLIC_ROLES } = require("../models/User");
+const { PUBLIC_ROLES, COORDINATOR_TYPES } = require("../models/User");
 const { ApiError } = require("../utils/apiResponse");
 const { hashPassword, verifyPassword, MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH } = require("../utils/password");
 const { startSession, revokeSession, endSession } = require("../middleware/session");
@@ -23,7 +23,7 @@ const text = (value) => (typeof value === "string" ? value.trim() : "");
 function validateRegistration(body) {
   const name = text(body.name);
   const email = text(body.email).toLowerCase();
-  const { password, confirmPassword, role } = body;
+  const { password, confirmPassword, role, coordinatorType } = body;
   const problems = [];
 
   if (name.length < 2 || name.length > 80) problems.push("Full name must be 2 to 80 characters.");
@@ -35,23 +35,28 @@ function validateRegistration(body) {
   }
   if (password !== confirmPassword) problems.push("Passwords do not match.");
   if (!PUBLIC_ROLES.includes(role)) problems.push(`Role must be one of: ${PUBLIC_ROLES.join(", ")}.`);
+  if (role === "coordinator" && !COORDINATOR_TYPES.includes(coordinatorType)) {
+    problems.push(`Coordinators must choose a coordinatorType: ${COORDINATOR_TYPES.join(" or ")}.`);
+  } else if (role !== "coordinator" && coordinatorType !== undefined && coordinatorType !== null) {
+    problems.push("coordinatorType is only for coordinators.");
+  }
 
   if (problems.length) throw new ApiError(400, "VALIDATION_ERROR", problems.join(" "));
-  return { name, email, password, role };
+  return { name, email, password, role, coordinatorType: role === "coordinator" ? coordinatorType : null };
 }
 
 function sendUser(res, status, user) {
   res.status(status).json({ success: true, data: { user: user.toPublic(), redirectTo: DASHBOARDS[user.role] } });
 }
 
-// POST /api/auth/register  { name, email, password, confirmPassword, role }
+// POST /api/auth/register  { name, email, password, confirmPassword, role, coordinatorType }
 async function register(req, res) {
-  const { name, email, password, role } = validateRegistration(req.body || {});
+  const { name, email, password, role, coordinatorType } = validateRegistration(req.body || {});
 
   if (await User.exists({ email })) throw new ApiError(409, "EMAIL_TAKEN", "An account with this email already exists.");
   let user;
   try {
-    user = await User.create({ name, email, role, passwordHash: await hashPassword(password) });
+    user = await User.create({ name, email, role, coordinatorType, passwordHash: await hashPassword(password) });
   } catch (error) {
     // Two sign-ups with the same email at the same moment: the unique index stops the second one.
     if (error.code === 11000) throw new ApiError(409, "EMAIL_TAKEN", "An account with this email already exists.");

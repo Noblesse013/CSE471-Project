@@ -48,7 +48,9 @@ async function seed() {
   const skipped = results.filter(r => r.matchedCount === 1 && r.modifiedCount === 0).length;
 
   console.log(`${inserted} new users inserted, ${updated} existing users updated, and ${skipped} unchanged users skipped.`);
-  console.log(`Demo users log in with the password "${DEMO_PASSWORD}".`);
+  console.log(process.env.SEED_USER_PASSWORD
+    ? "Demo users log in with the password set in SEED_USER_PASSWORD."
+    : "Demo users log in with the default demo password (see docs/AUTH_API_GUIDE.md).");
   await mongoose.disconnect();
 }
 
