@@ -1,0 +1,27 @@
+/* Home page (#8). Nothing moves on its own: only when you scroll, click, or hover. */
+
+/* The line around the ring grows as you move from step to step. */
+.home-ring-fill { transition: stroke-dashoffset 0.9s cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+/* The words change with a quick fade. */
+@keyframes home-fade {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.home-fade { animation: home-fade 0.45s ease-out both; }
+
+/* Sections below fade in once when you scroll to them. */
+.home-reveal { opacity: 0; transform: translateY(20px); transition: opacity 0.8s ease, transform 0.8s ease; }
+.home-reveal.is-visible { opacity: 1; transform: none; }
+
+/* Photos zoom in a little on hover. */
+.home-photo { overflow: hidden; }
+.home-photo img { transition: transform 0.8s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.home-photo:hover img { transform: scale(1.05); }
+
+@media (prefers-reduced-motion: reduce) {
+  .home-ring-fill, .home-photo img { transition: none; }
+  .home-photo:hover img { transform: none; }
+  .home-fade { animation: none; }
+  .home-reveal { opacity: 1; transform: none; transition: none; }
+}
