@@ -135,8 +135,9 @@ POST, PUT and PATCH requests need the header `Content-Type: application/json`. E
 
 - `eventType`: wedding, birthday, corporate, religious, community, other.
 - `division`: one of the eight divisions (Dhaka, Chattogram, Rajshahi, Khulna, Barishal, Sylhet, Rangpur, Mymensingh). Matching ignores case.
-- Menu `unit`: kg, litre, piece, plate, bowl, packet. `dietaryTags`: vegetarian, vegan, halal, gluten_free, nut_free, dairy_free, diabetic.
-- `plannedQuantity` = `portionPerGuest × guestCount`, rounded **up**. kg and litre are rounded to 0.1 and other units to whole numbers.
+- Menu `unit`: kg, g, litre, ml, piece, plate, bowl, packet, box, tray, meal_box (the shared list in `utils/units.js`, #34). `dietaryTags`: vegetarian, vegan, halal, gluten_free, nut_free, dairy_free, diabetic.
+- `portionPerGuest`: more than 0 and at most 10 kg, 10 litres or 10 items per guest (10,000 for g and ml).
+- `plannedQuantity` = `portionPerGuest × guestCount`, rounded **up**. kg, g, litre and ml are rounded to 0.1 and other units to whole numbers.
 - `eventDate` must be in the future. Unknown fields are rejected, and `status` gives a hint to use API 6.
 
 **2. List events**: `GET /api/events?status=published`
