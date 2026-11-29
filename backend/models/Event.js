@@ -14,9 +14,15 @@ const STATUS_TRANSITIONS = {
 };
 
 const MENU_CATEGORIES = ["main", "side", "dessert", "drink", "snack"];
-const FOOD_UNITS = ["kg", "litre", "piece", "plate", "bowl", "packet"];
-// Weighed or poured units can be planned in tenths; the rest are whole items.
-const CONTINUOUS_UNITS = ["kg", "litre"];
+// The shared food unit list (also used by surplus food and pickups). See utils/units.js (#34).
+// Weighed or poured units (kg, g, litre, ml) are planned in tenths; the rest are whole items.
+const { UNITS: FOOD_UNITS, CONTINUOUS_UNITS, CONVERSIONS } = require("../utils/units");
+// At most 10 kg, 10 litres or 10 items per guest, which is 10,000 g or 10,000 ml.
+const MAX_PORTION_PER_GUEST = 10;
+function maxPortionPerGuest(unit) {
+  const conversion = CONVERSIONS[unit];
+  return conversion ? Math.round(MAX_PORTION_PER_GUEST / conversion.factor) : MAX_PORTION_PER_GUEST;
+}
 // The shared food type list (also used by the surplus food feature). See utils/dietaryTags.js.
 const { DIETARY_TAGS } = require("../utils/dietaryTags");
 
@@ -32,7 +38,11 @@ const menuItemSchema = new mongoose.Schema({
   portionPerGuest: {
     type: Number,
     required: true,
-    validate: { validator: (v) => v > 0 && v <= 10, message: "portionPerGuest must be more than 0 and at most 10." }
+    validate: {
+      // `this` is the menu item, so the limit follows its unit.
+      validator: function (v) { return v > 0 && v <= maxPortionPerGuest(this && this.unit); },
+      message: "portionPerGuest must be more than 0 and at most 10 kg, 10 litres or 10 items (10,000 g or ml)."
+    }
   },
   unit: { type: String, enum: FOOD_UNITS, required: true },
   dietaryTags: { type: [{ type: String, enum: DIETARY_TAGS }], default: [] },
@@ -115,6 +125,7 @@ Object.assign(module.exports, {
   MENU_CATEGORIES,
   FOOD_UNITS,
   CONTINUOUS_UNITS,
+  maxPortionPerGuest,
   DIETARY_TAGS,
   INVITATION_TEMPLATES,
   RSVP_RESPONSES,
