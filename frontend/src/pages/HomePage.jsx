@@ -146,7 +146,7 @@ function IntroText({ onStart }) {
         send it to an orphanage nearby. One place for all of it.
       </p>
       <div className="mt-8 flex flex-wrap items-center gap-5">
-        <Link to="/register" className="rounded-full bg-[#2b211c] px-7 py-3.5 text-sm font-semibold text-[#fffdf9] shadow-[0_14px_30px_-10px_rgba(43,33,28,0.6)] transition hover:-translate-y-0.5 hover:bg-black">
+        <Link to="/register" className="rounded-full bg-[#2b211c] px-7 py-3.5 text-sm font-semibold text-[#fffdf9] shadow-[0_14px_30px_-10px_rgba(43,33,28,0.6)] transition-colors motion-safe:transition motion-safe:hover:-translate-y-0.5 hover:bg-black">
           Get started
         </Link>
         {onStart && (
@@ -231,9 +231,9 @@ function StepRing({ active, onPick }) {
                 type="button"
                 onClick={() => onPick(n)}
                 aria-current={state === 'current' ? 'step' : undefined}
-                className={`flex items-center gap-1.5 rounded-full py-1 pl-1 pr-3 text-xs font-semibold shadow-lg transition duration-300 ${
+                className={`flex items-center gap-1.5 rounded-full py-1 pl-1 pr-3 text-xs font-semibold shadow-lg transition-colors duration-300 motion-safe:transition ${
                   state === 'current'
-                    ? 'scale-110 bg-[#f5ede1] text-[#2b211c]'
+                    ? 'motion-safe:scale-110 bg-[#f5ede1] text-[#2b211c]'
                     : state === 'done'
                       ? 'bg-[#4a3a31] text-[#f5ede1]'
                       : 'bg-[#2b211c] text-[#f5ede1]/60 ring-1 ring-[#f5ede1]/20 hover:text-[#f5ede1]'
@@ -288,7 +288,9 @@ function ScrollStory() {
     if (!section) return
     const travel = section.offsetHeight - window.innerHeight
     const top = section.getBoundingClientRect().top + window.scrollY + (travel * (stop + 0.5)) / STOPS
-    window.scrollTo({ top, behavior: 'smooth' })
+    // Jump straight there when the visitor's device asks for less motion.
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    window.scrollTo({ top, behavior: reduceMotion ? 'instant' : 'smooth' })
   }, [])
 
   return (
@@ -376,7 +378,7 @@ export default function HomePage() {
 
           <Reveal aria-labelledby="join-title" className="rounded-[2rem] bg-[#2b211c] px-6 py-14 text-center text-[#f5ede1] sm:px-12">
             <h2 id="join-title" className="font-serif text-3xl font-bold sm:text-4xl">Your next celebration can feed someone else too.</h2>
-            <Link to="/register" className="mt-8 inline-block rounded-full bg-[#f5ede1] px-7 py-3.5 text-sm font-semibold text-[#2b211c] transition hover:-translate-y-0.5 hover:bg-white">
+            <Link to="/register" className="mt-8 inline-block rounded-full bg-[#f5ede1] px-7 py-3.5 text-sm font-semibold text-[#2b211c] transition-colors motion-safe:transition motion-safe:hover:-translate-y-0.5 hover:bg-white">
               Create your account
             </Link>
           </Reveal>
