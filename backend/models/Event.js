@@ -17,7 +17,8 @@ const MENU_CATEGORIES = ["main", "side", "dessert", "drink", "snack"];
 const FOOD_UNITS = ["kg", "litre", "piece", "plate", "bowl", "packet"];
 // Weighed or poured units can be planned in tenths; the rest are whole items.
 const CONTINUOUS_UNITS = ["kg", "litre"];
-const DIETARY_TAGS = ["vegetarian", "vegan", "halal", "gluten_free", "nut_free", "dairy_free", "diabetic"];
+// The shared food type list (also used by the surplus food feature). See utils/dietaryTags.js.
+const { DIETARY_TAGS } = require("../utils/dietaryTags");
 
 const INVITATION_TEMPLATES = ["classic", "floral", "modern", "minimal"];
 const RSVP_RESPONSES = ["yes", "no", "maybe"];
