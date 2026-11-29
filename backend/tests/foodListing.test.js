@@ -1,0 +1,244 @@
+const { test, before, after, beforeEach, describe } = require("node:test");
+const assert = require("node:assert/strict");
+const { once } = require("node:events");
+const express = require("express");
+const mongoose = require("mongoose");
+const { MongoMemoryServer } = require("mongodb-memory-server");
+
+const FoodListing = require("../models/FoodListing");
+const Event = require("../models/Event");
+const foodListingRoutes = require("../routes/api/foodListingRoutes");
+const { apiNotFound, apiErrorHandler } = require("../middleware/apiErrors");
+
+// Until login (#8, PR #31) is merged, the tests play the logged-in user:
+// the X-Test-User header becomes req.user, the way the session middleware will set it.
+function buildApp() {
+  const app = express();
+  app.use(express.json());
+  app.use((req, res, next) => {
+    const header = req.get("x-test-user");
+    req.user = header ? JSON.parse(header) : null;
+    next();
+  });
+  app.use("/api/food-listings", foodListingRoutes);
+  app.use("/api", apiNotFound);
+  app.use("/api", apiErrorHandler);
+  return app;
+}
+
+let mongod;
+let server;
+let base;
+
+const DONOR = { _id: "64b000000000000000000001", role: "donor" };
+const OTHER_DONOR = { _id: "64b000000000000000000002", role: "donor" };
+const HOST = { _id: "64b000000000000000000003", role: "host" };
+const VENDOR = { _id: "64b000000000000000000004", role: "vendor" };
+const COORDINATOR = { _id: "64b000000000000000000005", role: "coordinator" };
+
+const HOUR = 60 * 60 * 1000;
+const inHours = (n) => new Date(Date.now() + n * HOUR).toISOString();
+
+async function api(method, path, body, user) {
+  const headers = {};
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (user) headers["X-Test-User"] = JSON.stringify(user);
+  const res = await fetch(base + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+  const text = await res.text();
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = undefined;
+  }
+  return { status: res.status, body: json };
+}
+
+const code = (res) => res.body && res.body.error && res.body.error.code;
+
+const newListing = (overrides = {}) => ({
+  title: "Rice and beef curry",
+  quantity: 12,
+  unit: "kg",
+  dietaryTags: ["Halal"],
+  pickupLocation: { address: "House 12, Road 5, Gulshan, Dhaka", lat: 23.7925, lon: 90.4078 },
+  pickupStart: inHours(1),
+  pickupEnd: inHours(4),
+  ...overrides
+});
+
+before(async () => {
+  mongod = await MongoMemoryServer.create();
+  const uri = mongod.getUri();
+  assert.match(uri, /^mongodb:\/\/127\.0\.0\.1:/, "tests must only use the local in-memory database");
+  await mongoose.connect(uri, { dbName: "utshob_food_listing_test" });
+  server = buildApp().listen(0, "127.0.0.1");
+  await once(server, "listening");
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(async () => {
+  if (server) server.close();
+  await mongoose.disconnect();
+  if (mongod) await mongod.stop();
+});
+
+beforeEach(async () => {
+  await Promise.all([FoodListing.deleteMany({}), Event.deleteMany({})]);
+});
+
+describe("#24 who can post", () => {
+  test("logged out gets 401; vendors and coordinators get 403; donors and hosts can post", async () => {
+    assert.equal((await api("POST", "/api/food-listings", newListing())).status, 401);
+    assert.equal(code(await api("POST", "/api/food-listings", newListing(), VENDOR)), "NOT_ALLOWED");
+    assert.equal((await api("POST", "/api/food-listings", newListing(), COORDINATOR)).status, 403);
+    assert.equal((await api("POST", "/api/food-listings", newListing(), DONOR)).status, 201);
+    assert.equal((await api("POST", "/api/food-listings", newListing(), HOST)).status, 201);
+  });
+});
+
+describe("#24 create", () => {
+  test("saves the post with the shared dietary tags, the donor from the login, and remaining = quantity", async () => {
+    const res = await api("POST", "/api/food-listings", newListing({ dietaryTags: ["Halal", " gluten free "] }), DONOR);
+    assert.equal(res.status, 201);
+    const post = res.body.data;
+    assert.equal(post.donor, DONOR._id);
+    assert.deepEqual(post.dietaryTags, ["halal", "gluten_free"]);
+    assert.equal(post.remainingQuantity, 12);
+    assert.equal(post.reservedQuantity, 0);
+    assert.equal(post.status, "open");
+    assert.equal(post.pickupLocation.lat, 23.7925);
+  });
+
+  test("the donor can't be set from the body", async () => {
+    const res = await api("POST", "/api/food-listings", { ...newListing(), donor: OTHER_DONOR._id }, DONOR);
+    assert.equal(res.status, 400);
+  });
+
+  test("rejects bad input", async () => {
+    const bad = [
+      { title: "" },
+      { quantity: 0 },
+      { quantity: -3 },
+      { unit: "bucket" },
+      { unit: "plate", quantity: 2.5 }, // counted units must be whole numbers
+      { dietaryTags: ["keto"] },
+      { pickupLocation: { address: "Gulshan, Dhaka" } }, // no lat/lon
+      { pickupEnd: inHours(-1), pickupStart: inHours(-3) }, // already over
+      { pickupStart: inHours(5), pickupEnd: inHours(4) }, // ends before it starts
+      { pickupStart: inHours(1), pickupEnd: inHours(100) } // longer than 72 hours
+    ];
+    for (const overrides of bad) {
+      const res = await api("POST", "/api/food-listings", newListing(overrides), DONOR);
+      assert.equal(res.status, 400, `should reject ${JSON.stringify(overrides)}`);
+    }
+    assert.equal(await FoodListing.countDocuments(), 0);
+  });
+
+  test("kg can have decimals; an eventId must point to a real event", async () => {
+    assert.equal((await api("POST", "/api/food-listings", newListing({ quantity: 2.5 }), DONOR)).status, 201);
+    assert.equal(code(await api("POST", "/api/food-listings", newListing({ eventId: "64b0000000000000000000ff" }), HOST)), "EVENT_NOT_FOUND");
+
+    const event = await Event.create({
+      title: "Wedding", eventType: "wedding", eventDate: new Date(Date.now() - 24 * HOUR), division: "Dhaka",
+      venue: "Gulshan Club", guestCount: 200, budget: 100000, organizers: ["Rahim"]
+    });
+    const res = await api("POST", "/api/food-listings", newListing({ eventId: String(event._id) }), HOST);
+    assert.equal(res.status, 201);
+    assert.equal(res.body.data.eventId, String(event._id));
+  });
+});
+
+describe("#24 list and view", () => {
+  test("/mine lists only my posts, newest first, and filters by status", async () => {
+    await api("POST", "/api/food-listings", newListing({ title: "First" }), DONOR);
+    await api("POST", "/api/food-listings", newListing({ title: "Second" }), DONOR);
+    await api("POST", "/api/food-listings", newListing({ title: "Not mine" }), OTHER_DONOR);
+
+    const mine = await api("GET", "/api/food-listings/mine", undefined, DONOR);
+    assert.deepEqual(mine.body.data.map((l) => l.title), ["Second", "First"]);
+
+    const cancelled = await api("GET", "/api/food-listings/mine?status=cancelled", undefined, DONOR);
+    assert.equal(cancelled.body.count, 0);
+    assert.equal((await api("GET", "/api/food-listings/mine?status=nonsense", undefined, DONOR)).status, 400);
+  });
+
+  test("any logged-in user can view a post; a bad or unknown id is 400 / 404", async () => {
+    const created = await api("POST", "/api/food-listings", newListing(), DONOR);
+    const id = created.body.data._id;
+    assert.equal((await api("GET", `/api/food-listings/${id}`, undefined, COORDINATOR)).status, 200);
+    assert.equal((await api("GET", `/api/food-listings/${id}`)).status, 401);
+    assert.equal((await api("GET", "/api/food-listings/not-an-id", undefined, DONOR)).status, 400);
+    assert.equal(code(await api("GET", "/api/food-listings/64b0000000000000000000ff", undefined, DONOR)), "LISTING_NOT_FOUND");
+  });
+});
+
+describe("#24 expired posts close by themselves", () => {
+  test("once the pickup window ends the post shows as expired and can't be edited or cancelled", async () => {
+    const created = await api("POST", "/api/food-listings", newListing(), DONOR);
+    const id = created.body.data._id;
+    // Move the window into the past, as if time passed.
+    await FoodListing.updateOne({ _id: id }, { pickupStart: new Date(Date.now() - 5 * HOUR), pickupEnd: new Date(Date.now() - HOUR) });
+
+    const view = await api("GET", `/api/food-listings/${id}`, undefined, DONOR);
+    assert.equal(view.body.data.status, "expired");
+    const expired = await api("GET", "/api/food-listings/mine?status=expired", undefined, DONOR);
+    assert.equal(expired.body.count, 1);
+
+    assert.equal(code(await api("PATCH", `/api/food-listings/${id}`, { quantity: 5 }, DONOR)), "LISTING_EXPIRED");
+    assert.equal(code(await api("POST", `/api/food-listings/${id}/cancel`, {}, DONOR)), "LISTING_EXPIRED");
+  });
+});
+
+describe("#24 edit and cancel an unreserved post", () => {
+  test("the donor can edit; quantity changes reset what's left", async () => {
+    const created = await api("POST", "/api/food-listings", newListing(), DONOR);
+    const id = created.body.data._id;
+    const res = await api("PATCH", `/api/food-listings/${id}`, { quantity: 8, dietaryTags: ["halal", "nut free"] }, DONOR);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.quantity, 8);
+    assert.equal(res.body.data.remainingQuantity, 8);
+    assert.deepEqual(res.body.data.dietaryTags, ["halal", "nut_free"]);
+  });
+
+  test("edits are checked against the rest of the post", async () => {
+    const created = await api("POST", "/api/food-listings", newListing({ unit: "kg", quantity: 2.5 }), DONOR);
+    const id = created.body.data._id;
+    // 2.5 is fine for kg, but not for plates.
+    assert.equal((await api("PATCH", `/api/food-listings/${id}`, { unit: "plate" }, DONOR)).status, 400);
+    assert.equal((await api("PATCH", `/api/food-listings/${id}`, { pickupEnd: inHours(0.5) }, DONOR)).status, 400);
+    assert.equal((await api("PATCH", `/api/food-listings/${id}`, {}, DONOR)).status, 400);
+    assert.equal((await api("PATCH", `/api/food-listings/${id}`, { eventId: "64b0000000000000000000ff" }, DONOR)).status, 400);
+  });
+
+  test("only the donor who posted it can edit or cancel", async () => {
+    const created = await api("POST", "/api/food-listings", newListing(), DONOR);
+    const id = created.body.data._id;
+    assert.equal(code(await api("PATCH", `/api/food-listings/${id}`, { quantity: 5 }, OTHER_DONOR)), "NOT_YOUR_LISTING");
+    assert.equal(code(await api("POST", `/api/food-listings/${id}/cancel`, {}, OTHER_DONOR)), "NOT_YOUR_LISTING");
+  });
+
+  test("cancel works once, with a reason", async () => {
+    const created = await api("POST", "/api/food-listings", newListing(), DONOR);
+    const id = created.body.data._id;
+    const res = await api("POST", `/api/food-listings/${id}/cancel`, { reason: "Food went to a neighbour" }, DONOR);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.status, "cancelled");
+    assert.equal(res.body.data.cancelReason, "Food went to a neighbour");
+    assert.equal(code(await api("POST", `/api/food-listings/${id}/cancel`, {}, DONOR)), "LISTING_CANCELLED");
+    assert.equal(code(await api("PATCH", `/api/food-listings/${id}`, { quantity: 5 }, DONOR)), "LISTING_CANCELLED");
+  });
+
+  test("once any food is reserved, the post can't be edited or cancelled", async () => {
+    const created = await api("POST", "/api/food-listings", newListing(), DONOR);
+    const id = created.body.data._id;
+    // Reserve 2 kg the way #28 will (one atomic step).
+    await FoodListing.updateOne({ _id: id }, { $inc: { remainingQuantity: -2 }, $set: { status: "partially_reserved" } });
+
+    assert.equal(code(await api("PATCH", `/api/food-listings/${id}`, { quantity: 20 }, DONOR)), "LISTING_RESERVED");
+    assert.equal(code(await api("POST", `/api/food-listings/${id}/cancel`, {}, DONOR)), "LISTING_RESERVED");
+    const view = await api("GET", `/api/food-listings/${id}`, undefined, DONOR);
+    assert.equal(view.body.data.reservedQuantity, 2);
+    assert.equal(view.body.data.remainingQuantity, 10);
+  });
+});
