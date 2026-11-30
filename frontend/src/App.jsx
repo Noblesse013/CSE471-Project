@@ -10,6 +10,7 @@ import MyEventsPage from './pages/MyEventsPage.jsx'
 import NewEventPage from './pages/NewEventPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
 import RegisterPage from './pages/RegisterPage.jsx'
+import InvitationPage from './pages/InvitationPage.jsx'
 
 // Add each page here. Keep one file per page in src/pages/.
 export default function App() {
@@ -19,6 +20,7 @@ export default function App() {
         <Route path="/" element={<HomePage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
+        <Route path="/invite/:token" element={<InvitationPage />} />
         {/* After login the backend sends each role to /dashboard/<role>. */}
         <Route path="/dashboard/host" element={<HostOnly><MyEventsPage /></HostOnly>} />
         <Route path="/dashboard/:role" element={<DashboardPage />} />

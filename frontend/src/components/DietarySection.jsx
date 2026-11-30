@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api } from '../lib/api.js'
 import { labelFor } from '../lib/dietaryTags.js'
+import { formatTaka } from '../lib/events.js'
 import DietaryTagPicker from './DietaryTagPicker.jsx'
 
 // "4 coming, 2 maybe". Counted in people (each reply's party size).
@@ -101,6 +102,7 @@ export function MenuDiets({ event, tags, locked, onSaved }) {
     setError('')
     const menu = event.menu.map((m, i) => ({
       name: m.name, category: m.category, portionPerGuest: m.portionPerGuest, unit: m.unit,
+      unitPrice: m.unitPrice || 0,
       dietaryTags: i === index ? draft : m.dietaryTags,
     }))
     try {
@@ -127,7 +129,9 @@ export function MenuDiets({ event, tags, locked, onSaved }) {
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <p className="font-medium text-gray-900">{dish.name}</p>
-                  <p className="text-sm text-gray-600">{dish.category} · {dish.plannedQuantity} {dish.unit} planned</p>
+                  <p className="text-sm text-gray-600">
+                    {dish.category} · {dish.plannedQuantity} {dish.unit} planned · {formatTaka((dish.unitPrice || 0) * dish.plannedQuantity)} estimated
+                  </p>
                 </div>
                 {!locked && editing !== index && (
                   <button
