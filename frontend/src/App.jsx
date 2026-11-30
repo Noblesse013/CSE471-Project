@@ -1,6 +1,8 @@
 import { Route, Routes } from 'react-router-dom'
 import AuthProvider from './auth/AuthProvider.jsx'
+import FoodPosterOnly from './components/FoodPosterOnly.jsx'
 import HostOnly from './components/HostOnly.jsx'
+import Navbar from './components/Navbar.jsx'
 import DashboardPage from './pages/DashboardPage.jsx'
 import EditEventPage from './pages/EditEventPage.jsx'
 import EventDetailsPage from './pages/EventDetailsPage.jsx'
@@ -8,6 +10,7 @@ import HomePage from './pages/HomePage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import MyEventsPage from './pages/MyEventsPage.jsx'
 import NewEventPage from './pages/NewEventPage.jsx'
+import NewFoodListingPage from './pages/NewFoodListingPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
 import RegisterPage from './pages/RegisterPage.jsx'
 import InvitationPage from './pages/InvitationPage.jsx'
@@ -16,20 +19,27 @@ import InvitationPage from './pages/InvitationPage.jsx'
 export default function App() {
   return (
     <AuthProvider>
-      <Routes>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<RegisterPage />} />
-        <Route path="/invite/:token" element={<InvitationPage />} />
-        {/* After login the backend sends each role to /dashboard/<role>. */}
-        <Route path="/dashboard/host" element={<HostOnly><MyEventsPage /></HostOnly>} />
-        <Route path="/dashboard/:role" element={<DashboardPage />} />
-        {/* Events (#9): hosts only. */}
-        <Route path="/events/new" element={<HostOnly><NewEventPage /></HostOnly>} />
-        <Route path="/events/:id" element={<HostOnly><EventDetailsPage /></HostOnly>} />
-        <Route path="/events/:id/edit" element={<HostOnly><EditEventPage /></HostOnly>} />
-        <Route path="*" element={<NotFoundPage />} />
-      </Routes>
+      <div className="flex min-h-screen flex-col">
+        <Navbar />
+        <div className="flex-1">
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
+            <Route path="/invite/:token" element={<InvitationPage />} />
+            {/* After login the backend sends each role to /dashboard/<role>. */}
+            <Route path="/dashboard/host" element={<HostOnly><MyEventsPage /></HostOnly>} />
+            <Route path="/dashboard/:role" element={<DashboardPage />} />
+            {/* Events (#9): hosts only. */}
+            <Route path="/events/new" element={<HostOnly><NewEventPage /></HostOnly>} />
+            <Route path="/events/:id" element={<HostOnly><EventDetailsPage /></HostOnly>} />
+            <Route path="/events/:id/edit" element={<HostOnly><EditEventPage /></HostOnly>} />
+            {/* Surplus food (#24): donors and hosts only. */}
+            <Route path="/food/new" element={<FoodPosterOnly><NewFoodListingPage /></FoodPosterOnly>} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </div>
+      </div>
     </AuthProvider>
   )
 }
