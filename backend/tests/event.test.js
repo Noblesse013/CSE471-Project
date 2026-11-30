@@ -713,3 +713,103 @@ describe("#9: events belong to the user who created them", () => {
     assert.equal((await api("PATCH", `/api/events/${E.E02}`, { guestCount: -1 })).status, 400);
   });
 });
+
+describe("#11: dietary requirements", () => {
+  const summaryOf = async (id) => (await api("GET", `/api/events/${id}`)).body.data.dietarySummary;
+  const byTag = (summary) => Object.fromEntries(summary.tags.map((t) => [t.tag, t]));
+
+  test("GET /api/dietary-tags lists the shared diets with labels, without logging in", async () => {
+    const res = await api("GET", "/api/dietary-tags", undefined, { cookie: null });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.count, 7);
+    assert.deepEqual(res.body.data.map((d) => d.tag), ["vegetarian", "vegan", "halal", "gluten_free", "nut_free", "dairy_free", "diabetic"]);
+    assert.deepEqual(res.body.data.find((d) => d.tag === "gluten_free"), { tag: "gluten_free", label: "Gluten-free", allergy: true });
+  });
+
+  test("the event shows people per diet from the RSVPs, which dishes suit each, and diets with no dish", async () => {
+    const summary = await summaryOf(E.E01);
+    assert.deepEqual(summary.tags.map((t) => t.tag), ["vegetarian", "gluten_free", "diabetic"], "only diets someone needs, in list order");
+    const tags = byTag(summary);
+    assert.deepEqual([tags.vegetarian.attending, tags.vegetarian.maybe], [3, 0]);
+    assert.deepEqual([tags.gluten_free.attending, tags.gluten_free.allergy], [2, true]);
+    assert.deepEqual([tags.diabetic.attending, tags.diabetic.maybe], [0, 2], "maybe is counted separately");
+    assert.deepEqual(tags.vegetarian.servedBy, ["Mixed vegetable curry", "Borhani", "Firni"]);
+    assert.equal(tags.diabetic.covered, false);
+    assert.deepEqual(summary.uncovered, ["diabetic"]);
+    assert.deepEqual(summary.custom, []);
+  });
+
+  test("the host picks diets in any spelling and adds custom needs, which stay separate", async () => {
+    const res = await api("PATCH", `/api/events/${E.E01}`, {
+      dietaryTags: ["HALAL", " vegan ", "Gluten-free", "halal"],
+      customDietaryTags: ["No  Shellfish", "no shellfish", "Low salt"]
+    });
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.data.dietaryTags, ["vegan", "halal", "gluten_free"], "keys, no repeats, list order");
+    assert.deepEqual(res.body.data.customDietaryTags, ["no shellfish", "low salt"]);
+
+    const tags = byTag(res.body.data.dietarySummary);
+    assert.equal(tags.vegan.requiredByHost, true);
+    assert.equal(tags.vegan.attending, 0, "chosen by the host even though no guest asked yet");
+    assert.equal(tags.vegan.covered, true);
+    assert.deepEqual(res.body.data.dietarySummary.custom.map((c) => [c.need, c.requiredByHost]), [["no shellfish", true], ["low salt", true]]);
+    const change = res.body.data.history.at(-1).changes.find((c) => c.field === "dietaryTags");
+    assert.deepEqual(change.to, ["vegan", "halal", "gluten_free"]);
+  });
+
+  test("unknown diets, standard diets typed as custom, and bad custom tags get 400", async () => {
+    const bad = [
+      { dietaryTags: ["keto"] },
+      { dietaryTags: "halal" },
+      { customDietaryTags: ["Vegan"] },
+      { customDietaryTags: ["gluten free"] },
+      { customDietaryTags: ["x"] },
+      { customDietaryTags: ["a".repeat(41)] },
+      { customDietaryTags: [5] },
+      { customDietaryTags: Array.from({ length: 11 }, (_, i) => `need ${i}`) }
+    ];
+    for (const body of bad) {
+      const res = await api("PATCH", `/api/events/${E.E02}`, body);
+      assert.equal(res.status, 400, JSON.stringify(body));
+    }
+    const keto = await api("PATCH", `/api/events/${E.E02}`, { dietaryTags: ["Halal", "keto"] });
+    assert.match(keto.body.error.message, /"keto".*custom tags/);
+    const menu = await api("POST", "/api/events", newEvent({ menu: [{ name: "Dal", portionPerGuest: 0.2, unit: "kg", dietaryTags: ["paleo"] }] }));
+    assert.match(menu.body.error.message, /^menu\[0\]: dietaryTags has "paleo"/);
+  });
+
+  test("dishes accept diets in any spelling, and a new event reports diets with no dish", async () => {
+    const res = await api("POST", "/api/events", newEvent({
+      dietaryTags: ["Diabetic", "halal"],
+      menu: [{ name: "Beef tehari", portionPerGuest: 0.3, unit: "kg", dietaryTags: ["HALAL", "Nut-Free"] }]
+    }));
+    assert.equal(res.status, 201);
+    assert.deepEqual(res.body.data.menu[0].dietaryTags, ["halal", "nut_free"]);
+    assert.deepEqual(res.body.data.dietarySummary.uncovered, ["diabetic"]);
+    assert.deepEqual(byTag(res.body.data.dietarySummary).halal.servedBy, ["Beef tehari"]);
+  });
+
+  test("guests' diets are counted in people; a changed reply replaces the old one; 'no' doesn't count", async () => {
+    const reply = { guestName: "Rumana Akter", contact: "rumana@example.com", response: "yes", partySize: 4, dietaryNeeds: ["Vegan", "nut free"], customDietaryNeeds: ["No onion"] };
+    assert.equal((await api("POST", `/api/events/${E.E01}/rsvps`, reply, { cookie: null })).status, 201);
+    let summary = await summaryOf(E.E01);
+    assert.deepEqual([byTag(summary).vegan.attending, byTag(summary).nut_free.attending], [4, 4]);
+    assert.equal(byTag(summary).nut_free.allergy, true);
+    assert.ok(summary.uncovered.includes("nut_free"), "no dish is nut-free");
+    assert.deepEqual(summary.custom, [{ need: "no onion", requiredByHost: false, attending: 4, maybe: 0 }]);
+
+    await api("POST", `/api/events/${E.E01}/rsvps`, { ...reply, response: "maybe", partySize: 2 }, { cookie: null });
+    summary = await summaryOf(E.E01);
+    assert.deepEqual([byTag(summary).vegan.attending, byTag(summary).vegan.maybe], [0, 2], "updated, not added again");
+
+    await api("POST", `/api/events/${E.E01}/rsvps`, { ...reply, response: "no" }, { cookie: null });
+    summary = await summaryOf(E.E01);
+    assert.equal(byTag(summary).vegan, undefined, "'no' replies don't count");
+    assert.deepEqual(summary.custom, []);
+
+    const standardAsCustom = await api("POST", `/api/events/${E.E01}/rsvps`, { ...reply, customDietaryNeeds: ["Halal"] }, { cookie: null });
+    assert.equal(standardAsCustom.status, 400);
+    const tooMany = await api("POST", `/api/events/${E.E01}/rsvps`, { ...reply, customDietaryNeeds: ["a1", "a2", "a3", "a4", "a5", "a6"] }, { cookie: null });
+    assert.equal(tooMany.status, 400);
+  });
+});

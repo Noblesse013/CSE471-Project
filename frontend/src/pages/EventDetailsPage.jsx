@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import ConfirmDialog from '../components/ConfirmDialog.jsx'
+import { DietarySummaryCard, MenuDiets } from '../components/DietarySection.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
+import { useDietaryTags } from '../lib/dietaryTags.js'
 import { EVENT_TYPE_LABELS, LOCKED_STATUSES, formatDhaka, formatTaka } from '../lib/events.js'
 
 export default function EventDetailsPage() {
@@ -12,6 +14,7 @@ export default function EventDetailsPage() {
   const [event, setEvent] = useState(null)
   const [loadError, setLoadError] = useState(null)
   const [notice, setNotice] = useState(location.state && location.state.notice)
+  const diets = useDietaryTags()
 
   useEffect(() => {
     let active = true
@@ -84,6 +87,14 @@ export default function EventDetailsPage() {
         </div>
         <p className="mt-2 text-xs text-gray-500">Counted in people, including the guests each reply brings.</p>
       </section>
+
+      <DietarySummaryCard summary={event.dietarySummary} hasMenu={event.menu.length > 0} />
+      <MenuDiets
+        event={event}
+        tags={diets.tags}
+        locked={locked}
+        onSaved={(updated, message) => { setEvent(updated); setNotice(message) }}
+      />
     </main>
   )
 }
