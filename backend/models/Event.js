@@ -39,6 +39,13 @@ const HISTORY_TYPES = ["created", "updated", "status_changed", "invitation_updat
 const menuItemSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true, minlength: 2, maxlength: 80 },
   category: { type: String, enum: MENU_CATEGORIES, default: "main" },
+  unitPrice: {
+    type: Number,
+    required: true,
+    default: 0,
+    min: 0,
+    max: 100000000
+  },
   portionPerGuest: {
     type: Number,
     required: true,
@@ -59,6 +66,7 @@ const invitationSchema = new mongoose.Schema(
     template: { type: String, enum: INVITATION_TEMPLATES, required: true },
     message: { type: String, required: true, trim: true, minlength: 10, maxlength: 1000 },
     rsvpDeadline: { type: Date, required: true },
+    coverImage: { type: String, trim: true, maxlength: 2048, default: null },
     updatedAt: { type: Date, required: true }
   },
   { _id: false }
@@ -111,6 +119,7 @@ const eventSchema = new mongoose.Schema(
     customDietaryTags: { type: [{ type: String, trim: true, lowercase: true, maxlength: MAX_CUSTOM_TAG_LENGTH }], default: [] },
     status: { type: String, enum: EVENT_STATUSES, default: "draft" },
     cancellationReason: { type: String, trim: true, maxlength: 300, default: null },
+    inviteToken: { type: String, unique: true, sparse: true, select: false },
     invitation: { type: invitationSchema, default: null },
     rsvps: { type: [rsvpSchema], default: [] },
     // Headcount the current plannedQuantity values were last calculated for.

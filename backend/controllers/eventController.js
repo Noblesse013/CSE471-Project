@@ -1,4 +1,5 @@
 // Feature 1 - Event planning: events, invitations, RSVPs and the food plan.
+const { randomBytes } = require("node:crypto");
 const Event = require("../models/Event");
 const Expense = require("../models/Expense");
 const Contribution = require("../models/Contribution");
@@ -40,7 +41,7 @@ const FIELD_HINTS = {
   rsvps: "Guests reply with POST /api/events/:id/rsvps.",
   foodPlan: "Update the food plan with PATCH /api/events/:id/food-plan."
 };
-const MENU_ITEM_FIELDS = ["name", "category", "portionPerGuest", "unit", "dietaryTags"];
+const MENU_ITEM_FIELDS = ["name", "category", "portionPerGuest", "unit", "unitPrice", "dietaryTags"];
 const PLACEHOLDERS = ["guest", "title", "date", "venue", "deadline"];
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -109,6 +110,7 @@ function readMenu(value) {
       category,
       portionPerGuest: readNumber(item, "portionPerGuest", { required: true, positive: true, min: 0, max: maxPortionPerGuest(unit) }),
       unit,
+      unitPrice: readMoney(item, "unitPrice", { required: false, allowZero: true }) ?? 0,
       dietaryTags: readDietaryTags(item, "dietaryTags") || []
     };
   }));
@@ -180,16 +182,26 @@ function buildFoodPlan(event, now = new Date()) {
 
   const items = event.menu.map((item) => {
     const recommendedQuantity = quantityFor(item, headcount);
+    const unitPrice = Number(item.unitPrice || 0);
+    const estimatedCost = Math.round(recommendedQuantity * unitPrice * 100) / 100;
+    const plannedCost = Math.round(item.plannedQuantity * unitPrice * 100) / 100;
     return {
       menuItemId: item._id,
       name: item.name,
       unit: item.unit,
       portionPerGuest: item.portionPerGuest,
+      unitPrice,
       plannedQuantity: item.plannedQuantity,
       recommendedQuantity,
+      plannedCost,
+      estimatedCost,
       change: Math.round((recommendedQuantity - item.plannedQuantity) * 10) / 10
     };
   });
+  const totalEstimatedCost = Math.round(items.reduce((sum, item) => sum + item.estimatedCost, 0) * 100) / 100;
+  const totalPlannedCost = Math.round(items.reduce((sum, item) => sum + item.plannedCost, 0) * 100) / 100;
+  const overBudget = event.budget > 0 && totalEstimatedCost > event.budget;
+  const overBy = overBudget ? Math.round((totalEstimatedCost - event.budget) * 100) / 100 : 0;
 
   const needs = {};
   for (const r of event.rsvps) {
@@ -206,6 +218,10 @@ function buildFoodPlan(event, now = new Date()) {
     eventId: event._id,
     eventStatus: event.status,
     headcount,
+    totalEstimatedCost,
+    totalPlannedCost,
+    overBudget,
+    overBy,
     headcountRule: countAwaiting
       ? "attending + maybe + awaiting reply (RSVPs are not closed yet)"
       : "attending + maybe (the RSVP deadline has passed)",
@@ -286,7 +302,12 @@ function readContact(body) {
   const raw = readString(body, "contact", { required: true, min: 5, max: 120 });
   if (EMAIL.test(raw)) return raw.toLowerCase();
   const phone = raw.replace(/[\s-]/g, "");
-  if (/^\+?\d{7,15}$/.test(phone)) return phone;
+  if (/^\+?\d{7,15}$/.test(phone)) {
+    const digits = phone.replace(/^\+/, "");
+    if (/^01\d{9}$/.test(digits)) return `+880${digits.slice(1)}`;
+    if (/^8801\d{9}$/.test(digits)) return `+${digits}`;
+    return phone.startsWith("+") ? phone : `+${digits}`;
+  }
   return fail("contact must be an email address or a phone number.");
 }
 
@@ -385,8 +406,8 @@ async function updateEvent(req, res) {
   const changes = [];
   for (const [field, value] of Object.entries(fields)) {
     if (field === "menu") {
-      const same = JSON.stringify(before.menu.map(({ name, category, portionPerGuest, unit, dietaryTags }) =>
-        ({ name, category, portionPerGuest, unit, dietaryTags }))) === JSON.stringify(value);
+      const same = JSON.stringify(before.menu.map(({ name, category, portionPerGuest, unit, unitPrice, dietaryTags }) =>
+        ({ name, category, portionPerGuest, unit, unitPrice: unitPrice || 0, dietaryTags }))) === JSON.stringify(value);
       if (same) continue;
       // New menu is planned for the same headcount as the current plan.
       const headcount = event.foodPlan.headcount ?? event.guestCount;
@@ -462,10 +483,11 @@ async function deleteEvent(req, res) {
 // ---------- API 5 - PUT /api/events/:id/invitation   body: { template, message, rsvpDeadline } ----------
 async function updateInvitation(req, res) {
   const body = requireObjectBody(req.body);
-  rejectUnknownFields(body, ["template", "message", "rsvpDeadline"]);
+  rejectUnknownFields(body, ["template", "message", "rsvpDeadline", "coverImage"]);
   const template = readEnum(body, "template", INVITATION_TEMPLATES, { required: true });
   const message = readString(body, "message", { required: true, min: 10, max: 1000 });
   const rsvpDeadline = readDate(body, "rsvpDeadline", { required: true, future: true });
+  const coverImage = readString(body, "coverImage", { max: 2048 }) || null;
   const unknown = [...message.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).find((p) => !PLACEHOLDERS.includes(p));
   if (unknown) fail(`Unknown placeholder {${unknown}}. You can use: ${PLACEHOLDERS.map((p) => `{${p}}`).join(", ")}.`);
 
@@ -474,7 +496,8 @@ async function updateInvitation(req, res) {
   if (rsvpDeadline >= event.eventDate) fail("rsvpDeadline must be before the event date.");
 
   const previous = event.invitation;
-  event.invitation = { template, message, rsvpDeadline, updatedAt: new Date() };
+  if (!event.inviteToken) event.inviteToken = randomBytes(16).toString("base64url");
+  event.invitation = { template, message, rsvpDeadline, coverImage, updatedAt: new Date() };
   event.history.push({
     type: "invitation_updated",
     changes: [
@@ -486,7 +509,12 @@ async function updateInvitation(req, res) {
   res.json({
     success: true,
     message: "Invitation saved.",
-    data: { invitation: saved.invitation, preview: renderInvitation(saved, "Guest") }
+    data: {
+      invitation: saved.invitation,
+      inviteToken: saved.inviteToken,
+      sharePath: `/invite/${saved.inviteToken}`,
+      preview: renderInvitation(saved, "Guest")
+    }
   });
 }
 
@@ -620,6 +648,64 @@ async function applyFoodPlan(req, res) {
   res.json({ success: true, message: `Food plan updated for ${plan.headcount} guests.`, changes, data: buildFoodPlan(saved) });
 }
 
+async function rejectFoodPlan(req, res) {
+  const body = requireObjectBody(req.body);
+  rejectUnknownFields(body, ["note"]);
+  const note = readString(body, "note", { max: 300 });
+  const event = await findEvent(req.params.id);
+  assertEditable(event);
+  const plan = buildFoodPlan(event);
+  if (!plan.needsUpdate) throw new ApiError(409, "FOOD_PLAN_UP_TO_DATE", "There is no new food-plan suggestion to reject.");
+  event.history.push({
+    type: "food_plan_updated",
+    changes: [{ field: "suggestion", from: plan.lastPlannedFor, to: plan.headcount }],
+    note: note || "Host rejected the attendance-based food-plan suggestion."
+  });
+  const saved = await saveEvent(event);
+  res.json({ success: true, message: "Food-plan suggestion rejected. The existing quantities were kept.", data: buildFoodPlan(saved) });
+}
+
+async function getPublicInvitation(req, res) {
+  const event = await Event.findOne({ inviteToken: req.params.token });
+  if (!event || !event.invitation) throw new ApiError(404, "INVITATION_NOT_FOUND", "This invitation link is invalid.");
+  res.json({
+    success: true,
+    data: {
+      title: event.title,
+      eventType: event.eventType,
+      eventDate: event.eventDate,
+      venue: event.venue,
+      division: event.division,
+      message: renderInvitation(event, "Guest"),
+      template: event.invitation.template,
+      coverImage: event.invitation.coverImage,
+      rsvpDeadline: event.invitation.rsvpDeadline,
+      status: event.status
+    }
+  });
+}
+
+async function submitInvitationRsvp(req, res) {
+  const event = await Event.findOne({ inviteToken: req.params.token }).select("_id");
+  if (!event) throw new ApiError(404, "INVITATION_NOT_FOUND", "This invitation link is invalid.");
+  req.params.id = event._id.toString();
+  return submitRsvp(req, res);
+}
+
+async function regenerateInvitationLink(req, res) {
+  const event = await findEvent(req.params.id);
+  if (!event.invitation) throw new ApiError(409, "INVITATION_MISSING", "Save the invitation before creating a link.");
+  event.inviteToken = randomBytes(16).toString("base64url");
+  event.history.push({ type: "invitation_updated", changes: [{ field: "inviteToken", to: "regenerated" }], note: "Invitation link regenerated." });
+  const saved = await saveEvent(event);
+  res.json({ success: true, message: "Old invitation links no longer work.", data: { inviteToken: saved.inviteToken, sharePath: `/invite/${saved.inviteToken}` } });
+}
+
+async function getEventRsvps(req, res) {
+  const event = await findEvent(req.params.id);
+  res.json({ success: true, data: { summary: rsvpSummary(event), rsvps: event.rsvps } });
+}
+
 module.exports = {
   createEvent,
   listEvents,
@@ -629,8 +715,13 @@ module.exports = {
   updateEventStatus,
   updateInvitation,
   submitRsvp,
+  submitInvitationRsvp,
+  getPublicInvitation,
+  regenerateInvitationLink,
+  getEventRsvps,
   getFoodPlan,
   applyFoodPlan,
+  rejectFoodPlan,
   // used by the tests and the seed
   quantityFor,
   buildFoodPlan
