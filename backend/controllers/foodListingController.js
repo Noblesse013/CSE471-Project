@@ -1,0 +1,231 @@
+// #24 Post surplus food: create, list mine, view one, edit, cancel.
+const mongoose = require("mongoose");
+const FoodListing = require("../models/FoodListing");
+const Event = require("../models/Event");
+const { ApiError } = require("../utils/apiResponse");
+const { CONTINUOUS_UNITS, UNITS } = require("../utils/units");
+const { normalizeDietaryTags } = require("../utils/dietaryTags");
+const {
+  fail,
+  withPrefix,
+  isPlainObject,
+  requireObjectBody,
+  rejectUnknownFields,
+  readString,
+  readNumber,
+  readDate,
+  readEnum,
+  readQueryEnum
+} = require("../utils/eventHelpers");
+
+const { ACTIVE_STATUSES, SHOWN_STATUSES, MAX_PICKUP_WINDOW_HOURS, shownStatus, nothingReserved } = FoodListing;
+
+const CREATE_FIELDS = ["title", "description", "quantity", "unit", "dietaryTags", "pickupLocation", "pickupStart", "pickupEnd", "eventId"];
+const EDIT_FIELDS = ["title", "description", "quantity", "unit", "dietaryTags", "pickupLocation", "pickupStart", "pickupEnd"];
+const EDIT_HINTS = { eventId: "eventId can't be changed after posting." };
+const HOUR = 60 * 60 * 1000;
+const MAX_QUANTITY = 10000;
+
+// ---------- reading the request ----------
+
+function readDietaryTags(body) {
+  if (body.dietaryTags === undefined) return undefined;
+  if (!Array.isArray(body.dietaryTags)) fail("dietaryTags must be a list, e.g. [\"halal\"].");
+  const { tags, unknown } = normalizeDietaryTags(body.dietaryTags);
+  if (unknown.length) fail(`Unknown dietary tag(s): ${unknown.map(String).join(", ")}.`);
+  return tags;
+}
+
+function readLocation(body, required) {
+  const value = body.pickupLocation;
+  if (value === undefined || value === null) {
+    if (required) fail("pickupLocation is required: { address, lat, lon }.");
+    return undefined;
+  }
+  if (!isPlainObject(value)) fail("pickupLocation must be an object: { address, lat, lon }.");
+  return withPrefix("pickupLocation", () => {
+    rejectUnknownFields(value, ["address", "lat", "lon"]);
+    return {
+      address: readString(value, "address", { required: true, min: 5, max: 300 }),
+      lat: readNumber(value, "lat", { required: true, min: -90, max: 90 }),
+      lon: readNumber(value, "lon", { required: true, min: -180, max: 180 })
+    };
+  });
+}
+
+// Reads the fields that were sent. On create every required field must be there.
+function readFields(body, { creating }) {
+  const fields = {
+    title: readString(body, "title", { required: creating, min: 2, max: 100 }),
+    description: body.description === "" ? "" : readString(body, "description", { max: 500 }),
+    quantity: readNumber(body, "quantity", { required: creating, positive: true, max: MAX_QUANTITY }),
+    unit: readEnum(body, "unit", UNITS, { required: creating }),
+    dietaryTags: readDietaryTags(body),
+    pickupLocation: readLocation(body, creating),
+    pickupStart: readDate(body, "pickupStart", { required: creating }),
+    pickupEnd: readDate(body, "pickupEnd", { required: creating })
+  };
+  for (const key of Object.keys(fields)) if (fields[key] === undefined) delete fields[key];
+  return fields;
+}
+
+// Checks that only make sense on the whole post (old values + new ones together).
+function checkWholePost({ quantity, unit, pickupStart, pickupEnd }, now) {
+  if (!CONTINUOUS_UNITS.includes(unit) && !Number.isInteger(quantity)) {
+    fail(`quantity must be a whole number for '${unit}'. Only ${CONTINUOUS_UNITS.join(", ")} can have decimals.`);
+  }
+  if (pickupEnd <= pickupStart) fail("pickupEnd must be after pickupStart.");
+  if (pickupEnd <= now) fail("pickupEnd must be in the future.");
+  if (pickupEnd - pickupStart > MAX_PICKUP_WINDOW_HOURS * HOUR) {
+    fail(`The pickup window can be at most ${MAX_PICKUP_WINDOW_HOURS} hours, so the food is still fresh.`);
+  }
+}
+
+async function readEventId(body) {
+  const value = body.eventId;
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value !== "string" || !mongoose.isValidObjectId(value)) fail("eventId is not a valid id.");
+  // The host-owns-a-completed-event rule (#33) comes with #23.
+  if (!(await Event.exists({ _id: value }))) throw new ApiError(404, "EVENT_NOT_FOUND", "Event not found.");
+  return value;
+}
+
+// ---------- sending it back ----------
+
+function toPublic(listing, now = new Date()) {
+  return {
+    _id: listing._id,
+    donor: listing.donor,
+    eventId: listing.eventId,
+    title: listing.title,
+    description: listing.description,
+    quantity: listing.quantity,
+    remainingQuantity: listing.remainingQuantity,
+    reservedQuantity: Math.round((listing.quantity - listing.remainingQuantity) * 1e6) / 1e6,
+    unit: listing.unit,
+    dietaryTags: listing.dietaryTags,
+    pickupLocation: listing.pickupLocation,
+    pickupStart: listing.pickupStart,
+    pickupEnd: listing.pickupEnd,
+    status: shownStatus(listing, now),
+    cancelledAt: listing.cancelledAt,
+    cancelReason: listing.cancelReason,
+    createdAt: listing.createdAt,
+    updatedAt: listing.updatedAt
+  };
+}
+
+async function findListing(id) {
+  if (!mongoose.isValidObjectId(id)) throw new ApiError(400, "INVALID_ID", "Invalid id.");
+  const listing = await FoodListing.findById(id);
+  if (!listing) throw new ApiError(404, "LISTING_NOT_FOUND", "Food post not found.");
+  return listing;
+}
+
+// Edit and cancel are only for the donor, and only while nothing is reserved.
+function checkCanChange(listing, user, now, action) {
+  if (String(listing.donor) !== String(user._id)) {
+    throw new ApiError(403, "NOT_YOUR_LISTING", `Only the donor who posted this food can ${action} it.`);
+  }
+  const status = shownStatus(listing, now);
+  if (status === "cancelled") throw new ApiError(409, "LISTING_CANCELLED", "This food post is already cancelled.");
+  if (status === "expired") throw new ApiError(409, "LISTING_EXPIRED", "The pickup window has ended, so this post is closed.");
+  if (!nothingReserved(listing)) {
+    throw new ApiError(409, "LISTING_RESERVED", `Some of this food is already reserved, so it can't be ${action === "edit" ? "edited" : "cancelled"}.`);
+  }
+}
+
+// Saves only if, at that exact moment, the post is still unchanged and nothing is reserved.
+// A reservation (#28) arriving at the same time can't be lost: one of the two wins cleanly.
+async function updateIfUnreserved(listing, update, now) {
+  const saved = await FoodListing.findOneAndUpdate(
+    {
+      _id: listing._id,
+      __v: listing.__v,
+      status: { $in: ACTIVE_STATUSES },
+      pickupEnd: { $gt: now },
+      quantity: listing.quantity,
+      remainingQuantity: listing.quantity
+    },
+    { ...update, $inc: { __v: 1 } },
+    { new: true, runValidators: true }
+  );
+  if (!saved) {
+    throw new ApiError(409, "LISTING_CHANGED", "This food post changed or was reserved a moment ago. Reload it and try again.");
+  }
+  return saved;
+}
+
+// ---------- the routes ----------
+
+// POST /api/food-listings
+async function createListing(req, res) {
+  const body = requireObjectBody(req.body);
+  rejectUnknownFields(body, CREATE_FIELDS);
+  const now = new Date();
+  const fields = readFields(body, { creating: true });
+  checkWholePost(fields, now);
+  const eventId = await readEventId(body);
+
+  const listing = await FoodListing.create({
+    ...fields,
+    dietaryTags: fields.dietaryTags || [],
+    eventId,
+    donor: req.user._id,
+    remainingQuantity: fields.quantity
+  });
+  res.status(201).json({ success: true, data: toPublic(listing, now) });
+}
+
+// GET /api/food-listings/mine?status=open
+async function listMyListings(req, res) {
+  const status = readQueryEnum(req.query, "status", SHOWN_STATUSES);
+  const now = new Date();
+  const listings = await FoodListing.find({ donor: req.user._id }).sort({ createdAt: -1, _id: -1 });
+  const data = listings.map((l) => toPublic(l, now)).filter((l) => !status || l.status === status);
+  res.json({ success: true, count: data.length, data });
+}
+
+// GET /api/food-listings/:id
+async function getListing(req, res) {
+  const listing = await findListing(req.params.id);
+  res.json({ success: true, data: toPublic(listing) });
+}
+
+// PATCH /api/food-listings/:id
+async function updateListing(req, res) {
+  const body = requireObjectBody(req.body);
+  rejectUnknownFields(body, EDIT_FIELDS, EDIT_HINTS);
+  const now = new Date();
+  const listing = await findListing(req.params.id);
+  checkCanChange(listing, req.user, now, "edit");
+
+  const fields = readFields(body, { creating: false });
+  if (Object.keys(fields).length === 0) fail(`Send at least one field to change: ${EDIT_FIELDS.join(", ")}.`);
+  checkWholePost({
+    quantity: fields.quantity ?? listing.quantity,
+    unit: fields.unit ?? listing.unit,
+    pickupStart: fields.pickupStart ?? listing.pickupStart,
+    pickupEnd: fields.pickupEnd ?? listing.pickupEnd
+  }, now);
+
+  const set = { ...fields };
+  if (fields.quantity !== undefined) set.remainingQuantity = fields.quantity; // nothing is reserved yet
+  const saved = await updateIfUnreserved(listing, { $set: set }, now);
+  res.json({ success: true, data: toPublic(saved, now) });
+}
+
+// POST /api/food-listings/:id/cancel   body: { reason? }
+async function cancelListing(req, res) {
+  const body = req.body === undefined ? {} : requireObjectBody(req.body);
+  rejectUnknownFields(body, ["reason"]);
+  const reason = readString(body, "reason", { max: 300 }) || "";
+  const now = new Date();
+  const listing = await findListing(req.params.id);
+  checkCanChange(listing, req.user, now, "cancel");
+
+  const saved = await updateIfUnreserved(listing, { $set: { status: "cancelled", cancelledAt: now, cancelReason: reason } }, now);
+  res.json({ success: true, data: toPublic(saved, now) });
+}
+
+module.exports = { createListing, listMyListings, getListing, updateListing, cancelListing, toPublic };
