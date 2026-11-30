@@ -4,7 +4,9 @@ const { once } = require("node:events");
 const mongoose = require("mongoose");
 const { MongoMemoryServer } = require("mongodb-memory-server");
 
-const { IDS, seedEvent } = require("../scripts/seedEvent");
+const { IDS, DEMO_HOST, seedEvent } = require("../scripts/seedEvent");
+const { COOKIE_NAME } = require("../middleware/session");
+const User = require("../models/User");
 const Event = require("../models/Event");
 const Expense = require("../models/Expense");
 const Contribution = require("../models/Contribution");
@@ -13,6 +15,8 @@ const { splitCents } = require("../controllers/eventFinanceController");
 let mongod;
 let server;
 let base;
+// Session cookie of the demo host who owns the seeded events. Sent by api() unless told otherwise.
+let hostCookie;
 
 const E = Object.fromEntries(Object.entries(IDS.events).map(([k, v]) => [k, String(v)]));
 const C = Object.fromEntries(Object.entries(IDS.contributions).map(([k, v]) => [k, String(v)]));
@@ -20,11 +24,14 @@ const MISSING_ID = "0123456789abcdef01234567";
 const DAY = 24 * 60 * 60 * 1000;
 const inDays = (n) => new Date(Date.now() + n * DAY).toISOString();
 
-async function api(method, path, body, { raw } = {}) {
+// cookie: whose session to send (default: the demo host). Pass null to call without logging in.
+async function api(method, path, body, { raw, cookie = hostCookie } = {}) {
   const hasBody = body !== undefined || raw !== undefined;
+  const headers = hasBody ? { "Content-Type": "application/json" } : {};
+  if (cookie) headers.Cookie = `${COOKIE_NAME}=${cookie}`;
   const res = await fetch(base + path, {
     method,
-    headers: hasBody ? { "Content-Type": "application/json" } : {},
+    headers,
     body: raw !== undefined ? raw : hasBody ? JSON.stringify(body) : undefined
   });
   const text = await res.text();
@@ -66,7 +73,30 @@ before(async () => {
   server = app.listen(0, "127.0.0.1");
   await once(server, "listening");
   base = `http://127.0.0.1:${server.address().port}`;
+  await seedEvent({ log: () => {} });
+  hostCookie = await login(DEMO_HOST.email, "password123");
 });
+
+// Registers (if needed) and logs in; returns the session cookie.
+async function login(email, password) {
+  const res = await fetch(`${base}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password })
+  });
+  assert.equal(res.status, 200, `login as ${email}`);
+  return new RegExp(`${COOKIE_NAME}=([^;]*)`).exec(res.headers.get("set-cookie"))[1];
+}
+
+async function registerAs(email, role = "host") {
+  const res = await fetch(`${base}/api/auth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Other User", email, password: "other-password", confirmPassword: "other-password", role })
+  });
+  assert.equal(res.status, 201, `register ${email}`);
+  return new RegExp(`${COOKIE_NAME}=([^;]*)`).exec(res.headers.get("set-cookie"))[1];
+}
 
 after(async () => {
   if (server) server.close();
@@ -76,7 +106,10 @@ after(async () => {
 
 beforeEach(async () => {
   // Only this feature's collections are cleared.
-  await Promise.all([Event.deleteMany({}), Expense.deleteMany({}), Contribution.deleteMany({})]);
+  await Promise.all([
+    Event.deleteMany({}), Expense.deleteMany({}), Contribution.deleteMany({}),
+    User.deleteMany({ email: { $ne: DEMO_HOST.email } })
+  ]);
   await seedEvent({ log: () => {} });
 });
 
@@ -508,5 +541,275 @@ describe("Feature 2: expenses, cost splitting and contributions", () => {
     const body = { status: "received", receivedAmount: 50000, paymentMethod: "cash" };
     const results = await Promise.all([api("PATCH", url, body), api("PATCH", url, body)]);
     assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+  });
+});
+
+describe("#9: events belong to the user who created them", () => {
+  test("logged-out callers get 401, but guests can still RSVP", async () => {
+    for (const [method, path, body] of [
+      ["GET", "/api/events"],
+      ["POST", "/api/events", newEvent()],
+      ["GET", `/api/events/${E.E01}`],
+      ["PATCH", `/api/events/${E.E02}`, { budget: 1 }],
+      ["DELETE", `/api/events/${E.E02}`],
+      ["GET", `/api/events/${E.E01}/expenses`]
+    ]) {
+      const res = await api(method, path, body, { cookie: null });
+      assert.equal(res.status, 401, `${method} ${path}`);
+      assert.equal(code(res), "AUTH_REQUIRED");
+    }
+    const reply = await api("POST", `/api/events/${E.E01}/rsvps`, rsvp({ contact: "anon@example.com" }), { cookie: null });
+    assert.equal(reply.status, 201);
+  });
+
+  test("only Event Host accounts can use the event routes", async () => {
+    const vendor = await registerAs("vendor@example.com", "vendor");
+    for (const [method, path, body] of [
+      ["POST", "/api/events", newEvent()],
+      ["GET", "/api/events"],
+      ["GET", `/api/events/${E.E01}`],
+      ["DELETE", `/api/events/${E.E02}`]
+    ]) {
+      const res = await api(method, path, body, { cookie: vendor });
+      assert.equal(res.status, 403, `${method} ${path}`);
+      assert.equal(code(res), "FORBIDDEN");
+    }
+  });
+
+  test("a new event is owned by its creator, who cannot set the owner", async () => {
+    const res = await api("POST", "/api/events", newEvent());
+    assert.equal(res.status, 201);
+    const demoHost = await User.findOne({ email: DEMO_HOST.email });
+    assert.equal(res.body.data.owner, String(demoHost._id));
+
+    const other = await registerAs("other.host@example.com");
+    const sneaky = await api("POST", "/api/events", newEvent({ owner: String(demoHost._id) }), { cookie: other });
+    assert.equal(sneaky.status, 400);
+  });
+
+  test("host B cannot view, change or delete host A's event, and gets 404 as if it didn't exist", async () => {
+    const other = await registerAs("other.host@example.com");
+    const as = { cookie: other };
+    const snapshot = async () => JSON.stringify(await Event.find().sort({ _id: 1 }).lean());
+    const before = await snapshot();
+    const counts = async () => [await Expense.countDocuments(), await Contribution.countDocuments()];
+    const countsBefore = await counts();
+    const attempts = [
+      ["GET", `/api/events/${E.E01}`],
+      ["PATCH", `/api/events/${E.E02}`, { budget: 1 }],
+      ["DELETE", `/api/events/${E.E02}`],
+      ["PUT", `/api/events/${E.E02}/invitation`, { template: "modern", message: "Join us for {title}!", rsvpDeadline: inDays(5) }],
+      ["PATCH", `/api/events/${E.E02}/status`, { status: "cancelled", reason: "no" }],
+      ["GET", `/api/events/${E.E01}/food-plan`],
+      ["PATCH", `/api/events/${E.E01}/food-plan`, {}],
+      ["GET", `/api/events/${E.E01}/expenses`],
+      ["POST", `/api/events/${E.E01}/expenses`, { title: "Snacks", category: "other", amount: 100, paidBy: "Arif Hossain", splitType: "equal" }],
+      ["GET", `/api/events/${E.E01}/balances`],
+      ["GET", `/api/events/${E.E01}/contributions`],
+      ["PATCH", `/api/events/${E.E01}/contributions/${C.C01}`, { status: "received", amountReceived: 1 }]
+    ];
+    for (const [method, path, body] of attempts) {
+      const res = await api(method, path, body, as);
+      assert.equal(res.status, 404, `${method} ${path}`);
+      assert.equal(code(res), "EVENT_NOT_FOUND");
+    }
+    assert.equal(await snapshot(), before, "no event was changed or deleted");
+    assert.deepEqual(await counts(), countsBefore, "no expense or contribution was added or changed");
+    assert.equal((await api("GET", "/api/events", undefined, as)).body.count, 0, "their list is empty");
+  });
+
+  test("each user's list shows only their own events", async () => {
+    const other = await registerAs("other.host@example.com");
+    const theirs = await api("POST", "/api/events", newEvent({ title: "Someone Else's Party" }), { cookie: other });
+    const mine = await api("GET", "/api/events");
+    assert.equal(mine.body.count, 5);
+    assert.ok(!mine.body.data.some((e) => e._id === theirs.body.data._id));
+    const list = await api("GET", "/api/events", undefined, { cookie: other });
+    assert.deepEqual(list.body.data.map((e) => e._id), [theirs.body.data._id]);
+  });
+
+  test("dashboard: when=upcoming is soonest first, when=past is most recent first", async () => {
+    const now = Date.now();
+    const upcoming = (await api("GET", "/api/events?when=upcoming")).body.data;
+    const past = (await api("GET", "/api/events?when=past")).body.data;
+    assert.equal(upcoming.length + past.length, 5);
+    assert.ok(past.length >= 1 && upcoming.length >= 1);
+    const times = (list) => list.map((e) => new Date(e.eventDate).getTime());
+    assert.ok(times(upcoming).every((t) => t >= now));
+    assert.ok(times(past).every((t) => t < now));
+    assert.deepEqual(times(upcoming), [...times(upcoming)].sort((a, b) => a - b));
+    assert.deepEqual(times(past), [...times(past)].sort((a, b) => b - a));
+
+    assert.equal((await api("GET", "/api/events?when=soon")).status, 400);
+    assert.equal((await api("GET", "/api/events?when=past&upcoming=true")).status, 400);
+  });
+
+  test("DELETE on a draft nobody replied to really deletes it, with its expenses and contributions", async () => {
+    const draft = (await api("POST", "/api/events", newEvent())).body.data;
+    await api("POST", `/api/events/${draft._id}/expenses`, { title: "Deposit", category: "venue", amount: 5000, paidBy: "Tareq Sujat", splitType: "equal" });
+    assert.equal(await Expense.countDocuments({ event: draft._id }), 1);
+
+    const res = await api("DELETE", `/api/events/${draft._id}`);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.deleted, true);
+    assert.equal(res.body.data.deletedExpenses, 1);
+    assert.equal(await Event.findById(draft._id), null);
+    assert.equal(await Expense.countDocuments({ event: draft._id }), 0);
+    assert.equal(code(await api("GET", `/api/events/${draft._id}`)), "EVENT_NOT_FOUND");
+    assert.equal(code(await api("DELETE", `/api/events/${draft._id}`)), "EVENT_NOT_FOUND");
+    assert.equal(code(await api("DELETE", "/api/events/abc")), "INVALID_ID");
+  });
+
+  test("DELETE on a published event with RSVPs cancels it instead and keeps the replies", async () => {
+    const before = await Event.findById(E.E01);
+    assert.ok(before.rsvps.length > 0);
+    const res = await api("DELETE", `/api/events/${E.E01}`, { reason: "Venue flooded" });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.deleted, false);
+    assert.equal(res.body.data.status, "cancelled");
+    assert.equal(res.body.data.cancellationReason, "Venue flooded");
+
+    const after = await Event.findById(E.E01);
+    assert.equal(after.rsvps.length, before.rsvps.length, "guests' replies are kept");
+    assert.ok(await Expense.countDocuments({ event: E.E01 }) > 0, "expenses are kept");
+    const entry = after.history.at(-1);
+    assert.equal(entry.type, "status_changed");
+    assert.deepEqual(JSON.parse(JSON.stringify(entry.changes[0])), { field: "status", from: "published", to: "cancelled" });
+
+    // Without a reason, a default one is recorded.
+    const other = await api("DELETE", `/api/events/${E.E05}`);
+    assert.equal(other.body.data.cancellationReason, "Deleted by the host.");
+  });
+
+  test("DELETE refuses completed and cancelled events, and bad bodies", async () => {
+    assert.equal(code(await api("DELETE", `/api/events/${E.E03}`)), "EVENT_LOCKED");
+    assert.equal(code(await api("DELETE", `/api/events/${E.E04}`)), "EVENT_LOCKED");
+    assert.equal((await api("DELETE", `/api/events/${E.E02}`, { status: "x" })).status, 400);
+    assert.ok(await Event.findById(E.E02), "a rejected request deletes nothing");
+  });
+
+  test("PATCH with an out-of-date version gets 409 instead of overwriting another tab's change", async () => {
+    const opened = (await api("GET", `/api/events/${E.E02}`)).body.data;
+    // Tab 1 saves first.
+    const first = await api("PATCH", `/api/events/${E.E02}`, { version: opened.__v, budget: 70000 });
+    assert.equal(first.status, 200);
+    assert.ok(first.body.data.__v > opened.__v);
+    // Tab 2 still has the old version.
+    const second = await api("PATCH", `/api/events/${E.E02}`, { version: opened.__v, budget: 90000 });
+    assert.equal(second.status, 409);
+    assert.equal(code(second), "EVENT_CHANGED");
+    assert.equal((await Event.findById(E.E02)).budget, 70000, "tab 1's change is kept");
+    // With the new version it works; without a version it still works as before.
+    assert.equal((await api("PATCH", `/api/events/${E.E02}`, { version: first.body.data.__v, budget: 90000 })).status, 200);
+    assert.equal((await api("PATCH", `/api/events/${E.E02}`, { budget: 95000 })).status, 200);
+    assert.equal((await api("PATCH", `/api/events/${E.E02}`, { version: "1", budget: 1 })).status, 400);
+  });
+
+  test("guest count must be a positive whole number", async () => {
+    for (const guestCount of [0, -5, 2.5, "abc", "50", null, 5001]) {
+      const res = await api("POST", "/api/events", newEvent({ guestCount }));
+      assert.equal(res.status, 400, JSON.stringify(guestCount));
+    }
+    assert.equal((await api("PATCH", `/api/events/${E.E02}`, { guestCount: -1 })).status, 400);
+  });
+});
+
+describe("#11: dietary requirements", () => {
+  const summaryOf = async (id) => (await api("GET", `/api/events/${id}`)).body.data.dietarySummary;
+  const byTag = (summary) => Object.fromEntries(summary.tags.map((t) => [t.tag, t]));
+
+  test("GET /api/dietary-tags lists the shared diets with labels, without logging in", async () => {
+    const res = await api("GET", "/api/dietary-tags", undefined, { cookie: null });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.count, 7);
+    assert.deepEqual(res.body.data.map((d) => d.tag), ["vegetarian", "vegan", "halal", "gluten_free", "nut_free", "dairy_free", "diabetic"]);
+    assert.deepEqual(res.body.data.find((d) => d.tag === "gluten_free"), { tag: "gluten_free", label: "Gluten-free", allergy: true });
+  });
+
+  test("the event shows people per diet from the RSVPs, which dishes suit each, and diets with no dish", async () => {
+    const summary = await summaryOf(E.E01);
+    assert.deepEqual(summary.tags.map((t) => t.tag), ["vegetarian", "gluten_free", "diabetic"], "only diets someone needs, in list order");
+    const tags = byTag(summary);
+    assert.deepEqual([tags.vegetarian.attending, tags.vegetarian.maybe], [3, 0]);
+    assert.deepEqual([tags.gluten_free.attending, tags.gluten_free.allergy], [2, true]);
+    assert.deepEqual([tags.diabetic.attending, tags.diabetic.maybe], [0, 2], "maybe is counted separately");
+    assert.deepEqual(tags.vegetarian.servedBy, ["Mixed vegetable curry", "Borhani", "Firni"]);
+    assert.equal(tags.diabetic.covered, false);
+    assert.deepEqual(summary.uncovered, ["diabetic"]);
+    assert.deepEqual(summary.custom, []);
+  });
+
+  test("the host picks diets in any spelling and adds custom needs, which stay separate", async () => {
+    const res = await api("PATCH", `/api/events/${E.E01}`, {
+      dietaryTags: ["HALAL", " vegan ", "Gluten-free", "halal"],
+      customDietaryTags: ["No  Shellfish", "no shellfish", "Low salt"]
+    });
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.data.dietaryTags, ["vegan", "halal", "gluten_free"], "keys, no repeats, list order");
+    assert.deepEqual(res.body.data.customDietaryTags, ["no shellfish", "low salt"]);
+
+    const tags = byTag(res.body.data.dietarySummary);
+    assert.equal(tags.vegan.requiredByHost, true);
+    assert.equal(tags.vegan.attending, 0, "chosen by the host even though no guest asked yet");
+    assert.equal(tags.vegan.covered, true);
+    assert.deepEqual(res.body.data.dietarySummary.custom.map((c) => [c.need, c.requiredByHost]), [["no shellfish", true], ["low salt", true]]);
+    const change = res.body.data.history.at(-1).changes.find((c) => c.field === "dietaryTags");
+    assert.deepEqual(change.to, ["vegan", "halal", "gluten_free"]);
+  });
+
+  test("unknown diets, standard diets typed as custom, and bad custom tags get 400", async () => {
+    const bad = [
+      { dietaryTags: ["keto"] },
+      { dietaryTags: "halal" },
+      { customDietaryTags: ["Vegan"] },
+      { customDietaryTags: ["gluten free"] },
+      { customDietaryTags: ["x"] },
+      { customDietaryTags: ["a".repeat(41)] },
+      { customDietaryTags: [5] },
+      { customDietaryTags: Array.from({ length: 11 }, (_, i) => `need ${i}`) }
+    ];
+    for (const body of bad) {
+      const res = await api("PATCH", `/api/events/${E.E02}`, body);
+      assert.equal(res.status, 400, JSON.stringify(body));
+    }
+    const keto = await api("PATCH", `/api/events/${E.E02}`, { dietaryTags: ["Halal", "keto"] });
+    assert.match(keto.body.error.message, /"keto".*custom tags/);
+    const menu = await api("POST", "/api/events", newEvent({ menu: [{ name: "Dal", portionPerGuest: 0.2, unit: "kg", dietaryTags: ["paleo"] }] }));
+    assert.match(menu.body.error.message, /^menu\[0\]: dietaryTags has "paleo"/);
+  });
+
+  test("dishes accept diets in any spelling, and a new event reports diets with no dish", async () => {
+    const res = await api("POST", "/api/events", newEvent({
+      dietaryTags: ["Diabetic", "halal"],
+      menu: [{ name: "Beef tehari", portionPerGuest: 0.3, unit: "kg", dietaryTags: ["HALAL", "Nut-Free"] }]
+    }));
+    assert.equal(res.status, 201);
+    assert.deepEqual(res.body.data.menu[0].dietaryTags, ["halal", "nut_free"]);
+    assert.deepEqual(res.body.data.dietarySummary.uncovered, ["diabetic"]);
+    assert.deepEqual(byTag(res.body.data.dietarySummary).halal.servedBy, ["Beef tehari"]);
+  });
+
+  test("guests' diets are counted in people; a changed reply replaces the old one; 'no' doesn't count", async () => {
+    const reply = { guestName: "Rumana Akter", contact: "rumana@example.com", response: "yes", partySize: 4, dietaryNeeds: ["Vegan", "nut free"], customDietaryNeeds: ["No onion"] };
+    assert.equal((await api("POST", `/api/events/${E.E01}/rsvps`, reply, { cookie: null })).status, 201);
+    let summary = await summaryOf(E.E01);
+    assert.deepEqual([byTag(summary).vegan.attending, byTag(summary).nut_free.attending], [4, 4]);
+    assert.equal(byTag(summary).nut_free.allergy, true);
+    assert.ok(summary.uncovered.includes("nut_free"), "no dish is nut-free");
+    assert.deepEqual(summary.custom, [{ need: "no onion", requiredByHost: false, attending: 4, maybe: 0 }]);
+
+    await api("POST", `/api/events/${E.E01}/rsvps`, { ...reply, response: "maybe", partySize: 2 }, { cookie: null });
+    summary = await summaryOf(E.E01);
+    assert.deepEqual([byTag(summary).vegan.attending, byTag(summary).vegan.maybe], [0, 2], "updated, not added again");
+
+    await api("POST", `/api/events/${E.E01}/rsvps`, { ...reply, response: "no" }, { cookie: null });
+    summary = await summaryOf(E.E01);
+    assert.equal(byTag(summary).vegan, undefined, "'no' replies don't count");
+    assert.deepEqual(summary.custom, []);
+
+    const standardAsCustom = await api("POST", `/api/events/${E.E01}/rsvps`, { ...reply, customDietaryNeeds: ["Halal"] }, { cookie: null });
+    assert.equal(standardAsCustom.status, 400);
+    const tooMany = await api("POST", `/api/events/${E.E01}/rsvps`, { ...reply, customDietaryNeeds: ["a1", "a2", "a3", "a4", "a5", "a6"] }, { cookie: null });
+    assert.equal(tooMany.status, 400);
   });
 });

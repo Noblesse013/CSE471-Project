@@ -4,18 +4,24 @@ dns.setServers(["8.8.8.8", "1.1.1.1"]);
 require("dotenv").config();
 
 const express = require("express");
+const cors = require("cors");
 const path = require("path");
 const connectDB = require("./config/db");
 const routes = require("./routes");
+const { loadUser } = require("./middleware/session");
 const { apiNotFound, apiErrorHandler } = require("./middleware/apiErrors");
 
 const app = express();
 app.use(express.json());
+// The React dev server runs on another port. Only these origins may call /api, with the session cookie.
+const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173").split(",").map((o) => o.trim()).filter(Boolean);
+app.use("/api", cors({ origin: allowedOrigins, credentials: true }));
 const port = process.env.PORT || 1024;
 
 app.set("view engine", "ejs");
 app.set("views", path.join(__dirname, "views"));
 app.use(express.static(path.join(__dirname, "public")));
+app.use(loadUser); // sets req.user / res.locals.currentUser from the session cookie
 app.use(routes);
 
 // JSON 404s and errors (including malformed JSON bodies) for /api; pages keep the EJS handlers below.
