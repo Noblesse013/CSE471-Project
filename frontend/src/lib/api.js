@@ -9,10 +9,13 @@
 export const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:1024'
 
 export class ApiError extends Error {
-  constructor(status, code, message) {
+  constructor(status, code, message, details = null) {
     super(message)
     this.status = status
     this.code = code
+    // The whole error object from the API, for codes that carry more than a message
+    // (e.g. DUPLICATE_LISTING includes the old post in `duplicate`).
+    this.details = details
   }
 }
 
@@ -32,7 +35,7 @@ export async function api(path, { method = 'GET', body } = {}) {
   const json = await res.json().catch(() => null)
   if (!res.ok || !json || json.success === false) {
     const error = json && json.error
-    throw new ApiError(res.status, error ? error.code : 'UNKNOWN_ERROR', error ? error.message : `Request failed (${res.status}).`)
+    throw new ApiError(res.status, error ? error.code : 'UNKNOWN_ERROR', error ? error.message : `Request failed (${res.status}).`, error || null)
   }
   return json
 }
