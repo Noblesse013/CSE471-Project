@@ -148,8 +148,9 @@ Also: **`GET /api/dietary-tags`** (no login needed) returns the shared diet list
 
 - `eventType`: wedding, birthday, corporate, religious, community, other.
 - `division`: one of the eight divisions (Dhaka, Chattogram, Rajshahi, Khulna, Barishal, Sylhet, Rangpur, Mymensingh). Matching ignores case.
-- Menu `unit`: kg, litre, piece, plate, bowl, packet. `dietaryTags`: vegetarian, vegan, halal, gluten_free, nut_free, dairy_free, diabetic.
-- `plannedQuantity` = `portionPerGuest × guestCount`, rounded **up**. kg and litre are rounded to 0.1 and other units to whole numbers.
+- Menu `unit`: kg, g, litre, ml, piece, plate, bowl, packet, box, tray, meal_box (the shared list in `utils/units.js`, #34). `dietaryTags`: vegetarian, vegan, halal, gluten_free, nut_free, dairy_free, diabetic.
+- `portionPerGuest`: more than 0 and at most 10 kg, 10 litres or 10 items per guest (10,000 for g and ml).
+- `plannedQuantity` = `portionPerGuest × guestCount`, rounded **up**. kg, g, litre and ml are rounded to 0.1 and other units to whole numbers.
 - `eventDate` must be in the future. Unknown fields are rejected, and `status` gives a hint to use API 6.
 - **Diets (#11):** `dietaryTags` (on the event, on each dish, and `dietaryNeeds` on RSVPs) only take the shared list. Case, spaces and hyphens don't matter (`"Gluten-free"` → `gluten_free`), repeats are dropped, and anything else gets a 400 that names it.
 - `customDietaryTags`: up to 10 of the host's own needs, 2 to 40 characters each, stored in lower case (`"No Shellfish"` → `"no shellfish"`). They stay separate from the shared list, and a shared diet typed here (`"Vegan"`) gets a 400 so it's chosen as a tag instead. `dietaryRequirements` remains free-text notes for the caterer.

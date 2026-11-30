@@ -25,7 +25,7 @@ const { DIETARY_LABELS, ALLERGY_TAGS, normalizeDietaryTag, normalizeDietaryTags 
 const {
   EVENT_TYPES, DIVISIONS, EVENT_STATUSES, LOCKED_STATUSES, STATUS_TRANSITIONS, MENU_CATEGORIES,
   FOOD_UNITS, CONTINUOUS_UNITS, DIETARY_TAGS, INVITATION_TEMPLATES, RSVP_RESPONSES, MAX_PARTY_SIZE,
-  MAX_CUSTOM_TAGS, MAX_GUEST_CUSTOM_NEEDS, MAX_CUSTOM_TAG_LENGTH
+  MAX_CUSTOM_TAGS, MAX_GUEST_CUSTOM_NEEDS, MAX_CUSTOM_TAG_LENGTH, maxPortionPerGuest
 } = Event;
 
 const EVENT_FIELDS = [
@@ -100,11 +100,15 @@ function readMenu(value) {
   const menu = value.map((item, i) => withPrefix(`menu[${i}]`, () => {
     if (!isPlainObject(item)) fail("each menu item must be an object.");
     rejectUnknownFields(item, MENU_ITEM_FIELDS);
+    const name = readString(item, "name", { required: true, min: 2, max: 80 });
+    const category = readEnum(item, "category", MENU_CATEGORIES) || "main";
+    // The unit is read first because the portion limit depends on it (10 kg = 10,000 g).
+    const unit = readEnum(item, "unit", FOOD_UNITS, { required: true });
     return {
-      name: readString(item, "name", { required: true, min: 2, max: 80 }),
-      category: readEnum(item, "category", MENU_CATEGORIES) || "main",
-      portionPerGuest: readNumber(item, "portionPerGuest", { required: true, positive: true, max: 10 }),
-      unit: readEnum(item, "unit", FOOD_UNITS, { required: true }),
+      name,
+      category,
+      portionPerGuest: readNumber(item, "portionPerGuest", { required: true, positive: true, min: 0, max: maxPortionPerGuest(unit) }),
+      unit,
       dietaryTags: readDietaryTags(item, "dietaryTags") || []
     };
   }));
