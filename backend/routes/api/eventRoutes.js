@@ -20,9 +20,11 @@ router.get("/:id", owner, asyncHandler(events.getEvent));
 router.patch("/:id", owner, asyncHandler(events.updateEvent));
 router.delete("/:id", owner, asyncHandler(events.deleteEvent));
 router.put("/:id/invitation", owner, asyncHandler(events.updateInvitation));
+router.post("/:id/invitation/regenerate", owner, asyncHandler(events.regenerateInvitationLink));
 router.patch("/:id/status", owner, asyncHandler(events.updateEventStatus));
 // Guests reply without an account.
 router.post("/:id/rsvps", asyncHandler(events.submitRsvp));
+router.get("/:id/rsvps", owner, asyncHandler(events.getEventRsvps));
 router.get("/:id/food-plan", owner, asyncHandler(events.getFoodPlan));
 router.patch("/:id/food-plan", owner, asyncHandler(events.applyFoodPlan));
 

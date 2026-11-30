@@ -5,6 +5,8 @@ const providerRoutes = require("./providerRoutes");
 const eventRoutes = require("./eventRoutes");
 const authRoutes = require("./authRoutes");
 const { listDietaryTags } = require("../../controllers/dietaryTagController");
+const events = require("../../controllers/eventController");
+const { asyncHandler } = require("../../utils/apiResponse");
 
 const router = express.Router();
 
@@ -14,5 +16,7 @@ router.use("/deliveries", deliveryRoutes);
 router.use(providerRoutes); // /providers, /admin/credentials, /locations, /search
 router.use("/events", eventRoutes);
 router.get("/dietary-tags", listDietaryTags); // the shared diet list, no login needed (#11)
+router.get("/invitations/:token", asyncHandler(events.getPublicInvitation));
+router.post("/invitations/:token/rsvp", asyncHandler(events.submitInvitationRsvp));
 
 module.exports = router;
