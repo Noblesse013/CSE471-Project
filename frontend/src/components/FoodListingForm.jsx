@@ -40,7 +40,7 @@ function validate(values, units, requiresEvent) {
 
   const quantity = Number(values.quantity)
   if (!values.quantity.trim() || !Number.isFinite(quantity) || quantity <= 0 || quantity > MAX_QUANTITY) {
-    errors.quantity = `Enter how much food there is, from 0 to ${MAX_QUANTITY}.`
+    errors.quantity = `Enter how much food there is: more than 0, up to ${MAX_QUANTITY}.`
   } else if (units && !unitTakesDecimals(values.unit, units) && !Number.isInteger(quantity)) {
     errors.quantity = 'Use a whole number for this unit.'
   }

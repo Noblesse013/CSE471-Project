@@ -4,14 +4,6 @@ import { api } from './api.js'
 // Surplus food (#24) and who may use it (#23). The values and rules must match
 // backend/models/FoodListing.js and backend/middleware/foodAccess.js.
 
-export const LISTING_STATUS_STYLES = {
-  open: { label: 'Open', className: 'bg-emerald-100 text-emerald-800' },
-  partially_reserved: { label: 'Partly reserved', className: 'bg-amber-100 text-amber-800' },
-  reserved: { label: 'Reserved', className: 'bg-blue-100 text-blue-800' },
-  expired: { label: 'Expired', className: 'bg-gray-100 text-gray-700' },
-  cancelled: { label: 'Cancelled', className: 'bg-red-100 text-red-700' },
-}
-
 // Mirrors canPostFood() in backend/middleware/foodAccess.js.
 export function canPostFood(user) {
   return Boolean(user) && (user.role === 'donor' || user.role === 'host')
