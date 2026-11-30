@@ -15,12 +15,16 @@ const {
   readNumber,
   readDate,
   readEnum,
+  readBoolean,
   readQueryEnum
 } = require("../utils/eventHelpers");
 
 const { ACTIVE_STATUSES, SHOWN_STATUSES, MAX_PICKUP_WINDOW_HOURS, shownStatus, nothingReserved } = FoodListing;
 
-const CREATE_FIELDS = ["title", "description", "quantity", "unit", "dietaryTags", "pickupLocation", "pickupStart", "pickupEnd", "eventId"];
+const CREATE_FIELDS = [
+  "title", "description", "quantity", "unit", "dietaryTags", "pickupLocation", "pickupStart", "pickupEnd",
+  "eventId", "clientRequestId", "confirmDuplicate"
+];
 const EDIT_FIELDS = ["title", "description", "quantity", "unit", "dietaryTags", "pickupLocation", "pickupStart", "pickupEnd"];
 const EDIT_HINTS = { eventId: "eventId can't be changed after posting." };
 const HOUR = 60 * 60 * 1000;
@@ -103,6 +107,28 @@ async function readEventId(body, user) {
   return value;
 }
 
+// #25 The same food is compared by name, ignoring case and surrounding spaces.
+function normalizeTitle(title) {
+  return title.trim().toLowerCase();
+}
+
+// #25 A duplicate is the same donor's still-open post with the same food, amount and unit,
+// and a pickup window that overlaps this one. Touching windows (6-7 and 7-8) don't overlap.
+function findDuplicateListing({ donor, title, quantity, unit, pickupStart, pickupEnd }, now) {
+  return FoodListing.findOne({
+    donor,
+    status: { $in: ACTIVE_STATUSES },
+    quantity,
+    unit,
+    $and: [
+      { pickupEnd: { $gt: now } }, // the old post is still open
+      { pickupStart: { $lt: pickupEnd } }, // old start before the new end
+      { pickupEnd: { $gt: pickupStart } } // old end after the new start
+    ],
+    $expr: { $eq: [{ $toLower: { $trim: { input: "$title" } } }, normalizeTitle(title)] }
+  });
+}
+
 // ---------- sending it back ----------
 
 function toPublic(listing, now = new Date()) {
@@ -179,15 +205,52 @@ async function createListing(req, res) {
   const fields = readFields(body, { creating: true });
   checkWholePost(fields, now);
   const eventId = await readEventId(body, req.user);
+  const clientRequestId = readString(body, "clientRequestId", { max: 100 });
+  const confirmDuplicate = readBoolean(body, "confirmDuplicate");
 
-  const listing = await FoodListing.create({
-    ...fields,
-    dietaryTags: fields.dietaryTags || [],
-    eventId,
-    donor: req.user._id,
-    remainingQuantity: fields.quantity
-  });
-  res.status(201).json({ success: true, data: toPublic(listing, now) });
+  // #25 Double-click protection: the same form submission is always the same post.
+  if (clientRequestId) {
+    const existing = await FoodListing.findOne({ donor: req.user._id, clientRequestId });
+    if (existing) return res.status(201).json({ success: true, data: toPublic(existing, now) });
+  }
+
+  if (!confirmDuplicate) {
+    const duplicate = await findDuplicateListing({ donor: req.user._id, ...fields }, now);
+    if (duplicate) {
+      // The same request id means this is the first post coming back, not a new duplicate.
+      if (clientRequestId && duplicate.clientRequestId === clientRequestId) {
+        return res.status(201).json({ success: true, data: toPublic(duplicate, now) });
+      }
+      return res.status(409).json({
+        success: false,
+        error: {
+          code: "DUPLICATE_LISTING",
+          message: `Looks like a duplicate of your post "${duplicate.title}".`,
+          duplicate: toPublic(duplicate, now)
+        }
+      });
+    }
+  }
+
+  try {
+    const listing = await FoodListing.create({
+      ...fields,
+      dietaryTags: fields.dietaryTags || [],
+      eventId,
+      donor: req.user._id,
+      remainingQuantity: fields.quantity,
+      clientRequestId: clientRequestId || null
+    });
+    res.status(201).json({ success: true, data: toPublic(listing, now) });
+  } catch (error) {
+    // Two requests with the same id raced past the check above. The unique index lets only
+    // one create; the other returns the post that won.
+    if (error.code === 11000 && clientRequestId) {
+      const existing = await FoodListing.findOne({ donor: req.user._id, clientRequestId });
+      if (existing) return res.status(201).json({ success: true, data: toPublic(existing, now) });
+    }
+    throw error;
+  }
 }
 
 // GET /api/food-listings/mine?status=open
