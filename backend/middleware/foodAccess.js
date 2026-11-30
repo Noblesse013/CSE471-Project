@@ -1,13 +1,13 @@
 // Who may use the surplus food routes. `req.user` is set from the login session (#8, PR #31).
-// #23 (role-based access) builds on these: e.g. a host may only post food from their own completed event.
+// The rules are decided in #23: donors post food, hosts post leftovers from their own completed
+// event, and only coordinators an admin approved may request food (#26 uses requireFoodRequester).
 const { ApiError } = require("../utils/apiResponse");
 
-// Roles allowed to post surplus food (decided in #32 and #33: one role per user,
-// and an action can allow several roles).
+// Roles allowed to post surplus food (one role per user, decided in #32 and #33).
 const FOOD_POSTER_ROLES = ["donor", "host"];
 
 function requireSignedIn(req, res, next) {
-  if (!req.user) return next(new ApiError(401, "LOGIN_REQUIRED", "Please log in first."));
+  if (!req.user) return next(new ApiError(401, "LOGIN_REQUIRED", "Please log in"));
   next();
 }
 
@@ -15,12 +15,38 @@ function canPostFood(user) {
   return Boolean(user) && FOOD_POSTER_ROLES.includes(user.role);
 }
 
+// A coordinator counts as verified only when an admin approved them (status "active").
+function canRequestFood(user) {
+  return Boolean(user) && user.role === "coordinator" && user.status === "active";
+}
+
 function requireFoodPoster(req, res, next) {
-  if (!req.user) return next(new ApiError(401, "LOGIN_REQUIRED", "Please log in first."));
+  if (!req.user) return next(new ApiError(401, "LOGIN_REQUIRED", "Please log in"));
   if (!canPostFood(req.user)) {
     return next(new ApiError(403, "NOT_ALLOWED", "Only food donors and event hosts can post surplus food."));
   }
   next();
 }
 
-module.exports = { FOOD_POSTER_ROLES, canPostFood, requireSignedIn, requireFoodPoster };
+function requireFoodRequester(req, res, next) {
+  if (!req.user) return next(new ApiError(401, "LOGIN_REQUIRED", "Please log in"));
+  if (req.user.role !== "coordinator") {
+    return next(new ApiError(403, "NOT_ALLOWED", "Only approved coordinators can request food."));
+  }
+  if (req.user.status !== "active") {
+    const message = req.user.status === "rejected"
+      ? "Your account wasn't approved. Please contact an admin."
+      : "Your account is waiting for admin approval";
+    return next(new ApiError(403, "ACCOUNT_NOT_APPROVED", message));
+  }
+  next();
+}
+
+module.exports = {
+  FOOD_POSTER_ROLES,
+  canPostFood,
+  canRequestFood,
+  requireSignedIn,
+  requireFoodPoster,
+  requireFoodRequester
+};

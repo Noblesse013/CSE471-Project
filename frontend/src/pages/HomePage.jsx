@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom'
 import './HomePage.css'
 
 // Public landing page (#8). Anyone can open it, logged in or not.
-// The navbar with the user's name and Logout comes with the access-control part of #8.
 // Photos are from Unsplash (free to use). Credits are in the footer.
 //
 // The hero card stays pinned while you scroll. The six steps of how extra food from an event
@@ -114,25 +113,6 @@ function Reveal({ as: Element = 'section', className = '', children, ...rest }) 
 }
 
 // ---------- pieces of the hero ----------
-
-function TopBar() {
-  return (
-    <header className="relative z-10 flex items-center justify-between px-6 py-5 sm:px-10">
-      <Link to="/" className="flex items-baseline gap-2">
-        <span className="font-serif text-2xl font-bold text-[#2b211c]">Utshob</span>
-        <span className="text-sm text-[#b45309]" lang="bn">উৎসব</span>
-      </Link>
-      <div className="flex items-center gap-2">
-        <Link to="/login" className="rounded-full px-4 py-2 text-sm font-semibold text-[#2b211c] hover:bg-[#2b211c]/5 md:text-[#f5ede1] md:hover:bg-white/10">
-          Log in
-        </Link>
-        <Link to="/register" className="rounded-full bg-[#2b211c] px-4 py-2 text-sm font-semibold text-[#fffdf9] hover:bg-black md:bg-[#f5ede1] md:text-[#2b211c] md:hover:bg-white">
-          Join
-        </Link>
-      </div>
-    </header>
-  )
-}
 
 function IntroText({ onStart }) {
   return (
@@ -296,13 +276,11 @@ function ScrollStory() {
   return (
     // The tall section gives the scroll room; the card inside stays pinned.
     <section ref={sectionRef} style={{ height: `${STOPS * 70 + 30}vh` }} className="relative" aria-label="Where extra food goes">
-      <div className="sticky top-4 flex h-[calc(100vh-2rem)] max-h-[780px] min-h-[580px] flex-col overflow-hidden rounded-[2rem] bg-[#fffdf9] shadow-[0_30px_80px_-30px_rgba(43,33,28,0.35)]">
+      <div className="sticky top-20 flex h-[calc(100vh-6rem)] max-h-[780px] min-h-[520px] flex-col overflow-hidden rounded-[2rem] bg-[#fffdf9] shadow-[0_30px_80px_-30px_rgba(43,33,28,0.35)]">
         {/* The dark curved shape on the right */}
         <svg className="pointer-events-none absolute right-0 top-0 h-full w-[55%]" viewBox="0 0 500 600" preserveAspectRatio="none" aria-hidden="true">
           <path d="M500 0 V600 H70 C20 520 50 440 100 390 C160 330 110 250 140 175 C170 100 250 85 295 55 C335 28 355 0 420 0 Z" fill={INK} />
         </svg>
-
-        <TopBar />
 
         <div className="relative z-10 grid flex-1 grid-cols-2 items-center gap-8 px-10 pb-8">
           {/* Words on the left change with the step */}
@@ -327,8 +305,7 @@ function MobileStory() {
   return (
     <div className="space-y-6">
       <section className="overflow-hidden rounded-[2rem] bg-[#fffdf9] shadow-[0_30px_80px_-30px_rgba(43,33,28,0.35)]">
-        <TopBar />
-        <div className="px-6 pb-10">
+        <div className="px-6 py-10">
           <IntroText />
         </div>
       </section>
@@ -366,7 +343,7 @@ function WayRow({ way, flip }) {
 
 export default function HomePage() {
   return (
-    <div className="min-h-screen bg-[#f3ece2] px-3 py-4 text-[#2b211c] sm:px-6">
+    <div className="min-h-[calc(100vh-4rem)] bg-[#f3ece2] px-3 py-4 text-[#2b211c] sm:px-6">
       <div className="mx-auto max-w-6xl">
         <div className="hidden md:block"><ScrollStory /></div>
         <div className="md:hidden"><MobileStory /></div>

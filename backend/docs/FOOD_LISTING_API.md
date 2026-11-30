@@ -5,7 +5,7 @@ All routes need login (`req.user` from the #8 session). Mounted at `/api/food-li
 
 | Method | Path | Who | What it does |
 |---|---|---|---|
-| POST | `/api/food-listings` | donor, host | Post extra food |
+| POST | `/api/food-listings` | donor, or host from their own completed event | Post extra food |
 | GET | `/api/food-listings/mine?status=open` | donor, host | My posts, newest first (optional status filter) |
 | GET | `/api/food-listings/:id` | anyone logged in | One post (coordinators see it through matching, #27) |
 | PATCH | `/api/food-listings/:id` | the donor who posted it | Edit, only while nothing is reserved |
@@ -25,11 +25,11 @@ All routes need login (`req.user` from the #8 session). Mounted at `/api/food-li
   "eventId": "<optional: the event the food comes from>"
 }
 ```
-- `unit` comes from the shared list in `utils/units.js`. Counted units (`plate`, `box`, `meal_box`, …) need a **whole number**; `kg`, `g`, `litre` and `ml` can have decimals.
+- `unit` comes from the shared list in `utils/units.js`. Counted units (`plate`, `box`, `meal_box`, …) need a **whole number**; `kg`, `g`, `litre` and `ml` can have decimals. `GET /api/food-units` returns the same list for the pages.
 - `dietaryTags` come from the shared list in `utils/dietaryTags.js`. `"Halal"` or `"gluten free"` are cleaned up to the keys; unknown tags are rejected.
 - `pickupLocation` needs `lat` and `lon`, because matching (#27) measures distance.
 - The pickup window must end in the future, end after it starts, and be at most **72 hours** long.
-- `eventId` (for "Share extra food" from #14) must point to a real event. The rule that the host owns that completed event comes with #23.
+- `eventId` (for "Share extra food" from #14) must be **your own** event and it must be **completed** (#23). A host can only post leftovers from their own completed event; a donor posts without one.
 - The donor is always the logged-in user, never a field in the body.
 
 ## Statuses
@@ -42,8 +42,11 @@ Use `FoodListing.isExpired(listing)` in matching (#27) and reservations (#28), s
 |---|---|
 | 401 `LOGIN_REQUIRED` | Not logged in |
 | 403 `NOT_ALLOWED` | Role can't post food (vendor, coordinator, admin) |
+| 403 `EVENT_REQUIRED` | A host posted without the event the food is left over from |
+| 403 `NOT_YOUR_EVENT` | The `eventId` belongs to someone else |
 | 403 `NOT_YOUR_LISTING` | Editing or cancelling someone else's post |
 | 404 `LISTING_NOT_FOUND`, `EVENT_NOT_FOUND` | Unknown id |
+| 409 `EVENT_NOT_COMPLETED` | The event must be completed before its leftovers can be shared |
 | 409 `LISTING_RESERVED` | Some food is already reserved |
 | 409 `LISTING_EXPIRED`, `LISTING_CANCELLED` | The post is closed |
 | 409 `LISTING_CHANGED` | Someone reserved or changed it a moment ago: reload and try again |

@@ -33,6 +33,7 @@ let base;
 const DONOR = { _id: "64b000000000000000000001", role: "donor" };
 const OTHER_DONOR = { _id: "64b000000000000000000002", role: "donor" };
 const HOST = { _id: "64b000000000000000000003", role: "host" };
+const OTHER_HOST = { _id: "64b000000000000000000006", role: "host" };
 const VENDOR = { _id: "64b000000000000000000004", role: "vendor" };
 const COORDINATOR = { _id: "64b000000000000000000005", role: "coordinator" };
 
@@ -67,6 +68,15 @@ const newListing = (overrides = {}) => ({
   ...overrides
 });
 
+// A past event, completed by default, as the event model saves it.
+const eventFor = (owner, overrides = {}) => Event.create({
+  owner,
+  title: "Wedding", eventType: "wedding", eventDate: new Date(Date.now() - 24 * HOUR), division: "Dhaka",
+  venue: "Gulshan Club", guestCount: 200, budget: 100000, organizers: ["Rahim"],
+  status: "completed",
+  ...overrides
+});
+
 before(async () => {
   mongod = await MongoMemoryServer.create();
   const uri = mongod.getUri();
@@ -88,12 +98,36 @@ beforeEach(async () => {
 });
 
 describe("#24 who can post", () => {
-  test("logged out gets 401; vendors and coordinators get 403; donors and hosts can post", async () => {
+  test("logged out gets 401; vendors and coordinators get 403; donors can post", async () => {
     assert.equal((await api("POST", "/api/food-listings", newListing())).status, 401);
     assert.equal(code(await api("POST", "/api/food-listings", newListing(), VENDOR)), "NOT_ALLOWED");
     assert.equal((await api("POST", "/api/food-listings", newListing(), COORDINATOR)).status, 403);
     assert.equal((await api("POST", "/api/food-listings", newListing(), DONOR)).status, 201);
-    assert.equal((await api("POST", "/api/food-listings", newListing(), HOST)).status, 201);
+  });
+
+  test("a host can only post leftovers from their own completed event", async () => {
+    // A host without an event has no leftover food to share.
+    assert.equal(code(await api("POST", "/api/food-listings", newListing(), HOST)), "EVENT_REQUIRED");
+
+    // Someone else's event is not theirs to share.
+    const otherEvent = await eventFor(OTHER_HOST._id);
+    assert.equal(
+      code(await api("POST", "/api/food-listings", newListing({ eventId: String(otherEvent._id) }), HOST)),
+      "NOT_YOUR_EVENT"
+    );
+
+    // Their own event, but it hasn't happened yet / isn't completed.
+    const draft = await eventFor(HOST._id, { status: "draft" });
+    assert.equal(
+      code(await api("POST", "/api/food-listings", newListing({ eventId: String(draft._id) }), HOST)),
+      "EVENT_NOT_COMPLETED"
+    );
+
+    // Their own completed event works.
+    const completed = await eventFor(HOST._id);
+    const res = await api("POST", "/api/food-listings", newListing({ eventId: String(completed._id) }), HOST);
+    assert.equal(res.status, 201);
+    assert.equal(res.body.data.eventId, String(completed._id));
   });
 });
 
@@ -139,14 +173,18 @@ describe("#24 create", () => {
     assert.equal((await api("POST", "/api/food-listings", newListing({ quantity: 2.5 }), DONOR)).status, 201);
     assert.equal(code(await api("POST", "/api/food-listings", newListing({ eventId: "64b0000000000000000000ff" }), HOST)), "EVENT_NOT_FOUND");
 
-    const event = await Event.create({
-      owner: HOST._id,
-      title: "Wedding", eventType: "wedding", eventDate: new Date(Date.now() - 24 * HOUR), division: "Dhaka",
-      venue: "Gulshan Club", guestCount: 200, budget: 100000, organizers: ["Rahim"]
-    });
+    const event = await eventFor(HOST._id);
     const res = await api("POST", "/api/food-listings", newListing({ eventId: String(event._id) }), HOST);
     assert.equal(res.status, 201);
     assert.equal(res.body.data.eventId, String(event._id));
+  });
+
+  test("a donor can't attach an event they don't own", async () => {
+    const event = await eventFor(HOST._id);
+    assert.equal(
+      code(await api("POST", "/api/food-listings", newListing({ eventId: String(event._id) }), DONOR)),
+      "NOT_YOUR_EVENT"
+    );
   });
 });
 

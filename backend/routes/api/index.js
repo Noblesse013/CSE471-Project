@@ -6,6 +6,7 @@ const eventRoutes = require("./eventRoutes");
 const authRoutes = require("./authRoutes");
 const foodListingRoutes = require("./foodListingRoutes");
 const { listDietaryTags } = require("../../controllers/dietaryTagController");
+const { listFoodUnits } = require("../../controllers/foodUnitController");
 const events = require("../../controllers/eventController");
 const { asyncHandler } = require("../../utils/apiResponse");
 
@@ -18,6 +19,7 @@ router.use(providerRoutes); // /providers, /admin/credentials, /locations, /sear
 router.use("/events", eventRoutes);
 router.use("/food-listings", foodListingRoutes);
 router.get("/dietary-tags", listDietaryTags); // the shared diet list, no login needed (#11)
+router.get("/food-units", listFoodUnits); // the shared unit list, no login needed (#24)
 router.get("/invitations/:token", asyncHandler(events.getPublicInvitation));
 router.post("/invitations/:token/rsvp", asyncHandler(events.submitInvitationRsvp));
 
