@@ -93,12 +93,21 @@ Some responses add one extra top-level summary next to `data`. For example, `bud
 
 POST, PUT and PATCH requests need the header `Content-Type: application/json`. Every URL starts with `http://localhost:1813/api/events`.
 
+**Login and ownership (#9).** Every endpoint needs a logged-in `host` account (`POST /api/auth/login`; see `AUTH_API_GUIDE.md`), except #7, because guests RSVP without an account.
+- Logged out: `401 AUTH_REQUIRED`. Other roles (vendor, donor, coordinator, admin): `403 FORBIDDEN`.
+- The creator becomes the event's `owner`. The owner can't be set in the request body.
+- `GET /` lists only your own events.
+- Every `/:id` endpoint (except RSVPs) works only for the event's owner. Another host gets `404 EVENT_NOT_FOUND`, the same as for a missing event, so other people's events stay hidden.
+- Who may manage an event is decided in one place: `canManageEvent(user, event)` in `utils/eventHelpers.js`.
+- The seeded events belong to the demo host `event.host@example.com`. The password is `SEED_USER_PASSWORD`, or `password123` if it isn't set.
+
 | # | Method | URL | Purpose | Statuses |
 |---|---|---|---|---|
 | 1 | POST | `/` | Create an event (starts as `draft`) | 201, 400 |
-| 2 | GET | `/?status=&division=&eventType=&q=&upcoming=true` | List and filter events | 200, 400 |
-| 3 | GET | `/:id` | One event with its RSVP summary | 200, 400, 404 |
+| 2 | GET | `/?when=upcoming\|past&status=&division=&eventType=&q=` | Your events (the dashboard). `when=upcoming` lists from now on, soonest first. `when=past` lists events already held, most recent first. `upcoming=true` still works as the old name for `when=upcoming`. | 200, 400, 401 |
+| 3 | GET | `/:id` | One event with its RSVP summary and dietary summary | 200, 400, 404 |
 | 4 | PATCH | `/:id` | Edit details, reschedule, change guests, budget or menu | 200, 400, 404, 409 |
+| 4b | DELETE | `/:id` | Optional body `{ reason }`. A **draft with no RSVPs** is deleted with its expenses and contributions (`deleted: true`). A **published** event, or one with RSVPs, is **cancelled** instead with the reason (default "Deleted by the host."), so guests' replies are kept (`deleted: false`). Completed and cancelled events can't be deleted. | 200, 400, 404, 409 |
 | 5 | PUT | `/:id/invitation` | Customize the invitation template, message and RSVP deadline | 200, 400, 404, 409 |
 | 6 | PATCH | `/:id/status` | Publish, complete or cancel | 200, 400, 404, 409 |
 | 7 | POST | `/:id/rsvps` | A guest replies yes, no or maybe. Replying again updates the reply. | 201 (new), 200 (updated), 400, 404, 409 |
@@ -110,6 +119,8 @@ POST, PUT and PATCH requests need the header `Content-Type: application/json`. E
 | 13 | POST | `/:id/contributions` | Pledge cash, a sponsorship or an in-kind gift | 201, 400, 404, 409 |
 | 14 | GET | `/:id/contributions?status=&kind=` | List contributions. Pledged and received money are reported separately. | 200, 400, 404 |
 | 15 | PATCH | `/:id/contributions/:contributionId` | Mark a pledge received, or cancel it | 200, 400, 404, 409 |
+
+Also: **`GET /api/dietary-tags`** (no login needed) returns the shared diet list for pages, e.g. `{ "tag": "gluten_free", "label": "Gluten-free", "allergy": true }`. It comes from `utils/dietaryTags.js`, so pages never keep their own copy (#11).
 
 ### Feature 1: Event planning
 
@@ -128,7 +139,9 @@ POST, PUT and PATCH requests need the header `Content-Type: application/json`. E
     { "name": "Beef tehari", "category": "main", "portionPerGuest": 0.3, "unit": "kg", "dietaryTags": ["halal"] },
     { "name": "Mango lassi", "category": "drink", "portionPerGuest": 0.25, "unit": "litre", "dietaryTags": ["vegetarian"] }
   ],
-  "dietaryRequirements": ["Halal meat only"]
+  "dietaryRequirements": ["Halal meat only"],
+  "dietaryTags": ["halal", "Gluten-free"],
+  "customDietaryTags": ["no shellfish"]
 }
 ```
 `201`: `{ "success": true, "message": "Event created as a draft.", "data": { "status": "draft", "menu": [{ "name": "Beef tehari", "plannedQuantity": 36, ... }], "rsvpSummary": { ... } } }`
@@ -139,6 +152,8 @@ POST, PUT and PATCH requests need the header `Content-Type: application/json`. E
 - `portionPerGuest`: more than 0 and at most 10 kg, 10 litres or 10 items per guest (10,000 for g and ml).
 - `plannedQuantity` = `portionPerGuest × guestCount`, rounded **up**. kg, g, litre and ml are rounded to 0.1 and other units to whole numbers.
 - `eventDate` must be in the future. Unknown fields are rejected, and `status` gives a hint to use API 6.
+- **Diets (#11):** `dietaryTags` (on the event, on each dish, and `dietaryNeeds` on RSVPs) only take the shared list. Case, spaces and hyphens don't matter (`"Gluten-free"` → `gluten_free`), repeats are dropped, and anything else gets a 400 that names it.
+- `customDietaryTags`: up to 10 of the host's own needs, 2 to 40 characters each, stored in lower case (`"No Shellfish"` → `"no shellfish"`). They stay separate from the shared list, and a shared diet typed here (`"Vegan"`) gets a 400 so it's chosen as a tag instead. `dietaryRequirements` remains free-text notes for the caterer.
 
 **2. List events**: `GET /api/events?status=published`
 `200`: `{ "success": true, "count": 2, "data": [ { ..., "rsvpSummary": { ... } } ] }`. The list leaves out full RSVP lists and history. `q` searches titles as plain text, not as a regex.
@@ -146,8 +161,24 @@ POST, PUT and PATCH requests need the header `Content-Type: application/json`. E
 **3. One event**: `GET /api/events/a03a00000000000000000001`
 `200`: the full event, plus:
 ```json
-"rsvpSummary": { "expectedGuests": 150, "replies": 6, "attending": 14, "maybe": 2, "declined": 2, "awaitingReply": 132, "rsvpStatus": "open" }
+"rsvpSummary": { "expectedGuests": 150, "replies": 6, "attending": 14, "maybe": 2, "declined": 2, "awaitingReply": 132, "rsvpStatus": "open" },
+"dietarySummary": {
+  "tags": [
+    { "tag": "vegetarian", "label": "Vegetarian", "allergy": false, "requiredByHost": false, "attending": 3, "maybe": 0,
+      "servedBy": ["Mixed vegetable curry", "Borhani", "Firni"], "covered": true },
+    { "tag": "gluten_free", "label": "Gluten-free", "allergy": true, "requiredByHost": false, "attending": 2, "maybe": 0,
+      "servedBy": ["Chicken roast", "Mixed vegetable curry", "Firni"], "covered": true },
+    { "tag": "diabetic", "label": "Diabetic", "allergy": false, "requiredByHost": false, "attending": 0, "maybe": 2,
+      "servedBy": [], "covered": false }
+  ],
+  "custom": [],
+  "uncovered": ["diabetic"]
+}
 ```
+`dietarySummary` (#11) lists every diet the host chose or a guest needs, in the shared list's order:
+- **People, not replies:** each reply counts its `partySize`. "yes" (`attending`) and "maybe" are counted separately, and "no" replies don't count. A guest who replies again replaces their old reply, so nobody is counted twice.
+- **`servedBy`** lists the dishes tagged with that diet. **`uncovered`** lists the diets someone needs that no dish suits.
+- **`custom`** lists the host's and guests' own needs with the same counts. Dishes only carry shared tags, so custom needs can't be checked against the menu.
 
 **4. Update an event**: `PATCH /api/events/a03a00000000000000000002`
 ```json
@@ -176,8 +207,9 @@ Every change is stored in `history` with its old and new values. Sending the sam
 
 **7. RSVP**: `POST /api/events/a03a00000000000000000001/rsvps`
 ```json
-{ "guestName": "Tahmina Rahman", "contact": "tahmina.rahman@example.com", "response": "yes", "partySize": 3, "dietaryNeeds": ["vegetarian"] }
+{ "guestName": "Tahmina Rahman", "contact": "tahmina.rahman@example.com", "response": "yes", "partySize": 3, "dietaryNeeds": ["vegetarian"], "customDietaryNeeds": ["no onion"] }
 ```
+`customDietaryNeeds` is optional: up to 5 of the guest's own needs, with the same rules as `customDietaryTags`.
 `201`:
 ```json
 { "success": true, "message": "RSVP recorded.",
@@ -312,7 +344,9 @@ draft ──► published ──► completed
 | 400 | `MALFORMED_JSON` | The body is not valid JSON (shared middleware) |
 | 400 | `UNKNOWN_MEMBER` | `paidBy`, `participants` or a share `member` is not an organizer |
 | 400 | `SPLIT_MISMATCH` | Custom shares don't add up to the amount, or percentages don't add up to 100 |
-| 404 | `EVENT_NOT_FOUND` | No event with that id |
+| 401 | `AUTH_REQUIRED` | Not logged in |
+| 403 | `FORBIDDEN` | The account isn't a `host` |
+| 404 | `EVENT_NOT_FOUND` | No event with that id, or it belongs to another host |
 | 404 | `CONTRIBUTION_NOT_FOUND` | No contribution with that id for that event |
 | 404 | `ROUTE_NOT_FOUND` | Unknown `/api` URL (shared middleware) |
 | 409 | `EVENT_LOCKED` | The event is completed or cancelled |
@@ -340,9 +374,10 @@ npm test
 - requests sent at the same moment: status change, RSVP, duplicate pledge and double receipt
 - exact paisa splitting
 - seed idempotency and reset
+- login and ownership (#9) with two host accounts: 401 when logged out, 403 for other roles, 404 for another host on every `/:id` endpoint, only your own events listed, the upcoming and past lists, delete versus cancel
 
 ### Postman
 1. Run `npm run seed:event:reset`, then `npm start`.
 2. Import `postman/EVENT.postman_collection.json` and `postman/EVENT_Local.postman_environment.json`, and select the **UTSHOB Event Local - 22201813** environment.
-3. Run the requests in order: 40 requests with 120 test assertions, covering the main request for each API plus its error cases.
+3. Run the requests in order. Request 0 logs in as the demo host, and Postman keeps the cookie for the rest of the run: 40 requests with 120 test assertions, covering the main request for each API plus its error cases.
 4. Run `seed:event:reset` again before repeating the run. Publishing, applying the food plan and receiving a pledge only succeed once per reset.

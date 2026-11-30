@@ -1,13 +1,57 @@
 {
   "info": {
     "name": "UTSHOB A03 - 22201813 (Events & Finance)",
-    "description": "Tareq Sujat (22201813). Run `npm run seed:event:reset` first, select the 'UTSHOB Event Local - 22201813' environment, then run the requests in order. Some requests (publish, apply food plan, receive pledge) only succeed once per reset.",
+    "description": "Tareq Sujat (22201813). Run `npm run seed:event:reset` first, select the 'UTSHOB Event Local - 22201813' environment, then run the requests in order. Request 0 logs in as the seeded demo host (event.host@example.com); Postman keeps the session cookie for the rest of the run. If you set SEED_USER_PASSWORD, use that password in request 0. Some requests (publish, apply food plan, receive pledge) only succeed once per reset.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
     {
       "name": "Feature 1 - Event Planning",
       "item": [
+        {
+          "name": "0. Log in as the demo host (sets the session cookie)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"event.host@example.com\",\n  \"password\": \"password123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"logged in as a host\", () => pm.expect(pm.response.json().data.user.role).to.eql(\"host\"));"
+                ]
+              }
+            }
+          ]
+        },
         {
           "name": "1.1 Create event",
           "request": {

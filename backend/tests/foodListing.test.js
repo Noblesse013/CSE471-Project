@@ -140,6 +140,7 @@ describe("#24 create", () => {
     assert.equal(code(await api("POST", "/api/food-listings", newListing({ eventId: "64b0000000000000000000ff" }), HOST)), "EVENT_NOT_FOUND");
 
     const event = await Event.create({
+      owner: HOST._id,
       title: "Wedding", eventType: "wedding", eventDate: new Date(Date.now() - 24 * HOUR), division: "Dhaka",
       venue: "Gulshan Club", guestCount: 200, budget: 100000, organizers: ["Rahim"]
     });

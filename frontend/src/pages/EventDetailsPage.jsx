@@ -1,0 +1,197 @@
+import { useEffect, useState } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import ConfirmDialog from '../components/ConfirmDialog.jsx'
+import { DietarySummaryCard, MenuDiets } from '../components/DietarySection.jsx'
+import StatusBadge from '../components/StatusBadge.jsx'
+import { api } from '../lib/api.js'
+import { useDietaryTags } from '../lib/dietaryTags.js'
+import { EVENT_TYPE_LABELS, LOCKED_STATUSES, formatDhaka, formatTaka } from '../lib/events.js'
+
+export default function EventDetailsPage() {
+  const { id } = useParams()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const [event, setEvent] = useState(null)
+  const [loadError, setLoadError] = useState(null)
+  const [notice, setNotice] = useState(location.state && location.state.notice)
+  const diets = useDietaryTags()
+
+  useEffect(() => {
+    let active = true
+    api(`/api/events/${id}`).then(
+      ({ data }) => active && setEvent(data),
+      (error) => active && setLoadError(error),
+    )
+    return () => { active = false }
+  }, [id])
+
+  if (loadError) {
+    const notFound = loadError.code === 'EVENT_NOT_FOUND' || loadError.code === 'INVALID_ID'
+    return (
+      <main className="mx-auto max-w-3xl px-4 py-10">
+        <Link to="/dashboard/host" className="text-sm text-emerald-700 hover:underline">← My events</Link>
+        <h1 className="mt-4 text-xl font-semibold text-gray-900">{notFound ? 'Event not found' : 'Couldn’t load the event'}</h1>
+        <p className="mt-2 text-gray-600">{notFound ? 'It may have been deleted, or it belongs to another host.' : loadError.message}</p>
+      </main>
+    )
+  }
+  if (!event) return <main className="mx-auto max-w-3xl px-4 py-10 text-gray-500">Loading…</main>
+
+  const locked = LOCKED_STATUSES.includes(event.status)
+  const rsvp = event.rsvpSummary
+
+  return (
+    <main className="mx-auto max-w-3xl px-4 py-10">
+      <Link to="/dashboard/host" className="text-sm text-emerald-700 hover:underline">← My events</Link>
+
+      {notice && <p role="status" className="mt-4 rounded-md bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
+
+      <header className="mt-4 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-3">
+            <h1 className="text-2xl font-semibold text-gray-900">{event.title}</h1>
+            <StatusBadge status={event.status} />
+          </div>
+          <p className="mt-1 text-gray-600">{EVENT_TYPE_LABELS[event.eventType] || event.eventType}</p>
+        </div>
+        {!locked && (
+          <div className="flex gap-3">
+            <Link to={`/events/${id}/edit`} className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-800 hover:bg-gray-50">
+              Edit
+            </Link>
+            <DeleteButton event={event} onCancelled={(updated, message) => { setEvent(updated); setNotice(message) }} navigate={navigate} />
+          </div>
+        )}
+      </header>
+
+      {event.status === 'cancelled' && event.cancellationReason && (
+        <p className="mt-4 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">Cancelled: {event.cancellationReason}</p>
+      )}
+
+      <dl className="mt-8 grid gap-x-6 gap-y-4 rounded-xl border border-gray-200 bg-white p-6 sm:grid-cols-2">
+        <Detail label="When (Dhaka time)">{formatDhaka(event.eventDate)}</Detail>
+        <Detail label="Where">{event.venue}, {event.division}</Detail>
+        <Detail label="Guests expected">{event.guestCount}</Detail>
+        <Detail label="Budget">{formatTaka(event.budget)}</Detail>
+        <Detail label="Organizers">{event.organizers.join(', ')}</Detail>
+        <Detail label="Created">{formatDhaka(event.createdAt, { dateStyle: 'medium', timeStyle: 'short' })}</Detail>
+      </dl>
+
+      <section className="mt-8" aria-labelledby="rsvp-heading">
+        <h2 id="rsvp-heading" className="text-lg font-semibold text-gray-900">Replies</h2>
+        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Count label="Coming" value={rsvp.attending} />
+          <Count label="Maybe" value={rsvp.maybe} />
+          <Count label="Not coming" value={rsvp.declined} />
+          <Count label="No reply yet" value={rsvp.awaitingReply} />
+        </div>
+        <p className="mt-2 text-xs text-gray-500">Counted in people, including the guests each reply brings.</p>
+      </section>
+
+      <DietarySummaryCard summary={event.dietarySummary} hasMenu={event.menu.length > 0} />
+      <MenuDiets
+        event={event}
+        tags={diets.tags}
+        locked={locked}
+        onSaved={(updated, message) => { setEvent(updated); setNotice(message) }}
+      />
+    </main>
+  )
+}
+
+function Detail({ label, children }) {
+  return (
+    <div>
+      <dt className="text-sm text-gray-500">{label}</dt>
+      <dd className="mt-0.5 text-gray-900">{children}</dd>
+    </div>
+  )
+}
+
+function Count({ label, value }) {
+  return (
+    <div className="rounded-lg border border-gray-200 bg-white px-4 py-3">
+      <p className="text-2xl font-semibold text-gray-900">{value}</p>
+      <p className="text-sm text-gray-600">{label}</p>
+    </div>
+  )
+}
+
+// A draft nobody replied to is really deleted. Anything else is cancelled instead, so guests'
+// replies are kept (the backend decides; the dialog explains which will happen).
+function DeleteButton({ event, onCancelled, navigate }) {
+  const [open, setOpen] = useState(false)
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const willDelete = event.status === 'draft' && event.rsvpSummary.replies === 0
+
+  async function confirm() {
+    setBusy(true)
+    setError('')
+    try {
+      const body = !willDelete && reason.trim() ? { reason: reason.trim() } : {}
+      const { data, message } = await api(`/api/events/${event._id}`, { method: 'DELETE', body })
+      if (data.deleted) {
+        navigate('/dashboard/host', { replace: true, state: { notice: message } })
+        return
+      }
+      setOpen(false)
+      setBusy(false)
+      onCancelled(data, message)
+    } catch (err) {
+      setError(err.code === 'STATUS_CHANGED' || err.code === 'EVENT_CHANGED'
+        ? 'This event was changed somewhere else. Reload the page and try again.'
+        : err.message)
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => { setError(''); setOpen(true) }}
+        className="rounded-md border border-red-300 px-4 py-2 text-sm text-red-700 hover:bg-red-50"
+      >
+        Delete
+      </button>
+      <ConfirmDialog
+        open={open}
+        title={willDelete ? 'Delete this event?' : 'Cancel this event instead?'}
+        confirmLabel={willDelete ? 'Delete event' : 'Cancel event'}
+        danger
+        busy={busy}
+        onConfirm={confirm}
+        onCancel={() => setOpen(false)}
+      >
+        {willDelete ? (
+          <p>
+            <strong>{event.title}</strong> will be deleted for good, together with its expenses and contributions.
+            This can&apos;t be undone.
+          </p>
+        ) : (
+          <>
+            <p>
+              {event.rsvpSummary.replies > 0
+                ? `${event.rsvpSummary.replies} ${event.rsvpSummary.replies === 1 ? 'guest has' : 'guests have'} already replied`
+                : 'This event is already published'}
+              , so it can&apos;t be deleted. It will be <strong>cancelled</strong> instead, and the replies are kept.
+            </p>
+            <label className="block">
+              <span className="text-sm font-medium text-gray-800">Reason (optional, guests may see it)</span>
+              <input
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                maxLength={300}
+                disabled={busy}
+                className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+              />
+            </label>
+          </>
+        )}
+        {error && <p role="alert" className="text-red-700">{error}</p>}
+      </ConfirmDialog>
+    </>
+  )
+}

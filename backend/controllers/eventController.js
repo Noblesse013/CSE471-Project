@@ -1,6 +1,7 @@
 // Feature 1 - Event planning: events, invitations, RSVPs and the food plan.
 const Event = require("../models/Event");
 const Expense = require("../models/Expense");
+const Contribution = require("../models/Contribution");
 const { ApiError } = require("../utils/apiResponse");
 const {
   fail,
@@ -19,16 +20,21 @@ const {
   saveEvent,
   escapeRegex
 } = require("../utils/eventHelpers");
+const { DIETARY_LABELS, ALLERGY_TAGS, normalizeDietaryTag, normalizeDietaryTags } = require("../utils/dietaryTags");
 
 const {
   EVENT_TYPES, DIVISIONS, EVENT_STATUSES, LOCKED_STATUSES, STATUS_TRANSITIONS, MENU_CATEGORIES,
   FOOD_UNITS, CONTINUOUS_UNITS, DIETARY_TAGS, INVITATION_TEMPLATES, RSVP_RESPONSES, MAX_PARTY_SIZE,
-  maxPortionPerGuest
+  MAX_CUSTOM_TAGS, MAX_GUEST_CUSTOM_NEEDS, MAX_CUSTOM_TAG_LENGTH, maxPortionPerGuest
 } = Event;
 
-const EVENT_FIELDS = ["title", "eventType", "eventDate", "division", "venue", "guestCount", "budget", "organizers", "menu", "dietaryRequirements"];
+const EVENT_FIELDS = [
+  "title", "eventType", "eventDate", "division", "venue", "guestCount", "budget", "organizers", "menu",
+  "dietaryRequirements", "dietaryTags", "customDietaryTags"
+];
 const REQUIRED_ON_CREATE = ["title", "eventType", "eventDate", "division", "venue", "guestCount", "budget", "organizers"];
 const FIELD_HINTS = {
+  owner: "The owner is always the logged-in user who creates the event.",
   status: "Change the status with PATCH /api/events/:id/status.",
   invitation: "Customize the invitation with PUT /api/events/:id/invitation.",
   rsvps: "Guests reply with POST /api/events/:id/rsvps.",
@@ -51,6 +57,44 @@ function readDivision(body, required) {
   return match;
 }
 
+// Diets from the shared list. "Halal", " HALAL " and "Gluten-free" all become their key, without repeats.
+// Anything not on the list is a 400 that names it, so the caller can add it as a custom tag instead.
+function readDietaryTags(body, field, { required = false } = {}) {
+  const value = body[field];
+  if (value === undefined || value === null) {
+    if (required) fail(`${field} is required.`);
+    return undefined;
+  }
+  if (!Array.isArray(value) || value.length > 20) fail(`${field} must be a list of up to 20 diets.`);
+  const { tags, unknown } = normalizeDietaryTags(value);
+  if (unknown.length) {
+    const names = unknown.map((u) => JSON.stringify(u)).join(", ");
+    fail(`${field} has ${names}, which ${unknown.length === 1 ? "isn't" : "aren't"} on the shared diet list (${DIETARY_TAGS.join(", ")}). Add other needs as custom tags.`);
+  }
+  return tags;
+}
+
+// Custom needs such as "No  shellfish" -> "no shellfish": trimmed, single spaces, lower case, no repeats.
+// A value that IS on the shared list (e.g. "Vegan") is refused, so standard and custom never mix.
+function readCustomTags(body, field, { max, required = false }) {
+  const value = body[field];
+  if (value === undefined || value === null) {
+    if (required) fail(`${field} is required.`);
+    return undefined;
+  }
+  if (!Array.isArray(value) || value.length > max) fail(`${field} must be a list of up to ${max} items.`);
+  const tags = [];
+  for (const item of value) {
+    if (typeof item !== "string") fail(`Every item in ${field} must be text.`);
+    const tag = item.trim().replace(/\s+/g, " ").toLowerCase();
+    if (tag.length < 2 || tag.length > MAX_CUSTOM_TAG_LENGTH) fail(`Every item in ${field} must be 2 to ${MAX_CUSTOM_TAG_LENGTH} characters.`);
+    const standard = normalizeDietaryTag(tag);
+    if (standard) fail(`"${item.trim()}" is on the shared diet list, so choose ${standard} instead of adding it to ${field}.`);
+    if (!tags.includes(tag)) tags.push(tag);
+  }
+  return tags;
+}
+
 function readMenu(value) {
   if (!Array.isArray(value) || value.length > 30) fail("menu must be a list of up to 30 items.");
   const menu = value.map((item, i) => withPrefix(`menu[${i}]`, () => {
@@ -65,7 +109,7 @@ function readMenu(value) {
       category,
       portionPerGuest: readNumber(item, "portionPerGuest", { required: true, positive: true, min: 0, max: maxPortionPerGuest(unit) }),
       unit,
-      dietaryTags: readStringArray(item, "dietaryTags", { maxItems: DIETARY_TAGS.length, values: DIETARY_TAGS }) || []
+      dietaryTags: readDietaryTags(item, "dietaryTags") || []
     };
   }));
   if (new Set(menu.map((m) => m.name.toLowerCase())).size !== menu.length) fail("menu item names must be unique.");
@@ -87,7 +131,9 @@ function parseEventFields(body, { partial }) {
     budget: readMoney(body, "budget", { required: need("budget"), allowZero: true }),
     organizers: readStringArray(body, "organizers", { required: need("organizers"), minItems: 1, maxItems: 10, maxLength: 80 }),
     menu: Object.hasOwn(body, "menu") ? readMenu(body.menu) : undefined,
-    dietaryRequirements: readStringArray(body, "dietaryRequirements", { required: need("dietaryRequirements"), maxItems: 20 })
+    dietaryRequirements: readStringArray(body, "dietaryRequirements", { required: need("dietaryRequirements"), maxItems: 20 }),
+    dietaryTags: readDietaryTags(body, "dietaryTags", { required: need("dietaryTags") }),
+    customDietaryTags: readCustomTags(body, "customDietaryTags", { max: MAX_CUSTOM_TAGS, required: need("customDietaryTags") })
   };
   return Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
 }
@@ -172,8 +218,53 @@ function buildFoodPlan(event, now = new Date()) {
   };
 }
 
+// Who needs which diet, counted in people (partySize) from the RSVPs. "yes" and "maybe" are kept apart
+// and "no" replies don't count. A guest who replies again replaces their old reply, so nobody is counted twice.
+// Lists every diet the host chose or a guest needs, in the shared list's order, with the dishes that suit it.
+function dietarySummary(event) {
+  const people = { shared: new Map(), custom: new Map() };
+  const add = (map, key, r) => {
+    const count = map.get(key) || { attending: 0, maybe: 0 };
+    count[r.response === "yes" ? "attending" : "maybe"] += r.partySize;
+    map.set(key, count);
+  };
+  for (const r of event.rsvps) {
+    if (r.response === "no") continue;
+    for (const tag of r.dietaryNeeds) add(people.shared, tag, r);
+    for (const need of r.customDietaryNeeds || []) add(people.custom, need, r);
+  }
+
+  const hostTags = event.dietaryTags || [];
+  const hostCustom = event.customDietaryTags || [];
+  const none = { attending: 0, maybe: 0 };
+  const tags = DIETARY_TAGS.filter((tag) => hostTags.includes(tag) || people.shared.has(tag)).map((tag) => {
+    const servedBy = event.menu.filter((m) => m.dietaryTags.includes(tag)).map((m) => m.name);
+    return {
+      tag,
+      label: DIETARY_LABELS[tag],
+      allergy: ALLERGY_TAGS.includes(tag),
+      requiredByHost: hostTags.includes(tag),
+      ...(people.shared.get(tag) || none),
+      servedBy,
+      covered: servedBy.length > 0
+    };
+  });
+  const custom = [...new Set([...hostCustom, ...people.custom.keys()])].map((need) => ({
+    need,
+    requiredByHost: hostCustom.includes(need),
+    ...(people.custom.get(need) || none)
+  }));
+
+  return {
+    tags,
+    custom,
+    // Diets someone needs that no dish is tagged with. Custom needs can't be checked: dishes only carry shared tags.
+    uncovered: tags.filter((t) => !t.covered).map((t) => t.tag)
+  };
+}
+
 function withSummary(event) {
-  return { ...event.toObject(), rsvpSummary: rsvpSummary(event) };
+  return { ...event.toObject(), rsvpSummary: rsvpSummary(event), dietarySummary: dietarySummary(event) };
 }
 
 function formatDhaka(date) {
@@ -207,6 +298,7 @@ async function createEvent(req, res) {
 
   const event = await Event.create({
     ...fields,
+    owner: req.user._id,
     menu,
     status: "draft",
     foodPlan: { headcount: fields.guestCount, updatedAt: now },
@@ -215,25 +307,31 @@ async function createEvent(req, res) {
   res.status(201).json({ success: true, message: "Event created as a draft.", data: withSummary(event) });
 }
 
-// ---------- API 2 - GET /api/events?status=published&division=Dhaka&q=wedding&upcoming=true ----------
+// ---------- API 2 - GET /api/events?when=upcoming&status=published&division=Dhaka&q=wedding ----------
+// The logged-in user's own events (the dashboard list). when=upcoming: from now on, soonest first.
+// when=past: already happened, most recent first. upcoming=true is the older name for when=upcoming.
 async function listEvents(req, res) {
   const status = readQueryEnum(req.query, "status", EVENT_STATUSES);
   const eventType = readQueryEnum(req.query, "eventType", EVENT_TYPES);
   const division = readQueryEnum(req.query, "division", DIVISIONS);
   const upcoming = readQueryEnum(req.query, "upcoming", ["true", "false"]);
+  const when = readQueryEnum(req.query, "when", ["upcoming", "past"]) || (upcoming === "true" ? "upcoming" : undefined);
+  if (upcoming !== undefined && req.query.when !== undefined) fail("Use either when or upcoming, not both.");
   const { q } = req.query;
   if (q !== undefined && (typeof q !== "string" || q.trim().length < 2 || q.length > 100)) {
     fail("q must be 2 to 100 characters.");
   }
 
-  const filter = {};
+  const now = new Date();
+  const filter = { owner: req.user._id };
   if (status) filter.status = status;
   if (eventType) filter.eventType = eventType;
   if (division) filter.division = division;
-  if (upcoming === "true") filter.eventDate = { $gte: new Date() };
+  if (when === "upcoming") filter.eventDate = { $gte: now };
+  if (when === "past") filter.eventDate = { $lt: now };
   if (q) filter.title = { $regex: escapeRegex(q.trim()), $options: "i" };
 
-  const events = await Event.find(filter).sort({ eventDate: 1 });
+  const events = await Event.find(filter).sort({ eventDate: when === "past" ? -1 : 1 });
   const data = events.map((event) => {
     const { rsvps, history, ...rest } = event.toObject();
     return { ...rest, rsvpSummary: rsvpSummary(event) };
@@ -249,10 +347,17 @@ async function getEvent(req, res) {
 
 // ---------- API 4 - PATCH /api/events/:id   (edit details, reschedule, change guests/budget/menu) ----------
 async function updateEvent(req, res) {
-  const fields = parseEventFields(req.body, { partial: true });
+  // Optional "version": the event's __v when the edit form was opened. If the event was saved
+  // since (another tab, another device), answer 409 instead of silently overwriting that change.
+  const { version, ...rest } = requireObjectBody(req.body);
+  const expectedVersion = readNumber({ version }, "version", { integer: true, min: 0 });
+  const fields = parseEventFields(rest, { partial: true });
   if (Object.keys(fields).length === 0) fail("Send at least one field to update.");
 
   const event = await findEvent(req.params.id);
+  if (expectedVersion !== undefined && expectedVersion !== event.__v) {
+    throw new ApiError(409, "EVENT_CHANGED", "This event was changed somewhere else. Reload it to see the latest version.");
+  }
   assertEditable(event);
 
   const rsvp = rsvpSummary(event);
@@ -304,6 +409,53 @@ async function updateEvent(req, res) {
     message: `Event updated: ${changes.map((c) => c.field).join(", ")}.`,
     foodPlanNeedsUpdate: buildFoodPlan(saved).needsUpdate,
     data: withSummary(saved)
+  });
+}
+
+// ---------- DELETE /api/events/:id   body (optional): { reason } ----------
+// A draft nobody has replied to is really deleted, with its expenses and contributions.
+// A published event, or one with RSVPs, is cancelled instead so the guests' replies are kept.
+// Completed and cancelled events stay as they are (later reports need them).
+async function deleteEvent(req, res) {
+  const body = req.body === undefined ? {} : requireObjectBody(req.body);
+  rejectUnknownFields(body, ["reason"]);
+  const reason = readString(body, "reason", { max: 300 }) || "Deleted by the host.";
+
+  const event = await findEvent(req.params.id);
+  if (LOCKED_STATUSES.includes(event.status)) {
+    throw new ApiError(409, "EVENT_LOCKED", `This event is ${event.status} and can't be deleted.`);
+  }
+
+  if (event.status === "draft" && event.rsvps.length === 0) {
+    // Only if it is still an unanswered draft, so a publish or RSVP arriving at the same moment isn't lost.
+    const { deletedCount } = await Event.deleteOne({ _id: event._id, status: "draft", "rsvps.0": { $exists: false } });
+    if (deletedCount === 0) throw new ApiError(409, "EVENT_CHANGED", "The event was changed by another request. Reload it and try again.");
+    const [expenses, contributions] = await Promise.all([
+      Expense.deleteMany({ event: event._id }),
+      Contribution.deleteMany({ event: event._id })
+    ]);
+    return res.json({
+      success: true,
+      message: `Event "${event.title}" deleted.`,
+      data: { _id: event._id, deleted: true, deletedExpenses: expenses.deletedCount, deletedContributions: contributions.deletedCount }
+    });
+  }
+
+  const now = new Date();
+  const cancelled = await Event.findOneAndUpdate(
+    { _id: event._id, status: event.status },
+    {
+      $set: { status: "cancelled", cancellationReason: reason },
+      $push: { history: { type: "status_changed", changes: [{ field: "status", from: event.status, to: "cancelled" }], note: reason, at: now } },
+      $inc: { __v: 1 }
+    },
+    { new: true, runValidators: true }
+  );
+  if (!cancelled) throw new ApiError(409, "STATUS_CHANGED", "Status was changed by another request. Try again.");
+  res.json({
+    success: true,
+    message: `Event "${event.title}" was cancelled instead of deleted, so the guests' replies are kept.`,
+    data: { ...withSummary(cancelled), deleted: false }
   });
 }
 
@@ -380,15 +532,17 @@ async function updateEventStatus(req, res) {
   res.json({ success: true, message: `Event ${status}.`, data: withSummary(updated) });
 }
 
-// ---------- API 7 - POST /api/events/:id/rsvps   body: { guestName, contact, response, partySize, dietaryNeeds } ----------
+// ---------- API 7 - POST /api/events/:id/rsvps ----------
+// body: { guestName, contact, response, partySize, dietaryNeeds, customDietaryNeeds }
 async function submitRsvp(req, res) {
   const body = requireObjectBody(req.body);
-  rejectUnknownFields(body, ["guestName", "contact", "response", "partySize", "dietaryNeeds"]);
+  rejectUnknownFields(body, ["guestName", "contact", "response", "partySize", "dietaryNeeds", "customDietaryNeeds"]);
   const guestName = readString(body, "guestName", { required: true, min: 2, max: 80 });
   const contact = readContact(body);
   const response = readEnum(body, "response", RSVP_RESPONSES, { required: true });
   const partySize = readNumber(body, "partySize", { integer: true, min: 1, max: MAX_PARTY_SIZE }) ?? 1;
-  const dietaryNeeds = readStringArray(body, "dietaryNeeds", { maxItems: DIETARY_TAGS.length, values: DIETARY_TAGS }) || [];
+  const dietaryNeeds = readDietaryTags(body, "dietaryNeeds") || [];
+  const customDietaryNeeds = readCustomTags(body, "customDietaryNeeds", { max: MAX_GUEST_CUSTOM_NEEDS }) || [];
 
   const event = await findEvent(req.params.id);
   const now = new Date();
@@ -405,7 +559,7 @@ async function submitRsvp(req, res) {
       `Only ${event.guestCount - others.attending - others.maybe} more guests fit the planned guest count of ${event.guestCount}.`);
   }
 
-  const reply = { guestName, response, partySize, dietaryNeeds, updatedAt: now };
+  const reply = { guestName, response, partySize, dietaryNeeds, customDietaryNeeds, updatedAt: now };
   // __v must still match what we read, so two replies saved at the same moment can't both pass the checks above.
   const updated = existing
     ? await Event.findOneAndUpdate(
@@ -471,6 +625,7 @@ module.exports = {
   listEvents,
   getEvent,
   updateEvent,
+  deleteEvent,
   updateEventStatus,
   updateInvitation,
   submitRsvp,
