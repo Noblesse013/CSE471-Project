@@ -14,6 +14,7 @@ export default function EventDetailsPage() {
   const [event, setEvent] = useState(null)
   const [loadError, setLoadError] = useState(null)
   const [notice, setNotice] = useState(location.state && location.state.notice)
+  const [foodPlan, setFoodPlan] = useState(null)
   const diets = useDietaryTags()
 
   useEffect(() => {
@@ -24,6 +25,30 @@ export default function EventDetailsPage() {
     )
     return () => { active = false }
   }, [id])
+
+  useEffect(() => {
+    if (!event) return
+    let active = true
+    api(`/api/events/${id}/food-plan`).then(
+      ({ data }) => active && setFoodPlan(data),
+      () => active && setFoodPlan(null),
+    )
+    return () => { active = false }
+  }, [event, id])
+
+  async function decideFoodPlan(action) {
+    try {
+      const path = action === 'accept'
+        ? `/api/events/${id}/food-plan`
+        : `/api/events/${id}/food-plan/reject`
+      const method = action === 'accept' ? 'PATCH' : 'POST'
+      const { data, message } = await api(path, { method, body: {} })
+      setFoodPlan(data)
+      setNotice(message)
+    } catch (error) {
+      setNotice(error.message)
+    }
+  }
 
   if (loadError) {
     const notFound = loadError.code === 'EVENT_NOT_FOUND' || loadError.code === 'INVALID_ID'
@@ -87,6 +112,20 @@ export default function EventDetailsPage() {
         </div>
         <p className="mt-2 text-xs text-gray-500">Counted in people, including the guests each reply brings.</p>
       </section>
+
+      {foodPlan && foodPlan.needsUpdate && !locked && (
+        <section role="alert" className="mt-6 rounded-xl border border-amber-300 bg-amber-50 p-4">
+          <h2 className="font-semibold text-amber-950">Guest count changed</h2>
+          <p className="mt-1 text-sm text-amber-900">
+            The confirmed/replied attendance suggests a plan for {foodPlan.headcount} guests.
+            Estimated cost: {formatTaka(foodPlan.totalEstimatedCost)}.
+          </p>
+          <div className="mt-3 flex gap-2">
+            <button type="button" onClick={() => decideFoodPlan('accept')} className="rounded-md bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white">Accept</button>
+            <button type="button" onClick={() => decideFoodPlan('reject')} className="rounded-md border border-amber-400 px-3 py-1.5 text-sm text-amber-900">Reject</button>
+          </div>
+        </section>
+      )}
 
       <DietarySummaryCard summary={event.dietarySummary} hasMenu={event.menu.length > 0} />
       <MenuDiets

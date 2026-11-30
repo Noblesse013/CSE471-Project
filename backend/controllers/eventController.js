@@ -648,6 +648,23 @@ async function applyFoodPlan(req, res) {
   res.json({ success: true, message: `Food plan updated for ${plan.headcount} guests.`, changes, data: buildFoodPlan(saved) });
 }
 
+async function rejectFoodPlan(req, res) {
+  const body = requireObjectBody(req.body);
+  rejectUnknownFields(body, ["note"]);
+  const note = readString(body, "note", { max: 300 });
+  const event = await findEvent(req.params.id);
+  assertEditable(event);
+  const plan = buildFoodPlan(event);
+  if (!plan.needsUpdate) throw new ApiError(409, "FOOD_PLAN_UP_TO_DATE", "There is no new food-plan suggestion to reject.");
+  event.history.push({
+    type: "food_plan_updated",
+    changes: [{ field: "suggestion", from: plan.lastPlannedFor, to: plan.headcount }],
+    note: note || "Host rejected the attendance-based food-plan suggestion."
+  });
+  const saved = await saveEvent(event);
+  res.json({ success: true, message: "Food-plan suggestion rejected. The existing quantities were kept.", data: buildFoodPlan(saved) });
+}
+
 async function getPublicInvitation(req, res) {
   const event = await Event.findOne({ inviteToken: req.params.token });
   if (!event || !event.invitation) throw new ApiError(404, "INVITATION_NOT_FOUND", "This invitation link is invalid.");
@@ -704,6 +721,7 @@ module.exports = {
   getEventRsvps,
   getFoodPlan,
   applyFoodPlan,
+  rejectFoodPlan,
   // used by the tests and the seed
   quantityFor,
   buildFoodPlan

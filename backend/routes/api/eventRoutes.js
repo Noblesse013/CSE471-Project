@@ -27,6 +27,7 @@ router.post("/:id/rsvps", asyncHandler(events.submitRsvp));
 router.get("/:id/rsvps", owner, asyncHandler(events.getEventRsvps));
 router.get("/:id/food-plan", owner, asyncHandler(events.getFoodPlan));
 router.patch("/:id/food-plan", owner, asyncHandler(events.applyFoodPlan));
+router.post("/:id/food-plan/reject", owner, asyncHandler(events.rejectFoodPlan));
 
 // Feature 2 - Expenses, cost splitting and contributions
 router.post("/:id/expenses", owner, asyncHandler(finance.addExpense));
