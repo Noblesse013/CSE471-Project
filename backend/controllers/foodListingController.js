@@ -81,12 +81,25 @@ function checkWholePost({ quantity, unit, pickupStart, pickupEnd }, now) {
   }
 }
 
-async function readEventId(body) {
+// The event the food is left over from. It must be the user's own event and already completed,
+// so a host can only share food that really was left over (#23).
+async function readEventId(body, user) {
   const value = body.eventId;
-  if (value === undefined || value === null || value === "") return null;
+  if (value === undefined || value === null || value === "") {
+    if (user.role === "host") {
+      throw new ApiError(403, "EVENT_REQUIRED", "Hosts can only share food from one of their completed events.");
+    }
+    return null;
+  }
   if (typeof value !== "string" || !mongoose.isValidObjectId(value)) fail("eventId is not a valid id.");
-  // The host-owns-a-completed-event rule (#33) comes with #23.
-  if (!(await Event.exists({ _id: value }))) throw new ApiError(404, "EVENT_NOT_FOUND", "Event not found.");
+  const event = await Event.findById(value);
+  if (!event) throw new ApiError(404, "EVENT_NOT_FOUND", "Event not found.");
+  if (String(event.owner) !== String(user._id)) {
+    throw new ApiError(403, "NOT_YOUR_EVENT", "You can only share food from your own event.");
+  }
+  if (event.status !== "completed") {
+    throw new ApiError(409, "EVENT_NOT_COMPLETED", "You can share leftover food once the event is completed.");
+  }
   return value;
 }
 
@@ -165,7 +178,7 @@ async function createListing(req, res) {
   const now = new Date();
   const fields = readFields(body, { creating: true });
   checkWholePost(fields, now);
-  const eventId = await readEventId(body);
+  const eventId = await readEventId(body, req.user);
 
   const listing = await FoodListing.create({
     ...fields,
