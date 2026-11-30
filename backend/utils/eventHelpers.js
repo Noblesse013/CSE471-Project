@@ -88,6 +88,14 @@ function readEnum(body, field, values, { required = false } = {}) {
   return value;
 }
 
+// An optional true/false flag, e.g. confirmDuplicate. Missing means false.
+function readBoolean(body, field) {
+  const value = body[field];
+  if (isMissing(value)) return false;
+  if (typeof value !== "boolean") fail(`${field} must be true or false.`);
+  return value;
+}
+
 function readStringArray(body, field, { required = false, minItems = 0, maxItems = 20, maxLength = 120, values = null } = {}) {
   const value = body[field];
   if (value === undefined || value === null) {
@@ -170,6 +178,7 @@ module.exports = {
   readMoney,
   readDate,
   readEnum,
+  readBoolean,
   readStringArray,
   readQueryEnum,
   findEvent,

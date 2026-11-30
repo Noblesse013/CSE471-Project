@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 
 // An "Are you sure?" pop-up. Uses the browser's <dialog>, which keeps keyboard focus inside it
 // and closes on Escape (unless busy).
-export default function ConfirmDialog({ open, title, children, confirmLabel, danger = false, busy = false, onConfirm, onCancel }) {
+export default function ConfirmDialog({ open, title, children, confirmLabel, cancelLabel = 'Keep it', danger = false, busy = false, onConfirm, onCancel }) {
   const ref = useRef(null)
 
   useEffect(() => {
@@ -32,7 +32,7 @@ export default function ConfirmDialog({ open, title, children, confirmLabel, dan
             disabled={busy}
             className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-800 hover:bg-gray-50 disabled:opacity-60"
           >
-            Keep it
+            {cancelLabel}
           </button>
           <button
             type="button"

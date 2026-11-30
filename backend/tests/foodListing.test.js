@@ -82,6 +82,8 @@ before(async () => {
   const uri = mongod.getUri();
   assert.match(uri, /^mongodb:\/\/127\.0\.0\.1:/, "tests must only use the local in-memory database");
   await mongoose.connect(uri, { dbName: "utshob_food_listing_test" });
+  // #25's unique index on clientRequestId must exist before the double-submit test.
+  await FoodListing.init();
   server = buildApp().listen(0, "127.0.0.1");
   await once(server, "listening");
   base = `http://127.0.0.1:${server.address().port}`;
@@ -279,5 +281,106 @@ describe("#24 edit and cancel an unreserved post", () => {
     const view = await api("GET", `/api/food-listings/${id}`, undefined, DONOR);
     assert.equal(view.body.data.reservedQuantity, 2);
     assert.equal(view.body.data.remainingQuantity, 10);
+  });
+});
+
+describe("#25 duplicate listings", () => {
+  test("the same donor, food, amount and an overlapping window is a duplicate", async () => {
+    const first = await api("POST", "/api/food-listings", newListing(), DONOR);
+    assert.equal(first.status, 201);
+
+    const res = await api("POST", "/api/food-listings", newListing({
+      title: "  RICE AND BEEF CURRY ",
+      pickupStart: inHours(2),
+      pickupEnd: inHours(5)
+    }), DONOR);
+    assert.equal(res.status, 409);
+    assert.equal(code(res), "DUPLICATE_LISTING");
+    assert.match(res.body.error.message, /^Looks like a duplicate of your post/);
+    assert.equal(res.body.error.duplicate._id, first.body.data._id);
+    assert.equal(await FoodListing.countDocuments(), 1);
+  });
+
+  test("Post anyway saves the second post", async () => {
+    await api("POST", "/api/food-listings", newListing(), DONOR);
+    const res = await api("POST", "/api/food-listings", { ...newListing(), confirmDuplicate: true }, DONOR);
+    assert.equal(res.status, 201);
+    assert.equal(await FoodListing.countDocuments(), 2);
+  });
+
+  test("only the same donor is compared", async () => {
+    assert.equal((await api("POST", "/api/food-listings", newListing(), DONOR)).status, 201);
+    assert.equal((await api("POST", "/api/food-listings", newListing(), OTHER_DONOR)).status, 201);
+  });
+
+  test("a different food, amount, unit or a non-overlapping window is not a duplicate", async () => {
+    await api("POST", "/api/food-listings", newListing(), DONOR);
+    const different = [
+      { title: "Chicken biryani" },
+      { quantity: 10 },
+      { unit: "plate", quantity: 12 },
+      { pickupStart: inHours(4), pickupEnd: inHours(6) } // touches at 4, no overlap
+    ];
+    for (const overrides of different) {
+      const res = await api("POST", "/api/food-listings", newListing(overrides), DONOR);
+      assert.equal(res.status, 201, `should allow ${JSON.stringify(overrides)}`);
+    }
+  });
+
+  test("touching windows don't overlap, but overlapping windows do", async () => {
+    const base = Date.now() + HOUR;
+    const at = (hours) => new Date(base + hours * HOUR).toISOString();
+    await api("POST", "/api/food-listings", newListing({ pickupStart: at(0), pickupEnd: at(2) }), DONOR);
+
+    // 2-3 starts exactly when the first ends.
+    const touching = await api("POST", "/api/food-listings", newListing({ pickupStart: at(2), pickupEnd: at(3) }), DONOR);
+    assert.equal(touching.status, 201);
+    // 1-2 overlaps the first window.
+    const overlapping = await api("POST", "/api/food-listings", newListing({ pickupStart: at(1), pickupEnd: at(2) }), DONOR);
+    assert.equal(overlapping.status, 409);
+  });
+
+  test("expired and cancelled posts are not duplicates", async () => {
+    const first = await api("POST", "/api/food-listings", newListing(), DONOR);
+    await FoodListing.updateOne({ _id: first.body.data._id }, {
+      pickupStart: new Date(Date.now() - 5 * HOUR),
+      pickupEnd: new Date(Date.now() - HOUR)
+    });
+    const second = await api("POST", "/api/food-listings", newListing(), DONOR);
+    assert.equal(second.status, 201);
+
+    await api("POST", `/api/food-listings/${second.body.data._id}/cancel`, {}, DONOR);
+    const third = await api("POST", "/api/food-listings", newListing(), DONOR);
+    assert.equal(third.status, 201);
+  });
+
+  test("the same clientRequestId twice returns the first post", async () => {
+    const body = newListing({ clientRequestId: "form-retry-1" });
+    const first = await api("POST", "/api/food-listings", body, DONOR);
+    const again = await api("POST", "/api/food-listings", { ...body, title: "Changed title" }, DONOR);
+    assert.equal(again.status, 201);
+    assert.equal(again.body.data._id, first.body.data._id);
+    assert.equal(again.body.data.title, "Rice and beef curry");
+    assert.equal(await FoodListing.countDocuments(), 1);
+  });
+
+  test("the same clientRequestId from another donor is a separate post", async () => {
+    const body = newListing({ clientRequestId: "same-id-different-donor" });
+    assert.equal((await api("POST", "/api/food-listings", body, DONOR)).status, 201);
+    assert.equal((await api("POST", "/api/food-listings", body, OTHER_DONOR)).status, 201);
+    assert.equal(await FoodListing.countDocuments(), 2);
+  });
+
+  test("5 requests at once with the same clientRequestId create exactly one listing", async () => {
+    const body = newListing({ clientRequestId: "form-double-click-1" });
+    const results = await Promise.all(Array.from({ length: 5 }, () => api("POST", "/api/food-listings", body, DONOR)));
+    assert.deepEqual(results.map((res) => res.status), [201, 201, 201, 201, 201]);
+    assert.equal(new Set(results.map((res) => res.body.data._id)).size, 1);
+    assert.equal(await FoodListing.countDocuments(), 1);
+  });
+
+  test("confirmDuplicate must be true or false", async () => {
+    const res = await api("POST", "/api/food-listings", { ...newListing(), confirmDuplicate: "yes" }, DONOR);
+    assert.equal(res.status, 400);
   });
 });

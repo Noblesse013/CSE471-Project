@@ -27,6 +27,9 @@ const foodListingSchema = new mongoose.Schema(
     donor: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
     // Set when the food comes from one of the host's events (#14). Event reports use it later.
     eventId: { type: mongoose.Schema.Types.ObjectId, ref: "Event", default: null },
+    // #25: the id the form made when it opened. A retry or a double-click sends the same id,
+    // so the unique index below keeps it to one post.
+    clientRequestId: { type: String, trim: true, maxlength: 100, default: null },
     title: { type: String, required: true, trim: true, minlength: 2, maxlength: 100 },
     description: { type: String, trim: true, maxlength: 500, default: "" },
     quantity: { type: Number, required: true, min: 0 },
@@ -46,6 +49,12 @@ const foodListingSchema = new mongoose.Schema(
 );
 
 foodListingSchema.index({ status: 1, pickupEnd: 1 });
+// #25 Double-click protection: one form submission id can only make one post per donor.
+// The partial filter leaves posts without an id (older clients, tests) out of the index.
+foodListingSchema.index(
+  { donor: 1, clientRequestId: 1 },
+  { unique: true, partialFilterExpression: { clientRequestId: { $type: "string" } } }
+);
 
 // The ONE expiry rule, used by the list, matching (#27) and reservations (#28).
 function isExpired(listing, now = new Date()) {
