@@ -1,12 +1,17 @@
 import { useState } from 'react'
+import { useDietaryTags } from '../lib/dietaryTags.js'
 import { fieldErrorFrom } from '../lib/fieldErrors.js'
 import {
   DIVISIONS, EVENT_TYPES, MAX_GUESTS, MAX_ORGANIZERS, fromDhakaInput, toDhakaInput,
 } from '../lib/events.js'
+import DietaryTagPicker from './DietaryTagPicker.jsx'
 import FormField from './FormField.jsx'
 import SelectField from './SelectField.jsx'
 
-const FIELDS = ['title', 'eventType', 'eventDate', 'division', 'venue', 'guestCount', 'budget', 'organizers']
+const FIELDS = [
+  'title', 'eventType', 'eventDate', 'division', 'venue', 'guestCount', 'budget', 'organizers',
+  'dietaryTags', 'customDietaryTags',
+]
 const DIVISION_OPTIONS = DIVISIONS.map((d) => ({ value: d, label: d }))
 
 // The same rules the backend checks, so most mistakes show before saving.
@@ -47,6 +52,8 @@ function toBody(values, initial) {
     guestCount: Number(values.guestCount),
     budget: Number(values.budget),
     organizers: values.organizers.map((n) => n.trim()),
+    dietaryTags: values.dietaryTags,
+    customDietaryTags: values.customDietaryTags,
   }
   if (!initial) return body
   const initialBody = toBody(initial)
@@ -63,6 +70,7 @@ export default function EventForm({ initialValues, editing = false, submitLabel,
   const [saving, setSaving] = useState(false)
   // Earliest date the picker offers for a new event: now, worked out once when the form opens.
   const [earliestDate] = useState(() => toDhakaInput(new Date()))
+  const diets = useDietaryTags()
   const initial = editing ? initialValues : null
 
   const set = (name, value) => {
@@ -183,6 +191,18 @@ export default function EventForm({ initialValues, editing = false, submitLabel,
           )}
           {errors.organizers && <p id="organizers-error" className="mt-1 text-sm text-red-600">{errors.organizers}</p>}
         </fieldset>
+
+        <DietaryTagPicker
+          legend="Dietary needs"
+          hint="Diets the whole event should cater for. Guests can add their own needs when they reply."
+          tags={diets.tags}
+          loadError={diets.error}
+          selected={values.dietaryTags}
+          onSelectedChange={(keys) => set('dietaryTags', keys)}
+          custom={values.customDietaryTags}
+          onCustomChange={(list) => set('customDietaryTags', list)}
+          error={errors.dietaryTags || errors.customDietaryTags}
+        />
 
         <div className="flex justify-end gap-3 pt-2">
           <button

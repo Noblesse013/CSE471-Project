@@ -19,6 +19,10 @@ const FOOD_UNITS = ["kg", "litre", "piece", "plate", "bowl", "packet"];
 const CONTINUOUS_UNITS = ["kg", "litre"];
 // The shared food type list (also used by the surplus food feature). See utils/dietaryTags.js.
 const { DIETARY_TAGS } = require("../utils/dietaryTags");
+// Custom needs ("no shellfish") are short lower-case text, kept apart from the shared list (#11).
+const MAX_CUSTOM_TAGS = 10;
+const MAX_GUEST_CUSTOM_NEEDS = 5;
+const MAX_CUSTOM_TAG_LENGTH = 40;
 
 const INVITATION_TEMPLATES = ["classic", "floral", "modern", "minimal"];
 const RSVP_RESPONSES = ["yes", "no", "maybe"];
@@ -58,6 +62,8 @@ const rsvpSchema = new mongoose.Schema({
   // How many invited people this reply covers (the guest plus family), whatever the answer.
   partySize: { type: Number, min: 1, max: MAX_PARTY_SIZE, required: true },
   dietaryNeeds: { type: [{ type: String, enum: DIETARY_TAGS }], default: [] },
+  // Needs that aren't on the shared list. Shown to the host, but matching (#27) ignores them.
+  customDietaryNeeds: { type: [{ type: String, trim: true, lowercase: true, maxlength: MAX_CUSTOM_TAG_LENGTH }], default: [] },
   respondedAt: { type: Date, required: true },
   updatedAt: { type: Date, required: true }
 });
@@ -87,7 +93,12 @@ const eventSchema = new mongoose.Schema(
       validate: { validator: (v) => v.length >= 1 && v.length <= 10, message: "organizers must have 1 to 10 names." }
     },
     menu: { type: [menuItemSchema], default: [] },
+    // Free-text notes for the caterer, e.g. "All meat must be halal".
     dietaryRequirements: { type: [{ type: String, trim: true, maxlength: 120 }], default: [] },
+    // Diets the host wants the whole event to cater for: keys from utils/dietaryTags.js (#11).
+    dietaryTags: { type: [{ type: String, enum: DIETARY_TAGS }], default: [] },
+    // The host's own needs that aren't on the shared list, e.g. "no shellfish". Never mixed into dietaryTags.
+    customDietaryTags: { type: [{ type: String, trim: true, lowercase: true, maxlength: MAX_CUSTOM_TAG_LENGTH }], default: [] },
     status: { type: String, enum: EVENT_STATUSES, default: "draft" },
     cancellationReason: { type: String, trim: true, maxlength: 300, default: null },
     invitation: { type: invitationSchema, default: null },
@@ -120,6 +131,9 @@ Object.assign(module.exports, {
   FOOD_UNITS,
   CONTINUOUS_UNITS,
   DIETARY_TAGS,
+  MAX_CUSTOM_TAGS,
+  MAX_GUEST_CUSTOM_NEEDS,
+  MAX_CUSTOM_TAG_LENGTH,
   INVITATION_TEMPLATES,
   RSVP_RESPONSES,
   MAX_PARTY_SIZE

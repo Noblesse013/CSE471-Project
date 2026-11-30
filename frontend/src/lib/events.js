@@ -54,6 +54,7 @@ export function eventFormValues(event, { organizerName = '' } = {}) {
     return {
       title: '', eventType: '', eventDate: '', division: '', venue: '',
       guestCount: '', budget: '', organizers: [organizerName],
+      dietaryTags: [], customDietaryTags: [],
     }
   }
   return {
@@ -65,5 +66,7 @@ export function eventFormValues(event, { organizerName = '' } = {}) {
     guestCount: String(event.guestCount),
     budget: String(event.budget),
     organizers: [...event.organizers],
+    dietaryTags: [...(event.dietaryTags || [])],
+    customDietaryTags: [...(event.customDietaryTags || [])],
   }
 }

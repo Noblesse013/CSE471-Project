@@ -105,7 +105,7 @@ POST, PUT and PATCH requests need the header `Content-Type: application/json`. E
 |---|---|---|---|---|
 | 1 | POST | `/` | Create an event (starts as `draft`) | 201, 400 |
 | 2 | GET | `/?when=upcoming\|past&status=&division=&eventType=&q=` | Your events (the dashboard). `when=upcoming` lists from now on, soonest first. `when=past` lists events already held, most recent first. `upcoming=true` still works as the old name for `when=upcoming`. | 200, 400, 401 |
-| 3 | GET | `/:id` | One event with its RSVP summary | 200, 400, 404 |
+| 3 | GET | `/:id` | One event with its RSVP summary and dietary summary | 200, 400, 404 |
 | 4 | PATCH | `/:id` | Edit details, reschedule, change guests, budget or menu | 200, 400, 404, 409 |
 | 4b | DELETE | `/:id` | Optional body `{ reason }`. A **draft with no RSVPs** is deleted with its expenses and contributions (`deleted: true`). A **published** event, or one with RSVPs, is **cancelled** instead with the reason (default "Deleted by the host."), so guests' replies are kept (`deleted: false`). Completed and cancelled events can't be deleted. | 200, 400, 404, 409 |
 | 5 | PUT | `/:id/invitation` | Customize the invitation template, message and RSVP deadline | 200, 400, 404, 409 |
@@ -119,6 +119,8 @@ POST, PUT and PATCH requests need the header `Content-Type: application/json`. E
 | 13 | POST | `/:id/contributions` | Pledge cash, a sponsorship or an in-kind gift | 201, 400, 404, 409 |
 | 14 | GET | `/:id/contributions?status=&kind=` | List contributions. Pledged and received money are reported separately. | 200, 400, 404 |
 | 15 | PATCH | `/:id/contributions/:contributionId` | Mark a pledge received, or cancel it | 200, 400, 404, 409 |
+
+Also: **`GET /api/dietary-tags`** (no login needed) returns the shared diet list for pages, e.g. `{ "tag": "gluten_free", "label": "Gluten-free", "allergy": true }`. It comes from `utils/dietaryTags.js`, so pages never keep their own copy (#11).
 
 ### Feature 1: Event planning
 
@@ -137,7 +139,9 @@ POST, PUT and PATCH requests need the header `Content-Type: application/json`. E
     { "name": "Beef tehari", "category": "main", "portionPerGuest": 0.3, "unit": "kg", "dietaryTags": ["halal"] },
     { "name": "Mango lassi", "category": "drink", "portionPerGuest": 0.25, "unit": "litre", "dietaryTags": ["vegetarian"] }
   ],
-  "dietaryRequirements": ["Halal meat only"]
+  "dietaryRequirements": ["Halal meat only"],
+  "dietaryTags": ["halal", "Gluten-free"],
+  "customDietaryTags": ["no shellfish"]
 }
 ```
 `201`: `{ "success": true, "message": "Event created as a draft.", "data": { "status": "draft", "menu": [{ "name": "Beef tehari", "plannedQuantity": 36, ... }], "rsvpSummary": { ... } } }`
@@ -147,6 +151,8 @@ POST, PUT and PATCH requests need the header `Content-Type: application/json`. E
 - Menu `unit`: kg, litre, piece, plate, bowl, packet. `dietaryTags`: vegetarian, vegan, halal, gluten_free, nut_free, dairy_free, diabetic.
 - `plannedQuantity` = `portionPerGuest × guestCount`, rounded **up**. kg and litre are rounded to 0.1 and other units to whole numbers.
 - `eventDate` must be in the future. Unknown fields are rejected, and `status` gives a hint to use API 6.
+- **Diets (#11):** `dietaryTags` (on the event, on each dish, and `dietaryNeeds` on RSVPs) only take the shared list. Case, spaces and hyphens don't matter (`"Gluten-free"` → `gluten_free`), repeats are dropped, and anything else gets a 400 that names it.
+- `customDietaryTags`: up to 10 of the host's own needs, 2 to 40 characters each, stored in lower case (`"No Shellfish"` → `"no shellfish"`). They stay separate from the shared list, and a shared diet typed here (`"Vegan"`) gets a 400 so it's chosen as a tag instead. `dietaryRequirements` remains free-text notes for the caterer.
 
 **2. List events**: `GET /api/events?status=published`
 `200`: `{ "success": true, "count": 2, "data": [ { ..., "rsvpSummary": { ... } } ] }`. The list leaves out full RSVP lists and history. `q` searches titles as plain text, not as a regex.
@@ -154,8 +160,24 @@ POST, PUT and PATCH requests need the header `Content-Type: application/json`. E
 **3. One event**: `GET /api/events/a03a00000000000000000001`
 `200`: the full event, plus:
 ```json
-"rsvpSummary": { "expectedGuests": 150, "replies": 6, "attending": 14, "maybe": 2, "declined": 2, "awaitingReply": 132, "rsvpStatus": "open" }
+"rsvpSummary": { "expectedGuests": 150, "replies": 6, "attending": 14, "maybe": 2, "declined": 2, "awaitingReply": 132, "rsvpStatus": "open" },
+"dietarySummary": {
+  "tags": [
+    { "tag": "vegetarian", "label": "Vegetarian", "allergy": false, "requiredByHost": false, "attending": 3, "maybe": 0,
+      "servedBy": ["Mixed vegetable curry", "Borhani", "Firni"], "covered": true },
+    { "tag": "gluten_free", "label": "Gluten-free", "allergy": true, "requiredByHost": false, "attending": 2, "maybe": 0,
+      "servedBy": ["Chicken roast", "Mixed vegetable curry", "Firni"], "covered": true },
+    { "tag": "diabetic", "label": "Diabetic", "allergy": false, "requiredByHost": false, "attending": 0, "maybe": 2,
+      "servedBy": [], "covered": false }
+  ],
+  "custom": [],
+  "uncovered": ["diabetic"]
+}
 ```
+`dietarySummary` (#11) lists every diet the host chose or a guest needs, in the shared list's order:
+- **People, not replies:** each reply counts its `partySize`. "yes" (`attending`) and "maybe" are counted separately, and "no" replies don't count. A guest who replies again replaces their old reply, so nobody is counted twice.
+- **`servedBy`** lists the dishes tagged with that diet. **`uncovered`** lists the diets someone needs that no dish suits.
+- **`custom`** lists the host's and guests' own needs with the same counts. Dishes only carry shared tags, so custom needs can't be checked against the menu.
 
 **4. Update an event**: `PATCH /api/events/a03a00000000000000000002`
 ```json
@@ -184,8 +206,9 @@ Every change is stored in `history` with its old and new values. Sending the sam
 
 **7. RSVP**: `POST /api/events/a03a00000000000000000001/rsvps`
 ```json
-{ "guestName": "Tahmina Rahman", "contact": "tahmina.rahman@example.com", "response": "yes", "partySize": 3, "dietaryNeeds": ["vegetarian"] }
+{ "guestName": "Tahmina Rahman", "contact": "tahmina.rahman@example.com", "response": "yes", "partySize": 3, "dietaryNeeds": ["vegetarian"], "customDietaryNeeds": ["no onion"] }
 ```
+`customDietaryNeeds` is optional: up to 5 of the guest's own needs, with the same rules as `customDietaryTags`.
 `201`:
 ```json
 { "success": true, "message": "RSVP recorded.",
