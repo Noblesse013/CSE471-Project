@@ -4,7 +4,7 @@ import { useAuth } from '../auth/auth-context.js'
 import { canPostFood } from '../lib/food.js'
 import { ROLE_LABELS } from '../lib/roles.js'
 
-const linkClass = ({ isActive }) => `rounded-md px-3 py-2 text-sm font-medium ${
+const linkClass = ({ isActive }) => `rounded-md px-2 py-2 text-sm font-medium sm:px-3 ${
   isActive ? 'bg-emerald-50 text-emerald-800' : 'text-gray-700 hover:bg-gray-100'
 }`
 
@@ -30,9 +30,9 @@ export default function Navbar() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-gray-200 bg-white/95 backdrop-blur">
-      <nav aria-label="Main" className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4">
+      <nav aria-label="Main" className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-4 sm:gap-3">
         <Link to="/" className="flex shrink-0 items-baseline gap-2">
-          <span className="font-serif text-2xl font-bold text-gray-900">Utshob</span>
+          <span className="font-serif text-xl font-bold text-gray-900 sm:text-2xl">Utshob</span>
           <span className="hidden text-sm text-amber-700 sm:inline" lang="bn">উৎসব</span>
         </Link>
 
@@ -55,7 +55,7 @@ export default function Navbar() {
                   type="button"
                   onClick={handleLogout}
                   disabled={leaving}
-                  className="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-800 hover:bg-gray-50 disabled:opacity-60"
+                  className="rounded-md border border-gray-300 px-2 py-2 text-sm text-gray-800 hover:bg-gray-50 disabled:opacity-60 sm:px-3"
                 >
                   {leaving ? 'Logging out…' : 'Log out'}
                 </button>
@@ -63,7 +63,7 @@ export default function Navbar() {
             ) : (
               <>
                 <NavLink to="/login" className={linkClass}>Log in</NavLink>
-                <Link to="/register" className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800">
+                <Link to="/register" className="rounded-md bg-emerald-700 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-800 sm:px-4">
                   Join
                 </Link>
               </>
