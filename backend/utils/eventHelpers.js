@@ -124,6 +124,24 @@ async function findEvent(id) {
   return event;
 }
 
+// The one place that decides who may view and manage an event. Today only its owner (a host) can.
+// To let co-organizers in later, change only this function.
+function canManageEvent(user, event) {
+  return Boolean(user && user.role === "host" && event && event.owner && event.owner.equals(user._id));
+}
+
+// Route middleware for /api/events/:id/... . Runs after the login + host check.
+// Someone else's event answers 404, exactly like a missing one, so its existence isn't revealed.
+async function requireEventOwner(req, res, next) {
+  try {
+    const event = await Event.findById(req.params.id).select("owner");
+    if (!canManageEvent(req.user, event)) throw new ApiError(404, "EVENT_NOT_FOUND", "Event not found.");
+    next();
+  } catch (error) {
+    next(error);
+  }
+}
+
 // Saves an event read earlier; if another request changed it in between, answer 409 instead of overwriting.
 async function saveEvent(event) {
   try {
@@ -155,6 +173,8 @@ module.exports = {
   readStringArray,
   readQueryEnum,
   findEvent,
+  canManageEvent,
+  requireEventOwner,
   saveEvent,
   toCents,
   fromCents,

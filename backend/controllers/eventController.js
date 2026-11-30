@@ -1,6 +1,7 @@
 // Feature 1 - Event planning: events, invitations, RSVPs and the food plan.
 const Event = require("../models/Event");
 const Expense = require("../models/Expense");
+const Contribution = require("../models/Contribution");
 const { ApiError } = require("../utils/apiResponse");
 const {
   fail,
@@ -29,6 +30,7 @@ const {
 const EVENT_FIELDS = ["title", "eventType", "eventDate", "division", "venue", "guestCount", "budget", "organizers", "menu", "dietaryRequirements"];
 const REQUIRED_ON_CREATE = ["title", "eventType", "eventDate", "division", "venue", "guestCount", "budget", "organizers"];
 const FIELD_HINTS = {
+  owner: "The owner is always the logged-in user who creates the event.",
   status: "Change the status with PATCH /api/events/:id/status.",
   invitation: "Customize the invitation with PUT /api/events/:id/invitation.",
   rsvps: "Guests reply with POST /api/events/:id/rsvps.",
@@ -207,6 +209,7 @@ async function createEvent(req, res) {
 
   const event = await Event.create({
     ...fields,
+    owner: req.user._id,
     menu,
     status: "draft",
     foodPlan: { headcount: fields.guestCount, updatedAt: now },
@@ -215,25 +218,31 @@ async function createEvent(req, res) {
   res.status(201).json({ success: true, message: "Event created as a draft.", data: withSummary(event) });
 }
 
-// ---------- API 2 - GET /api/events?status=published&division=Dhaka&q=wedding&upcoming=true ----------
+// ---------- API 2 - GET /api/events?when=upcoming&status=published&division=Dhaka&q=wedding ----------
+// The logged-in user's own events (the dashboard list). when=upcoming: from now on, soonest first.
+// when=past: already happened, most recent first. upcoming=true is the older name for when=upcoming.
 async function listEvents(req, res) {
   const status = readQueryEnum(req.query, "status", EVENT_STATUSES);
   const eventType = readQueryEnum(req.query, "eventType", EVENT_TYPES);
   const division = readQueryEnum(req.query, "division", DIVISIONS);
   const upcoming = readQueryEnum(req.query, "upcoming", ["true", "false"]);
+  const when = readQueryEnum(req.query, "when", ["upcoming", "past"]) || (upcoming === "true" ? "upcoming" : undefined);
+  if (upcoming !== undefined && req.query.when !== undefined) fail("Use either when or upcoming, not both.");
   const { q } = req.query;
   if (q !== undefined && (typeof q !== "string" || q.trim().length < 2 || q.length > 100)) {
     fail("q must be 2 to 100 characters.");
   }
 
-  const filter = {};
+  const now = new Date();
+  const filter = { owner: req.user._id };
   if (status) filter.status = status;
   if (eventType) filter.eventType = eventType;
   if (division) filter.division = division;
-  if (upcoming === "true") filter.eventDate = { $gte: new Date() };
+  if (when === "upcoming") filter.eventDate = { $gte: now };
+  if (when === "past") filter.eventDate = { $lt: now };
   if (q) filter.title = { $regex: escapeRegex(q.trim()), $options: "i" };
 
-  const events = await Event.find(filter).sort({ eventDate: 1 });
+  const events = await Event.find(filter).sort({ eventDate: when === "past" ? -1 : 1 });
   const data = events.map((event) => {
     const { rsvps, history, ...rest } = event.toObject();
     return { ...rest, rsvpSummary: rsvpSummary(event) };
@@ -249,10 +258,17 @@ async function getEvent(req, res) {
 
 // ---------- API 4 - PATCH /api/events/:id   (edit details, reschedule, change guests/budget/menu) ----------
 async function updateEvent(req, res) {
-  const fields = parseEventFields(req.body, { partial: true });
+  // Optional "version": the event's __v when the edit form was opened. If the event was saved
+  // since (another tab, another device), answer 409 instead of silently overwriting that change.
+  const { version, ...rest } = requireObjectBody(req.body);
+  const expectedVersion = readNumber({ version }, "version", { integer: true, min: 0 });
+  const fields = parseEventFields(rest, { partial: true });
   if (Object.keys(fields).length === 0) fail("Send at least one field to update.");
 
   const event = await findEvent(req.params.id);
+  if (expectedVersion !== undefined && expectedVersion !== event.__v) {
+    throw new ApiError(409, "EVENT_CHANGED", "This event was changed somewhere else. Reload it to see the latest version.");
+  }
   assertEditable(event);
 
   const rsvp = rsvpSummary(event);
@@ -304,6 +320,53 @@ async function updateEvent(req, res) {
     message: `Event updated: ${changes.map((c) => c.field).join(", ")}.`,
     foodPlanNeedsUpdate: buildFoodPlan(saved).needsUpdate,
     data: withSummary(saved)
+  });
+}
+
+// ---------- DELETE /api/events/:id   body (optional): { reason } ----------
+// A draft nobody has replied to is really deleted, with its expenses and contributions.
+// A published event, or one with RSVPs, is cancelled instead so the guests' replies are kept.
+// Completed and cancelled events stay as they are (later reports need them).
+async function deleteEvent(req, res) {
+  const body = req.body === undefined ? {} : requireObjectBody(req.body);
+  rejectUnknownFields(body, ["reason"]);
+  const reason = readString(body, "reason", { max: 300 }) || "Deleted by the host.";
+
+  const event = await findEvent(req.params.id);
+  if (LOCKED_STATUSES.includes(event.status)) {
+    throw new ApiError(409, "EVENT_LOCKED", `This event is ${event.status} and can't be deleted.`);
+  }
+
+  if (event.status === "draft" && event.rsvps.length === 0) {
+    // Only if it is still an unanswered draft, so a publish or RSVP arriving at the same moment isn't lost.
+    const { deletedCount } = await Event.deleteOne({ _id: event._id, status: "draft", "rsvps.0": { $exists: false } });
+    if (deletedCount === 0) throw new ApiError(409, "EVENT_CHANGED", "The event was changed by another request. Reload it and try again.");
+    const [expenses, contributions] = await Promise.all([
+      Expense.deleteMany({ event: event._id }),
+      Contribution.deleteMany({ event: event._id })
+    ]);
+    return res.json({
+      success: true,
+      message: `Event "${event.title}" deleted.`,
+      data: { _id: event._id, deleted: true, deletedExpenses: expenses.deletedCount, deletedContributions: contributions.deletedCount }
+    });
+  }
+
+  const now = new Date();
+  const cancelled = await Event.findOneAndUpdate(
+    { _id: event._id, status: event.status },
+    {
+      $set: { status: "cancelled", cancellationReason: reason },
+      $push: { history: { type: "status_changed", changes: [{ field: "status", from: event.status, to: "cancelled" }], note: reason, at: now } },
+      $inc: { __v: 1 }
+    },
+    { new: true, runValidators: true }
+  );
+  if (!cancelled) throw new ApiError(409, "STATUS_CHANGED", "Status was changed by another request. Try again.");
+  res.json({
+    success: true,
+    message: `Event "${event.title}" was cancelled instead of deleted, so the guests' replies are kept.`,
+    data: { ...withSummary(cancelled), deleted: false }
   });
 }
 
@@ -471,6 +534,7 @@ module.exports = {
   listEvents,
   getEvent,
   updateEvent,
+  deleteEvent,
   updateEventStatus,
   updateInvitation,
   submitRsvp,

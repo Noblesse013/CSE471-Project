@@ -81,6 +81,8 @@ const historySchema = new mongoose.Schema({
 
 const eventSchema = new mongoose.Schema(
   {
+    // The account that created the event. Only this user can view, change or delete it.
+    owner: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
     title: { type: String, required: true, trim: true, minlength: 3, maxlength: 120 },
     eventType: { type: String, enum: EVENT_TYPES, required: true },
     eventDate: { type: Date, required: true },
@@ -112,6 +114,8 @@ const eventSchema = new mongoose.Schema(
   { timestamps: true, collection: "events", optimisticConcurrency: true }
 );
 
+// The "my events" list: one user's events by date.
+eventSchema.index({ owner: 1, eventDate: 1 });
 eventSchema.index({ status: 1, eventDate: 1 });
 eventSchema.index({ division: 1 });
 
