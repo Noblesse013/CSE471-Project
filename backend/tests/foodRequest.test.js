@@ -9,7 +9,8 @@ const FoodRequest = require("../models/FoodRequest");
 const User = require("../models/User");
 const foodRequestRoutes = require("../routes/api/foodRequestRoutes");
 const { apiNotFound, apiErrorHandler } = require("../middleware/apiErrors");
-const { seedFoodAccounts } = require("../scripts/seedFood");
+const FoodListing = require("../models/FoodListing");
+const { seedFoodAccounts, seedDemoFoodPost } = require("../scripts/seedFood");
 
 // The tests play the logged-in user: the X-Test-User header becomes req.user,
 // the way the session middleware (#8) sets it.
@@ -91,7 +92,7 @@ after(async () => {
 });
 
 beforeEach(async () => {
-  await Promise.all([FoodRequest.deleteMany({}), User.deleteMany({})]);
+  await Promise.all([FoodRequest.deleteMany({}), User.deleteMany({}), FoodListing.deleteMany({})]);
 });
 
 describe("#26 who can request food", () => {
@@ -298,5 +299,20 @@ describe("#26 demo accounts (npm run seed:food)", () => {
 
     const user = { _id: String(hope._id), role: hope.role, status: hope.status };
     assert.equal((await api("POST", "/api/food-requests", newRequest(), user)).status, 201);
+  });
+
+  test("adds one open demo food post that matches Hope Orphanage's request (#27)", async () => {
+    await seedFoodAccounts();
+    const first = await seedDemoFoodPost();
+    const second = await seedDemoFoodPost();
+    assert.equal(first.created, true);
+    assert.equal(second.created, false);
+    assert.equal(await FoodListing.countDocuments(), 1);
+
+    const hope = await User.findOne({ email: "hope.orphanage@example.com" });
+    const user = { _id: String(hope._id), role: hope.role, status: hope.status };
+    const created = await api("POST", "/api/food-requests", newRequest(), user);
+    const matches = await api("GET", `/api/food-requests/${created.body.data._id}/matches`, undefined, user);
+    assert.deepEqual(matches.body.data.map((m) => m.listing.title), ["Chicken biryani"]);
   });
 });

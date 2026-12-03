@@ -5,13 +5,14 @@ import ContextCard, { NoteBox } from '../components/ContextCard.jsx'
 import DietChips from '../components/DietChips.jsx'
 import PageHeading from '../components/PageHeading.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
+import SuggestedFood from '../components/SuggestedFood.jsx'
 import { api } from '../lib/api.js'
 import { formatDhaka } from '../lib/events.js'
 import { REQUEST_STATUS_STYLES, formatQuantity, useFoodUnits } from '../lib/food.js'
 
 const SHORT = { dateStyle: 'medium', timeStyle: 'short' }
 
-// /food/requests/:id: one of my food requests (#26).
+// /food/requests/:id: one of my food requests (#26), and the food suggested for it (#27).
 export default function FoodRequestDetailsPage() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -59,6 +60,7 @@ export default function FoodRequestDetailsPage() {
   if (!request) return <main className="mx-auto max-w-6xl px-4 py-10 text-sm text-gray-500">Loading…</main>
 
   const pending = request.status === 'pending'
+  const open = pending || request.status === 'matched'
   const amount = formatQuantity(request.quantity, request.unit, units)
 
   return (
@@ -122,6 +124,12 @@ export default function FoodRequestDetailsPage() {
           </ContextCard>
         </aside>
       </div>
+
+      {open && (
+        <div className="mt-6">
+          <SuggestedFood requestId={id} />
+        </div>
+      )}
 
       <div className="mt-6 flex flex-wrap gap-3">
         <button
