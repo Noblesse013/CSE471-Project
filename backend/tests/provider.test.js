@@ -164,7 +164,7 @@ describe("seed script", () => {
     const created = await newProvider();
     assert.equal(created.status, 201);
     await admin("POST", `/api/admin/credentials/${PR.ELYSIAN}/approve`);
-    await ownerApi("POST", `/api/providers/${PR.GRAND_HALL}/packages`, { name: "Extra", pricingType: "flat", price: 1000 });
+    await ownerApi("POST", `/api/providers/${PR.GRAND_HALL}/packages`, { name: "Extra", pricingType: "flat", price: 1000, inclusions: ["Hall"] });
 
     await seedProvider({ reset: true, log: () => {} });
     const elysian = await Provider.findById(PR.ELYSIAN);
@@ -558,13 +558,29 @@ describe("credential documents", () => {
 
 describe("packages", () => {
   const base = (id) => `/api/providers/${id}/packages`;
+  const valid = (extra = {}) => ({ name: "Test package", pricingType: "flat", price: 10, inclusions: ["Hall"], ...extra });
 
-  test("GET lists packages and filters by active", async () => {
+  test("GET: the owner and admins see every package; hosts and visitors see active ones only", async () => {
     await ownerApi("PUT", `${base(PR.GRAND_HALL)}/${PK.GH_SILVER}`, { isActive: false });
-    const all = await api("GET", base(PR.GRAND_HALL));
-    assert.equal(all.status, 200);
-    assert.equal(all.body.count, 2);
-    assert.equal((await api("GET", `${base(PR.GRAND_HALL)}?active=true`)).body.count, 1);
+    for (const who of ["GRAND_HALL", "admin"]) {
+      const all = await as(who)("GET", base(PR.GRAND_HALL));
+      assert.equal(all.status, 200);
+      assert.equal(all.body.count, 2, who);
+      assert.equal((await as(who)("GET", `${base(PR.GRAND_HALL)}?active=false`)).body.count, 1, who);
+    }
+    for (const call of [api, as("host"), as("SPICE_GARDEN")]) {
+      const shown = await call("GET", base(PR.GRAND_HALL));
+      assert.equal(shown.status, 200);
+      assert.deepEqual(shown.body.data.map((p) => p.name), ["Gold Wedding Package"]);
+      assert.equal((await call("GET", `${base(PR.GRAND_HALL)}?active=true`)).body.count, 1);
+      assert.equal((await call("GET", `${base(PR.GRAND_HALL)}?active=false`)).status, 403);
+    }
+    // The profile and the provider list hide it from hosts too.
+    assert.equal((await as("host")("GET", `/api/providers/${PR.GRAND_HALL}`)).body.data.packages.length, 1);
+    const listed = (await as("host")("GET", "/api/providers")).body.data.find((p) => p._id === PR.GRAND_HALL);
+    assert.equal(listed.packages.length, 1);
+    assert.equal((await as("GRAND_HALL")("GET", `/api/providers/${PR.GRAND_HALL}`)).body.data.packages.length, 2);
+
     assert.equal((await api("GET", `${base(PR.GRAND_HALL)}?active=maybe`)).status, 400);
     assert.equal((await api("GET", base(MISSING_ID))).status, 404);
   });
@@ -576,24 +592,49 @@ describe("packages", () => {
       price: 1800,
       minGuests: 300,
       maxGuests: 800,
-      inclusions: ["Live music"]
+      inclusions: ["Live music", " Dinner buffet ", "live music"]
     });
     assert.equal(ok.status, 201);
     assert.equal(ok.body.data.name, "Platinum Reception");
+    assert.deepEqual(ok.body.data.inclusions, ["Live music", "Dinner buffet"], "trimmed, repeats dropped");
+    assert.equal(ok.body.data.isActive, true);
     assert.ok(ok.body.data._id);
 
-    assert.equal((await ownerApi("POST", base(PR.GRAND_HALL), { name: "Cheap", pricingType: "flat", price: 0 })).status, 400);
-    assert.equal((await ownerApi("POST", base(PR.GRAND_HALL), { name: "Odd", pricingType: "hourly", price: 10 })).status, 400);
-    assert.equal((await ownerApi("POST", base(PR.GRAND_HALL), { name: "Range", pricingType: "flat", price: 10, minGuests: 500, maxGuests: 100 })).status, 400);
-    assert.equal((await ownerApi("POST", base(MISSING_ID), { name: "X package", pricingType: "flat", price: 10 })).status, 404);
+    assert.equal((await ownerApi("POST", base(PR.GRAND_HALL), { name: "Odd", pricingType: "hourly", price: 10, inclusions: ["Hall"] })).status, 400);
+    assert.equal((await ownerApi("POST", base(PR.GRAND_HALL), valid({ name: "Range", minGuests: 500, maxGuests: 100 }))).status, 400);
+    assert.equal((await ownerApi("POST", base(MISSING_ID), valid())).status, 404);
 
-    const dup = await ownerApi("POST", base(PR.GRAND_HALL), { name: "silver hall package", pricingType: "flat", price: 10 });
+    const dup = await ownerApi("POST", base(PR.GRAND_HALL), valid({ name: "silver hall package" }));
     assert.equal(dup.status, 409);
     assert.equal(dup.body.error.code, "PACKAGE_NAME_TAKEN");
 
-    const big = await ownerApi("POST", base(PR.GRAND_HALL), { name: "Mega", pricingType: "flat", price: 10, maxGuests: 900 });
+    const big = await ownerApi("POST", base(PR.GRAND_HALL), valid({ name: "Mega", maxGuests: 900 }));
     assert.equal(big.status, 409);
-    assert.equal(big.body.error.code, "PACKAGE_EXCEEDS_CAPACITY");
+    assert.equal(big.body.error.code, "PACKAGE_EXCEEDS_CAPACITY", "a package cannot promise more guests than the venue holds");
+  });
+
+  test("price is whole taka from 0 to 1 crore", async () => {
+    const post = (price, name) => ownerApi("POST", base(PR.GRAND_HALL), valid({ name, price }));
+    assert.equal((await post(0, "Free tasting")).status, 201);
+    assert.equal((await post(Provider.MAX_PACKAGE_PRICE, "Royal")).status, 201);
+    for (const price of [-1, 0.5, 99.99, Provider.MAX_PACKAGE_PRICE + 1, "80000", null]) {
+      const res = await post(price, `Bad ${price}`);
+      assert.equal(res.status, 400, `price ${price}`);
+      assert.equal(res.body.error.code, "VALIDATION_ERROR");
+    }
+  });
+
+  test("capacity: maxGuests empty (null) means no limit; at least one inclusion is required", async () => {
+    const open = await ownerApi("POST", base(PR.SHAHI_DAWAT), valid({ minGuests: 50, maxGuests: null }));
+    assert.equal(open.status, 201);
+    assert.equal(open.body.data.maxGuests, null);
+
+    for (const inclusions of [undefined, [], ["  "], "Hall", Array.from({ length: 21 }, (_, i) => `Item ${i}`)]) {
+      const res = await ownerApi("POST", base(PR.SHAHI_DAWAT), valid({ name: "No inclusions", inclusions }));
+      assert.equal(res.status, 400, JSON.stringify(inclusions));
+    }
+    const pkg = `${base(PR.GRAND_HALL)}/${PK.GH_GOLD}`;
+    assert.equal((await ownerApi("PUT", pkg, { inclusions: [] })).status, 400);
   });
 
   test("PUT updates a package and keeps the rules", async () => {
@@ -604,19 +645,79 @@ describe("packages", () => {
 
     assert.equal((await ownerApi("PUT", `${base(PR.GRAND_HALL)}/${PK.GH_GOLD}`, {})).status, 400);
     assert.equal((await ownerApi("PUT", `${base(PR.GRAND_HALL)}/${PK.GH_GOLD}`, { minGuests: 900 })).status, 400);
+    assert.equal((await ownerApi("PUT", `${base(PR.GRAND_HALL)}/${PK.GH_GOLD}`, { price: 1350.5 })).status, 400);
     assert.equal((await ownerApi("PUT", `${base(PR.GRAND_HALL)}/abc`, { price: 5 })).status, 400);
     assert.equal((await ownerApi("PUT", `${base(PR.GRAND_HALL)}/${PK.SG_FAMILY}`, { price: 5 })).status, 404, "another provider's package");
     assert.equal((await ownerApi("PUT", `${base(PR.GRAND_HALL)}/${PK.GH_GOLD}`, { name: "Silver Hall Package" })).status, 409);
   });
 
-  test("DELETE removes a package once", async () => {
-    const ok = await ownerApi("DELETE", `${base(PR.GRAND_HALL)}/${PK.GH_SILVER}`);
-    assert.equal(ok.status, 200);
-    assert.equal(ok.body.data.name, "Silver Hall Package");
-    assert.equal((await Provider.findById(PR.GRAND_HALL)).packages.length, 1);
-    const again = await ownerApi("DELETE", `${base(PR.GRAND_HALL)}/${PK.GH_SILVER}`);
-    assert.equal(again.status, 404);
-    assert.equal(again.body.error.code, "PACKAGE_NOT_FOUND");
+  test("DELETE deactivates: hidden from hosts, kept in the database, can be switched back on", async () => {
+    const path = `${base(PR.GRAND_HALL)}/${PK.GH_SILVER}`;
+    const off = await ownerApi("DELETE", path);
+    assert.equal(off.status, 200);
+    assert.equal(off.body.message, "Package deactivated.");
+    assert.equal(off.body.data.isActive, false);
+    const saved = await Provider.findById(PR.GRAND_HALL);
+    assert.equal(saved.packages.length, 2, "kept in the database");
+    assert.equal(saved.packages.id(PK.GH_SILVER).isActive, false);
+    assert.equal((await ownerApi("DELETE", path)).status, 200, "deactivating twice is fine");
+    assert.ok(!(await api("GET", base(PR.GRAND_HALL))).body.data.some((p) => p._id === PK.GH_SILVER));
+
+    const on = await ownerApi("PUT", path, { isActive: true });
+    assert.equal(on.status, 200);
+    assert.equal(on.body.data.isActive, true);
+    assert.equal((await api("GET", base(PR.GRAND_HALL))).body.count, 2);
+
+    const missing = await ownerApi("DELETE", `${base(PR.GRAND_HALL)}/${MISSING_ID}`);
+    assert.equal(missing.status, 404);
+    assert.equal(missing.body.error.code, "PACKAGE_NOT_FOUND");
+  });
+
+  test("an old package that breaks a newer rule can still be switched off, not back on", async () => {
+    await Provider.updateOne({ _id: PR.GRAND_HALL, "packages._id": PK.GH_SILVER }, { $set: { "packages.$.inclusions": [] } });
+    const path = `${base(PR.GRAND_HALL)}/${PK.GH_SILVER}`;
+    assert.equal((await ownerApi("PUT", path, { isActive: false })).status, 200);
+    assert.equal((await ownerApi("PUT", path, { isActive: true })).status, 400);
+    assert.equal((await ownerApi("PUT", path, { isActive: true, inclusions: ["Hall rental"] })).status, 200);
+  });
+
+  test("two vendor accounts: only the owner creates, edits or deactivates", async () => {
+    const path = `${base(PR.GRAND_HALL)}/${PK.GH_GOLD}`;
+    for (const [method, url, body] of [["POST", base(PR.GRAND_HALL), valid()], ["PUT", path, { price: 1 }], ["DELETE", path]]) {
+      const denied = await as("SPICE_GARDEN")(method, url, body);
+      assert.equal(denied.status, 403, `${method} ${url}`);
+      assert.equal(denied.body.error.code, "NOT_PROVIDER_OWNER");
+    }
+    const gold = (await Provider.findById(PR.GRAND_HALL)).packages.id(PK.GH_GOLD);
+    assert.equal(gold.price, 1200);
+    assert.equal(gold.isActive, true);
+  });
+
+  test("a pending vendor can add packages, but hosts see none until approved", async () => {
+    const pending = `/api/providers/${PR.ELYSIAN}/packages`;
+    assert.equal((await ownerApi("POST", pending, valid({ name: "Mini planning" }))).status, 201);
+    assert.equal((await as("host")("GET", pending)).status, 404);
+    assert.equal((await as("ELYSIAN")("GET", pending)).body.count, 2);
+  });
+});
+
+describe("packageTotal (utils/packagePrice.js)", () => {
+  const { packageTotal } = require("../utils/packagePrice");
+
+  test("per guest = price x guests, flat = price, in whole taka", () => {
+    assert.equal(packageTotal({ pricingType: "per_guest", price: 400 }, 200), 80000);
+    assert.equal(packageTotal({ pricingType: "flat", price: 80000 }, 200), 80000);
+    assert.equal(packageTotal({ pricingType: "flat", price: 80000 }), 80000, "flat needs no guest count");
+    assert.equal(packageTotal({ pricingType: "per_guest", price: 0 }, 50), 0);
+  });
+
+  test("returns null for anything it cannot price", () => {
+    assert.equal(packageTotal({ pricingType: "per_guest", price: 400 }), null);
+    assert.equal(packageTotal({ pricingType: "per_guest", price: 400 }, 0), null);
+    assert.equal(packageTotal({ pricingType: "per_guest", price: 400 }, 2.5), null);
+    assert.equal(packageTotal({ pricingType: "per_guest", price: 0.1 }, 3), null);
+    assert.equal(packageTotal({ pricingType: "hourly", price: 400 }, 3), null);
+    assert.equal(packageTotal(null, 3), null);
   });
 });
 
@@ -1042,7 +1143,7 @@ describe("review regressions", () => {
 
   test("concurrent package creates and renames retain case-insensitive uniqueness", async () => {
     const path = `/api/providers/${PR.GRAND_HALL}/packages`;
-    const results = await raceWrites(["Unique", "UNIQUE"].map((name) => () => ownerApi("POST", path, { name, pricingType: "flat", price: 1 })));
+    const results = await raceWrites(["Unique", "UNIQUE"].map((name) => () => ownerApi("POST", path, { name, pricingType: "flat", price: 1, inclusions: ["Hall"] })));
     assert.deepEqual(results.map((r) => r.status).sort(), [201, 409]);
     assert.equal(results.find((r) => r.status === 409).body.error.code, "PACKAGE_NAME_TAKEN");
     const saved = await Provider.findById(PR.GRAND_HALL);
@@ -1056,7 +1157,7 @@ describe("review regressions", () => {
     const path = `/api/providers/${created.body.data._id}`;
     const results = await raceWrites([
       () => ownerApi("PUT", `${path}/capacity`, { maxGuests: 100 }),
-      () => ownerApi("POST", `${path}/packages`, { name: "Large", pricingType: "flat", price: 1, maxGuests: 200 })
+      () => ownerApi("POST", `${path}/packages`, { name: "Large", pricingType: "flat", price: 1, maxGuests: 200, inclusions: ["Hall"] })
     ]);
     assert.equal(results.filter((r) => r.status === 409).length, 1);
     const saved = await Provider.findById(created.body.data._id);

@@ -25,11 +25,11 @@ router.post("/providers/:id/documents", owner, asyncHandler(providers.submitDocu
 router.post("/providers/:id/photos", owner, receiveFile("photo"), asyncHandler(providers.addPhoto));
 router.delete("/providers/:id/photos/:photoId", owner, asyncHandler(providers.removePhoto));
 
-// Packages
+// Packages (#17). Hosts see active packages of approved providers; the owner sees all.
 router.get("/providers/:id/packages", visible, asyncHandler(providers.listPackages));
 router.post("/providers/:id/packages", owner, asyncHandler(providers.createPackage));
 router.put("/providers/:id/packages/:packageId", owner, asyncHandler(providers.updatePackage));
-router.delete("/providers/:id/packages/:packageId", owner, asyncHandler(providers.deletePackage));
+router.delete("/providers/:id/packages/:packageId", owner, asyncHandler(providers.deactivatePackage)); // deactivates, never deletes
 
 // Capacity
 router.get("/providers/:id/capacity", visible, asyncHandler(providers.getCapacity));
