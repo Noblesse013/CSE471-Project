@@ -131,7 +131,12 @@ export default function EventDetailsPage() {
       />
 
       <section className="mt-8" aria-labelledby="rsvp-heading">
-        <h2 id="rsvp-heading" className="text-lg font-semibold text-gray-900">Replies</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="rsvp-heading" className="text-lg font-semibold text-gray-900">Replies</h2>
+          <Link to={`/events/${id}/guests`} className="text-sm font-medium text-emerald-700 hover:underline">
+            Guest list ({rsvp.replies}) →
+          </Link>
+        </div>
         <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Count label="Coming" value={rsvp.attending} />
           <Count label="Maybe" value={rsvp.maybe} />
