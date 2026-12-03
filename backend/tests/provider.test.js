@@ -9,7 +9,6 @@ const Provider = require("../models/Provider");
 const User = require("../models/User");
 const Session = require("../models/Session");
 const { COOKIE_NAME } = require("../middleware/session");
-const { hashPassword } = require("../utils/password");
 const { helpers } = require("../controllers/providerController");
 const { clearLocationCache } = require("../controllers/providerSearchController");
 
@@ -23,16 +22,10 @@ const PR = str(IDS.providers);
 const PK = str(IDS.packages);
 const NT = str(IDS.notifications);
 const MISSING_ID = "0123456789abcdef01234567";
-const { randomBytes, createHash } = require("node:crypto");
-const token = randomBytes(32).toString("base64url");
-const providerToken = randomBytes(32).toString("base64url");
-const expiredToken = randomBytes(32).toString("base64url");
-process.env.AUTH_PRINCIPALS = JSON.stringify([
-  { tokenHash: createHash("sha256").update(token).digest("hex"), id: "Rafi", role: "admin", expiresAt: "2099-01-01" },
-  { tokenHash: createHash("sha256").update(providerToken).digest("hex"), id: "Provider", role: "provider", expiresAt: "2099-01-01" },
-  { tokenHash: createHash("sha256").update(expiredToken).digest("hex"), id: "Expired", role: "admin", expiresAt: "2000-01-01" }
-]);
-const ADMIN = { authorization: `Bearer ${token}` };
+const CoordinatorCredential = require("../models/CoordinatorCredential");
+const Notification = require("../models/Notification");
+const VerificationLog = require("../models/VerificationLog");
+const { createAdmin } = require("../scripts/createAdmin");
 
 // Calendar dates relative to today, matching the seed (Grand Hall blackout = +10, Shahi Dawat = +14).
 const day = (n) => helpers.addDays(helpers.todayString(), n);
@@ -87,13 +80,15 @@ async function registerVendor(role = "vendor") {
     email: `test.${role}.${vendorCount}@example.com`,
     password: "correct horse",
     confirmPassword: "correct horse",
-    role
+    role,
+    ...(role === "coordinator" ? { coordinatorType: "orphanage" } : {})
   });
   assert.equal(res.status, 201);
   return res.cookie;
 }
 
-const admin = (method, path, body) => api(method, path, body, { headers: ADMIN });
+// The admin is a real account made like `npm run create-admin` and logged in with a session cookie.
+const admin = (method, path, body, options = {}) => as("admin")(method, path, body, options);
 // Creates a provider as a brand-new vendor account. The result carries that vendor's `cookie`.
 async function newProvider(overrides = {}, cookie) {
   cookie = cookie || await registerVendor();
@@ -127,13 +122,11 @@ before(async () => {
     COOKIES[key] = await login(email);
     OWNER_COOKIE[String(id)] = COOKIES[key];
   }
-  await User.create({
-    _id: ADMIN_USER_ID, name: "Site Admin", email: "site.admin@example.com", role: "admin",
-    status: "active", passwordHash: await hashPassword("admin password")
-  });
+  await createAdmin({ name: "Site Admin", email: "site.admin@example.com", password: "admin password" });
+  ADMIN_USER.id = (await User.findOne({ email: "site.admin@example.com" }))._id;
   COOKIES.admin = await login("site.admin@example.com", "admin password");
   COOKIES.host = await registerVendor("host");
-  KEEP_USERS.push(ADMIN_USER_ID, (await User.findOne({ role: "host" }))._id);
+  KEEP_USERS.push(ADMIN_USER.id, (await User.findOne({ role: "host" }))._id);
 });
 
 // Cloudinary is never called: upload_stream and destroy are replaced in beforeEach and record
@@ -185,7 +178,7 @@ function uploadDocument(id, type, bytes, { cookie = OWNER_COOKIE[id] || COOKIES.
   return sendForm(`/api/providers/${id}/documents`, { fields: { type }, field: "file", bytes, type: mime, name, cookie });
 }
 
-const ADMIN_USER_ID = new mongoose.Types.ObjectId();
+const ADMIN_USER = { id: null }; // set in before()
 const KEEP_USERS = Object.values(IDS.users);
 
 after(async () => {
@@ -204,10 +197,12 @@ beforeEach(async () => {
   blockNetwork();
   stubCloudinary();
   clearLocationCache();
-  await Provider.deleteMany({});
+  await Promise.all([Provider.deleteMany({}), CoordinatorCredential.deleteMany({}), Notification.deleteMany({}), VerificationLog.deleteMany({})]);
   // Vendor accounts a test registered go too; the seeded ones, the admin and the host stay logged in.
   await User.deleteMany({ _id: { $nin: KEEP_USERS } });
   await seedProvider({ log: () => {} });
+  // The seed leaves existing accounts alone, so put the seeded vendors' statuses back (#20 changes them).
+  await Promise.all(buildSeedData().users.map((u) => User.updateOne({ _id: u._id }, { $set: { status: u.status } })));
 });
 
 describe("seed script", () => {
@@ -595,7 +590,8 @@ describe("credential documents (#19)", () => {
     assert.ok(notes.body.data.some((n) => n.title === "Documents submitted"));
 
     const userAfter = await User.findById(created.body.data.owner);
-    assert.equal(userAfter.status, userBefore.status, "submitting never changes User.status");
+    assert.equal(userBefore.status, "pending");
+    assert.equal(userAfter.status, "pending", "submitting keeps the account pending; only an admin makes it active");
     assertNoLinks((await api("GET", "/api/providers/me", undefined, { cookie: created.cookie })).body);
     assertNoLinks((await admin("GET", `/api/admin/credentials/${id}`)).body);
   });
@@ -640,13 +636,13 @@ describe("credential documents (#19)", () => {
     assert.deepEqual(cloud.destroyed, [{ publicId: oldPublicId, options: { resource_type: "raw", type: "authenticated" } }]);
   });
 
-  test("changing a document after approval goes back to pending; the account status stays", async () => {
+  test("changing a document after approval goes back to pending, and so does the account (#20)", async () => {
     const res = await uploadDocument(PR.GRAND_HALL, "trade_license", PDF);
     assert.equal(res.status, 201);
     assert.equal(res.body.data.status, "pending");
     assert.equal(res.body.data.reviewedAt, null);
     assert.equal(res.body.data.reviewedBy, null);
-    assert.equal((await User.findById(IDS.users.GRAND_HALL)).status, "active", "only the admin's decision (#20) changes it");
+    assert.equal((await User.findById(IDS.users.GRAND_HALL)).status, "pending", "User.status mirrors the credential; only an admin makes it active again");
     const notes = await ownerApi("GET", `/api/providers/${PR.GRAND_HALL}/notifications?unread=true`);
     assert.ok(notes.body.data.some((n) => n.title === "Documents changed"));
     assert.equal((await admin("POST", `/api/admin/credentials/${PR.GRAND_HALL}/approve`)).status, 200, "it is back in the review queue");
@@ -956,25 +952,26 @@ describe("notifications", () => {
 });
 
 describe("admin credential review", () => {
-  test("every admin route requires authentication and a trusted administrator role", async () => {
-    for (const [method, path] of [
+  test("only a logged-in admin: logged out 401; vendor, host and coordinator 403; headers and old tokens ignored", async () => {
+    const coordinator = await registerVendor("coordinator");
+    for (const [method, path, body] of [
       ["GET", "/api/admin/credentials"],
       ["GET", `/api/admin/credentials/${PR.ELYSIAN}`],
-      ["POST", `/api/admin/credentials/${PR.ELYSIAN}/approve`],
-      ["POST", `/api/admin/credentials/${PR.ELYSIAN}/reject`]
+      ["POST", `/api/admin/credentials/${PR.ELYSIAN}/approve`, {}],
+      ["POST", `/api/admin/credentials/${PR.ELYSIAN}/reject`, { reason: "Documents do not match the owner." }]
     ]) {
-      const res = await api(method, path, undefined, { headers: { "x-user-role": "admin" } });
-      assert.equal(res.status, 401, `${method} ${path}`);
-      assert.equal(res.body.error.code, "AUTH_REQUIRED");
-      for (const invalid of ["invalid", expiredToken]) {
-        assert.equal((await api(method, path, undefined, { headers: { authorization: `Bearer ${invalid}` } })).status, 401);
+      const label = `${method} ${path}`;
+      const anonymous = await api(method, path, body, { headers: { "x-user-role": "admin", authorization: "Bearer not-a-real-token-at-all-0000000000000000000" } });
+      assert.equal(anonymous.status, 401, label);
+      assert.equal(anonymous.body.error.code, "AUTH_REQUIRED");
+      for (const cookie of [COOKIES.ELYSIAN, COOKIES.GRAND_HALL, COOKIES.host, coordinator]) {
+        const denied = await api(method, path, body, { cookie, headers: { "x-user-role": "admin" } });
+        assert.equal(denied.status, 403, label);
+        assert.equal(denied.body.error.code, "FORBIDDEN");
       }
-      const denied = await api(method, path, undefined, { headers: { authorization: `Bearer ${providerToken}`, "x-user-role": "admin" } });
-      assert.equal(denied.status, 403);
-      assert.equal(denied.body.error.code, "ADMIN_ONLY");
     }
-    assert.equal((await api("GET", "/api/admin/credentials")).status, 401);
     assert.equal((await Provider.findById(PR.ELYSIAN)).credential.status, "pending");
+    assert.equal(await VerificationLog.countDocuments(), 0);
   });
 
   test("GET lists the pending queue by default and filters by status", async () => {
@@ -997,10 +994,10 @@ describe("admin credential review", () => {
   });
 
   test("approve: only pending credentials, once, and the provider is notified", async () => {
-    const res = await api("POST", `/api/admin/credentials/${PR.ELYSIAN}/approve`, { note: "All good" }, { headers: { ...ADMIN, "x-user-name": "Spoofed" } });
+    const res = await admin("POST", `/api/admin/credentials/${PR.ELYSIAN}/approve`, { note: "All good" }, { headers: { "x-user-name": "Spoofed" } });
     assert.equal(res.status, 200);
     assert.equal(res.body.data.credential.status, "approved");
-    assert.equal(res.body.data.credential.reviewedBy, "Rafi");
+    assert.equal(res.body.data.credential.reviewedBy, String(ADMIN_USER.id), "the admin's user id, not a typed name");
     const notes = await ownerApi("GET", `/api/providers/${PR.ELYSIAN}/notifications?unread=true`);
     assert.ok(notes.body.data.some((n) => n.title === "You are verified"));
 
@@ -1039,6 +1036,210 @@ describe("admin credential review", () => {
     assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
     const provider = await Provider.findById(PR.ELYSIAN);
     assert.equal(provider.notifications.filter((n) => n.type === "credential").length, 2, "submitted + one review");
+  });
+});
+
+describe("verification workflow (#20)", () => {
+  const queue = (query = "") => admin("GET", `/api/admin/credentials${query}`);
+  const decide = (id, decision, body) => admin("POST", `/api/admin/credentials/${id}/${decision}`, body);
+  const REASON = "The registration number does not match.";
+  const userOf = (email) => User.findOne({ email });
+  const uploadProof = (cookie, bytes = PDF, proofType = "orphanage_registration") =>
+    sendForm("/api/coordinator/credential", { fields: { proofType }, field: "file", bytes, type: "application/pdf", name: "registration.pdf", cookie });
+
+  // A new coordinator who uploaded their proof. Returns { cookie, user, id } (id = the queue id).
+  async function pendingCoordinator() {
+    const cookie = await registerVendor("coordinator");
+    const res = await uploadProof(cookie);
+    assert.equal(res.status, 201);
+    const user = await User.findOne({ role: "coordinator" }).sort({ createdAt: -1 });
+    return { cookie, user, id: res.body.data._id };
+  }
+
+  test("a coordinator uploads one private proof and joins the same queue as vendors", async () => {
+    const cookie = await registerVendor("coordinator");
+    const empty = await api("GET", "/api/coordinator/credential", undefined, { cookie });
+    assert.equal(empty.body.data.status, "not_submitted");
+
+    assert.equal((await uploadProof(cookie, EXE)).body.error.code, "FILE_TYPE_NOT_ALLOWED", "a renamed .exe is refused");
+    assert.equal((await uploadProof(cookie, PDF, "selfie")).status, 400);
+    assert.equal((await uploadProof(COOKIES.host)).status, 403, "hosts have nothing to upload here");
+    assert.equal((await uploadProof(null)).status, 401);
+
+    const res = await uploadProof(cookie);
+    assert.equal(res.status, 201);
+    assert.equal(res.body.data.status, "pending");
+    assert.equal(res.body.data.document.fileUrl, `/api/coordinator/credential/${res.body.data._id}/file`);
+    assert.ok(!/cloudinary|publicId|"url"/.test(JSON.stringify(res.body)), "no storage link is returned");
+    assert.equal(cloud.uploads.at(-1).type, "authenticated");
+
+    const all = await queue();
+    assert.deepEqual(all.body.data.map((r) => [r.kind, r.status]), [["vendor", "pending"], ["coordinator", "pending"]]);
+    const row = all.body.data[1];
+    assert.equal(row.id, res.body.data._id);
+    assert.equal(row.coordinatorType, "orphanage");
+    assert.equal((await queue("?type=coordinator")).body.count, 1);
+    assert.deepEqual((await queue("?type=vendor")).body.data.map((r) => r.name), ["Elysian"]);
+    assert.equal((await queue("?type=donor")).status, 400);
+
+    const detail = await admin("GET", `/api/admin/credentials/${row.id}`);
+    assert.equal(detail.status, 200);
+    assert.equal(detail.body.data.kind, "coordinator");
+    assert.equal(detail.body.data.user.coordinatorType, "orphanage");
+    assert.equal(detail.body.data.credential.proofType, "orphanage_registration");
+  });
+
+  test("the proof file opens only for its coordinator and admins", async () => {
+    const { cookie, id } = await pendingCoordinator();
+    const other = await registerVendor("coordinator");
+    globalThis.fetch = async () => new Response(PDF, { status: 200 });
+    const path = `/api/coordinator/credential/${id}/file`;
+    assert.equal((await api("GET", path)).status, 401);
+    for (const who of [other, COOKIES.host, COOKIES.ELYSIAN]) assert.equal((await api("GET", path, undefined, { cookie: who })).status, 403);
+    for (const who of [cookie, COOKIES.admin]) {
+      const res = await realFetch(`${base}${path}`, { headers: { Cookie: `${COOKIE_NAME}=${who}` } });
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get("content-type"), "application/pdf");
+      assert.equal(res.headers.get("cache-control"), "private, no-store");
+    }
+  });
+
+  test("approving a vendor changes both statuses, logs the admin's id and notifies the vendor", async () => {
+    const owner = await userOf("hello@elysian.example.com");
+    assert.equal(owner.status, "pending");
+    const res = await decide(PR.ELYSIAN, "approve", { note: "Looks right." });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.credential.status, "approved");
+    assert.equal(res.body.data.user.status, "active");
+    assert.equal((await Provider.findById(PR.ELYSIAN)).credential.status, "approved");
+    assert.equal((await User.findById(owner._id)).status, "active", "User.status mirrors the credential");
+
+    const logs = await VerificationLog.find({ targetUser: owner._id });
+    assert.equal(logs.length, 1);
+    assert.equal(String(logs[0].admin), String(ADMIN_USER.id));
+    assert.equal(logs[0].decision, "approved");
+    assert.equal(logs[0].reason, "Looks right.");
+    assert.equal(logs[0].previousStatus, "pending");
+    assert.ok(logs[0].decidedAt instanceof Date);
+    assert.equal(res.body.data.history[0].admin.name, "Site Admin");
+
+    const inbox = await as("ELYSIAN")("GET", "/api/notifications");
+    assert.equal(inbox.status, 200);
+    assert.equal(inbox.body.unreadCount, 1);
+    assert.equal(inbox.body.data[0].message, "You are approved.");
+  });
+
+  test("rejecting a coordinator needs a reason, changes both statuses, and resubmitting puts them back in the queue", async () => {
+    const { cookie, user, id } = await pendingCoordinator();
+    assert.equal((await decide(id, "reject", {})).status, 400);
+    assert.equal((await decide(id, "reject", { reason: "   " })).status, 400);
+
+    const res = await decide(id, "reject", { reason: REASON });
+    assert.equal(res.status, 200);
+    assert.equal((await CoordinatorCredential.findById(id)).status, "rejected");
+    assert.equal((await User.findById(user._id)).status, "rejected");
+    const inbox = await api("GET", "/api/notifications", undefined, { cookie });
+    assert.equal(inbox.body.data[0].message, `Rejected: ${REASON}`);
+    assert.equal((await queue("?type=coordinator")).body.count, 0);
+    const mine = await api("GET", "/api/coordinator/credential", undefined, { cookie });
+    assert.equal(mine.body.data.rejectionReason, REASON);
+
+    const again = await uploadProof(cookie, PDF, "organization_letter");
+    assert.equal(again.status, 200);
+    assert.equal(again.body.data.status, "pending");
+    assert.equal(again.body.data.rejectionReason, "");
+    assert.equal((await User.findById(user._id)).status, "pending");
+    assert.equal((await queue("?type=coordinator")).body.data[0].id, id, "back in the queue");
+    assert.equal(cloud.destroyed.length, 1, "the old file is deleted");
+
+    assert.equal((await decide(id, "approve")).status, 200);
+    assert.equal((await User.findById(user._id)).status, "active");
+    assert.deepEqual((await VerificationLog.find({ targetUser: user._id }).sort({ decidedAt: 1 })).map((l) => l.decision), ["rejected", "approved"]);
+  });
+
+  test("a rejected vendor who resubmits is pending again in both places", async () => {
+    await decide(PR.ELYSIAN, "reject", { reason: REASON });
+    const owner = await userOf("hello@elysian.example.com");
+    assert.equal(owner.status, "rejected");
+    for (const type of ["trade_license", "tax_certificate", "food_safety_license"]) await uploadDocument(PR.ELYSIAN, type, PDF);
+    assert.equal((await ownerApi("POST", `/api/providers/${PR.ELYSIAN}/documents/submit`)).status, 200);
+    assert.equal((await User.findById(owner._id)).status, "pending");
+    assert.deepEqual((await queue()).body.data.map((r) => r.name), ["Elysian"]);
+  });
+
+  test("an approved vendor who changes a document is pending in both places, never only one", async () => {
+    await uploadDocument(PR.GRAND_HALL, "trade_license", PDF);
+    assert.equal((await Provider.findById(PR.GRAND_HALL)).credential.status, "pending");
+    assert.equal((await userOf("bookings@grandhall.example.com")).status, "pending");
+  });
+
+  test("two admins deciding at once: one wins, one log entry, one notification", async () => {
+    const { user, id } = await pendingCoordinator();
+    const results = await Promise.all([decide(id, "approve"), decide(id, "reject", { reason: REASON })]);
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+    assert.equal(results.find((r) => r.status === 409).body.error.code, "CREDENTIAL_NOT_PENDING");
+    assert.equal(await VerificationLog.countDocuments({ targetUser: user._id }), 1);
+    assert.equal(await Notification.countDocuments({ user: user._id }), 1);
+    const winner = (await CoordinatorCredential.findById(id)).status;
+    assert.equal((await User.findById(user._id)).status, winner === "approved" ? "active" : "rejected");
+  });
+
+  test("an admin can't review their own account", async () => {
+    const created = await newProvider({ email: "self.review@example.com" });
+    const id = created.body.data._id;
+    for (const type of ["trade_license", "tax_certificate", "food_safety_license"]) await uploadDocument(id, type, PDF);
+    await api("POST", `/api/providers/${id}/documents/submit`, undefined, { cookie: created.cookie });
+    const owner = await User.findById(created.body.data.owner);
+    // The vendor account is promoted to admin (npm run create-admin with the same email).
+    await createAdmin({ name: owner.name, email: owner.email, password: "correct horse" });
+    const selfCookie = await login(owner.email, "correct horse");
+
+    const res = await api("POST", `/api/admin/credentials/${id}/approve`, {}, { cookie: selfCookie });
+    assert.equal(res.status, 403);
+    assert.equal(res.body.error.code, "SELF_REVIEW");
+    assert.equal((await Provider.findById(id)).credential.status, "pending");
+    assert.equal(await VerificationLog.countDocuments(), 0);
+  });
+
+  test("decideVerification: only admins, pending by default, and #21 can reject an approved account", async () => {
+    const { decideVerification } = require("../utils/verification");
+    const adminUser = await User.findById(ADMIN_USER.id);
+    const grandHall = await userOf("bookings@grandhall.example.com");
+    await assert.rejects(decideVerification(grandHall, "rejected", REASON, adminUser), { code: "CREDENTIAL_NOT_PENDING" });
+    await assert.rejects(decideVerification(grandHall, "rejected", REASON, grandHall), { code: "FORBIDDEN" });
+    await assert.rejects(decideVerification(adminUser, "approved", "", adminUser), { code: "SELF_REVIEW" });
+    await assert.rejects(decideVerification(await User.findOne({ role: "host" }), "approved", "", adminUser), { code: "NOT_REVIEWABLE" });
+
+    await decideVerification(grandHall, "rejected", "Health certificate expired.", adminUser, { from: ["pending", "approved"] });
+    assert.equal((await Provider.findById(PR.GRAND_HALL)).credential.status, "rejected");
+    assert.equal((await User.findById(grandHall._id)).status, "rejected");
+    assert.equal((await VerificationLog.findOne({ targetUser: grandHall._id })).previousStatus, "approved");
+    assert.equal((await api("GET", `/api/providers/${PR.GRAND_HALL}`)).status, 404, "hosts no longer see it");
+  });
+
+  test("notifications: each user sees and marks only their own", async () => {
+    const { notify } = require("../utils/notify");
+    const elysian = await userOf("hello@elysian.example.com");
+    const grandHall = await userOf("bookings@grandhall.example.com");
+    const mine = await notify(elysian._id, "  First  ");
+    await notify(elysian._id, "Second");
+    const theirs = await notify(grandHall._id, "Not yours");
+    assert.equal(mine.message, "First");
+
+    assert.equal((await api("GET", "/api/notifications")).status, 401);
+    const list = await as("ELYSIAN")("GET", "/api/notifications");
+    assert.deepEqual(list.body.data.map((n) => n.message), ["Second", "First"]);
+
+    const marked = await as("ELYSIAN")("PUT", "/api/notifications/read", { ids: [String(mine._id), String(theirs._id)] });
+    assert.equal(marked.status, 200);
+    assert.equal(marked.body.updated, 1, "someone else's id is ignored");
+    assert.equal(marked.body.unreadCount, 1);
+    assert.equal((await Notification.findById(theirs._id)).read, false);
+    assert.equal((await as("ELYSIAN")("GET", "/api/notifications?unread=true")).body.count, 1);
+    assert.equal((await as("ELYSIAN")("PUT", "/api/notifications/read", { all: true })).body.unreadCount, 0);
+    assert.equal((await as("ELYSIAN")("PUT", "/api/notifications/read", {})).status, 400);
+    assert.equal((await as("ELYSIAN")("PUT", "/api/notifications/read", { ids: ["nope"] })).status, 400);
+    await assert.rejects(notify(null, "x"));
   });
 });
 

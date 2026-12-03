@@ -4,7 +4,6 @@ const providers = require("../../controllers/providerController");
 const admin = require("../../controllers/providerAdminController");
 const search = require("../../controllers/providerSearchController");
 
-const { authenticate } = require("../../middleware/authenticate");
 const { receiveFile } = require("../../utils/upload");
 const { requireRole } = require("../../middleware/requireAuth");
 // owner: the logged-in vendor who owns :id (else 403). visible: approved, or seen by its owner/an admin (else 404).
@@ -54,11 +53,13 @@ router.put("/providers/:id/availability/shifts/:shift", owner, asyncHandler(prov
 router.get("/providers/:id/notifications", owner, asyncHandler(providers.listNotifications));
 router.put("/providers/:id/notifications", owner, asyncHandler(providers.updateNotifications));
 
-// Admin credential review with a verified bearer principal
-router.get("/admin/credentials", authenticate, admin.requireAdmin, asyncHandler(admin.listCredentials));
-router.get("/admin/credentials/:providerId", authenticate, admin.requireAdmin, asyncHandler(admin.getCredential));
-router.post("/admin/credentials/:providerId/approve", authenticate, admin.requireAdmin, asyncHandler(admin.approveCredential));
-router.post("/admin/credentials/:providerId/reject", authenticate, admin.requireAdmin, asyncHandler(admin.rejectCredential));
+// Admin review queue (#20): vendors and coordinators. Logged-in admins only (401 / 403 otherwise).
+// :providerId is the `id` from the queue: a provider id or a coordinator credential id.
+const adminOnly = requireRole("admin");
+router.get("/admin/credentials", adminOnly, asyncHandler(admin.listCredentials));
+router.get("/admin/credentials/:providerId", adminOnly, asyncHandler(admin.getCredential));
+router.post("/admin/credentials/:providerId/approve", adminOnly, asyncHandler(admin.approveCredential));
+router.post("/admin/credentials/:providerId/reject", adminOnly, asyncHandler(admin.rejectCredential));
 
 // Location lookup and provider matching
 router.get("/locations/search", asyncHandler(search.searchLocations));

@@ -1,10 +1,9 @@
-const { Readable } = require("node:stream");
-const { pipeline } = require("node:stream/promises");
 const mongoose = require("mongoose");
 const Provider = require("../models/Provider");
 const { ApiError } = require("../utils/apiResponse");
 const { canSeeEverything } = require("../middleware/providerAccess");
-const { uploadFile, deleteFile, fetchPrivateFile, IMAGE_TYPES } = require("../utils/upload");
+const { uploadFile, deleteFile, sendPrivateFile, IMAGE_TYPES } = require("../utils/upload");
+const { markForReview } = require("../utils/verification");
 
 const {
   CATEGORIES,
@@ -398,8 +397,9 @@ function markPending(provider, now) {
 // POST /api/providers/:id/documents   multipart/form-data: "type" + one file in "file" (owner only)
 // PDF, JPG or PNG (checked from the file's bytes), at most 4 MB, stored privately in Cloudinary.
 // One document per type: uploading a type again replaces it and deletes the old file.
-// Changing a document of an approved provider sends it back to review (pending). Otherwise the
-// status stays until the vendor presses "Submit for review". User.status is never touched here.
+// Changing a document of an approved provider sends it back to review: the credential and the
+// account (User.status, #20) both become pending. Otherwise nothing changes until the vendor presses
+// "Submit for review". A vendor can never make themselves approved.
 async function submitDocument(req, res) {
   const type = isPlainObject(req.body) ? req.body.type : undefined;
   if (!DOCUMENT_TYPES.includes(type)) throw bad(`type must be one of: ${DOCUMENT_TYPES.join(", ")}.`);
@@ -440,6 +440,7 @@ async function submitDocument(req, res) {
     await deleteFile(stored.publicId, stored.resourceType, stored.deliveryType); // nothing points to it
     throw error;
   }
+  if (status === "approved") await markForReview(provider.owner);
   if (oldFile) await deleteFile(oldFile.publicId, oldFile.resourceType, oldFile.deliveryType);
 
   res.status(old ? 200 : 201).json({
@@ -450,8 +451,8 @@ async function submitDocument(req, res) {
 }
 
 // POST /api/providers/:id/documents/submit   (owner only) needs every required document.
-// not_submitted or rejected -> pending, submittedAt = now. User.status is not changed here; only the
-// admin's decision (#20) changes the account status.
+// not_submitted or rejected -> pending, submittedAt = now, and User.status -> pending too (#20), so a
+// rejected vendor shows in the admin queue again. Only the admin's decision makes anyone active.
 async function submitForReview(req, res) {
   const provider = await findProvider(req.params.id);
   const { status } = provider.credential;
@@ -469,6 +470,7 @@ async function submitForReview(req, res) {
     "Your documents are waiting for admin review."
   );
   await provider.save();
+  await markForReview(provider.owner);
   res.json({ success: true, message: "Documents submitted for review.", data: credentialView(provider) });
 }
 
@@ -482,24 +484,7 @@ async function getDocumentFile(req, res) {
   if (!doc.publicId) {
     throw new ApiError(404, "DOCUMENT_FILE_UNAVAILABLE", "This document was sent as a link before file uploads existed. Upload the file again.");
   }
-
-  const upstream = await fetchPrivateFile(doc);
-  const fileName = doc.fileName || `${doc.type}.${doc.format || "file"}`;
-  res.set({
-    "Content-Type": doc.mimeType || "application/octet-stream",
-    "Content-Disposition": `inline; filename="${fileName.replace(/[^\x20-\x7e]|"/g, "_")}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
-    "Cache-Control": "private, no-store",
-    "X-Content-Type-Options": "nosniff"
-  });
-  const length = upstream.headers.get("content-length");
-  if (length) res.set("Content-Length", length);
-  try {
-    await pipeline(Readable.fromWeb(upstream.body), res);
-  } catch {
-    // The download broke off half way: the headers are sent, so just close the connection.
-    console.error("Credential document download interrupted.");
-    res.destroy();
-  }
+  await sendPrivateFile(res, { ...doc.toObject(), fileName: doc.fileName || `${doc.type}.${doc.format || "file"}` });
 }
 
 // ================= Photos =================
@@ -932,6 +917,7 @@ module.exports = {
     profileView,
     publicView,
     credentialView,
+    cleanFileName,
     notify,
     dayAvailability,
     escapeRegex
