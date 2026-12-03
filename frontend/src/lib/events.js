@@ -100,3 +100,42 @@ export function plannedQuantityFor(portionPerGuest, headcount, continuous) {
 export function roundMoney(amount) {
   return Math.round(amount * 100) / 100
 }
+
+// ---------- Invitation (#12). Must match backend/models/Event.js and renderInvitation() ----------
+
+export const INVITATION_TEMPLATES = [
+  { value: 'classic', label: 'Classic', description: 'Centered, elegant serif text with a gold border' },
+  { value: 'floral', label: 'Floral', description: 'Soft rose colours with a flower trim' },
+  { value: 'modern', label: 'Modern', description: 'Bold heading on a dark band' },
+  { value: 'minimal', label: 'Minimal', description: 'Plain and simple' },
+]
+
+// What {guest}, {title}, … in the message turn into.
+export const PLACEHOLDERS = [
+  { key: 'guest', label: "Guest's name" },
+  { key: 'title', label: 'Event title' },
+  { key: 'date', label: 'Date and time' },
+  { key: 'venue', label: 'Venue' },
+  { key: 'deadline', label: 'RSVP deadline' },
+]
+
+export const INVITATION_MESSAGE_MIN = 10
+export const INVITATION_MESSAGE_MAX = 1000
+
+// Placeholders in a message that aren't on the list (the server refuses those).
+export function unknownPlaceholders(message) {
+  const known = PLACEHOLDERS.map((p) => p.key)
+  return [...new Set([...message.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).filter((key) => !known.includes(key)))]
+}
+
+// The message as guests will read it, the way the server fills it in.
+export function renderInvitationMessage(message, { guest = 'Guest', title, eventDate, venue, rsvpDeadline }) {
+  const values = {
+    guest,
+    title,
+    date: eventDate ? formatDhaka(eventDate) : '',
+    venue,
+    deadline: rsvpDeadline ? formatDhaka(rsvpDeadline) : '',
+  }
+  return message.replace(/\{(\w+)\}/g, (match, key) => (key in values ? values[key] : match))
+}

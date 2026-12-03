@@ -9,6 +9,7 @@ import EditEventPage from './pages/EditEventPage.jsx'
 import EditFoodRequestPage from './pages/EditFoodRequestPage.jsx'
 import EventDetailsPage from './pages/EventDetailsPage.jsx'
 import FoodRequestDetailsPage from './pages/FoodRequestDetailsPage.jsx'
+import GuestListPage from './pages/GuestListPage.jsx'
 import HomePage from './pages/HomePage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import MyEventsPage from './pages/MyEventsPage.jsx'
@@ -18,6 +19,7 @@ import NewFoodListingPage from './pages/NewFoodListingPage.jsx'
 import NewFoodRequestPage from './pages/NewFoodRequestPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
 import RegisterPage from './pages/RegisterPage.jsx'
+import InvitationEditorPage from './pages/InvitationEditorPage.jsx'
 import InvitationPage from './pages/InvitationPage.jsx'
 
 // Add each page here. Keep one file per page in src/pages/.
@@ -39,6 +41,8 @@ export default function App() {
             <Route path="/events/new" element={<HostOnly><NewEventPage /></HostOnly>} />
             <Route path="/events/:id" element={<HostOnly><EventDetailsPage /></HostOnly>} />
             <Route path="/events/:id/edit" element={<HostOnly><EditEventPage /></HostOnly>} />
+        <Route path="/events/:id/invitation" element={<HostOnly><InvitationEditorPage /></HostOnly>} />
+        <Route path="/events/:id/guests" element={<HostOnly><GuestListPage /></HostOnly>} />
             {/* Surplus food (#24): donors and hosts only. */}
             <Route path="/food/new" element={<FoodPosterOnly><NewFoodListingPage /></FoodPosterOnly>} />
             <Route path="/food/mine" element={<FoodPosterOnly><MyFoodListingsPage /></FoodPosterOnly>} />
