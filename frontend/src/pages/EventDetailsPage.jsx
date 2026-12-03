@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import ConfirmDialog from '../components/ConfirmDialog.jsx'
 import { DietarySummaryCard, MenuDiets } from '../components/DietarySection.jsx'
+import MenuBudget from '../components/MenuBudget.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
 import { useDietaryTags } from '../lib/dietaryTags.js'
@@ -136,6 +137,12 @@ export default function EventDetailsPage() {
           </div>
         </section>
       )}
+
+      <MenuBudget
+        event={event}
+        locked={locked}
+        onSaved={(updated, message) => { setEvent(updated); setNotice(message) }}
+      />
 
       <DietarySummaryCard summary={event.dietarySummary} hasMenu={event.menu.length > 0} />
       <MenuDiets

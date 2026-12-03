@@ -70,3 +70,33 @@ export function eventFormValues(event, { organizerName = '' } = {}) {
     customDietaryTags: [...(event.customDietaryTags || [])],
   }
 }
+
+// ---------- Menu and budget (#10). Must match backend/models/Event.js and quantityFor() ----------
+
+export const MENU_CATEGORIES = [
+  { value: 'main', label: 'Main' },
+  { value: 'side', label: 'Side' },
+  { value: 'dessert', label: 'Dessert' },
+  { value: 'drink', label: 'Drink' },
+  { value: 'snack', label: 'Snack' },
+]
+export const MENU_CATEGORY_LABELS = Object.fromEntries(MENU_CATEGORIES.map((c) => [c.value, c.label]))
+export const MAX_MENU_ITEMS = 30
+export const MAX_UNIT_PRICE = 100000000
+
+// At most 10 kg, 10 litres or 10 items per guest; g and ml are counted in thousands (10,000 g).
+export function maxPortionPerGuest(unit) {
+  return unit === 'g' || unit === 'ml' ? 10000 : 10
+}
+
+// How much to prepare for `headcount` guests, rounded up the way the server does it:
+// tenths for units that take decimals (kg, litre, …), whole numbers for counted ones (plate, piece, …).
+export function plannedQuantityFor(portionPerGuest, headcount, continuous) {
+  const raw = Number((portionPerGuest * headcount).toFixed(6))
+  return continuous ? Math.ceil(raw * 10) / 10 : Math.ceil(raw)
+}
+
+// Taka with paisa kept to two places.
+export function roundMoney(amount) {
+  return Math.round(amount * 100) / 100
+}
