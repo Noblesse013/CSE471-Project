@@ -5,10 +5,9 @@ const Event = require("../models/Event");
 const { ApiError } = require("../utils/apiResponse");
 const { CONTINUOUS_UNITS, UNITS } = require("../utils/units");
 const { normalizeDietaryTags } = require("../utils/dietaryTags");
+const { readLocation } = require("../utils/location");
 const {
   fail,
-  withPrefix,
-  isPlainObject,
   requireObjectBody,
   rejectUnknownFields,
   readString,
@@ -40,23 +39,6 @@ function readDietaryTags(body) {
   return tags;
 }
 
-function readLocation(body, required) {
-  const value = body.pickupLocation;
-  if (value === undefined || value === null) {
-    if (required) fail("pickupLocation is required: { address, lat, lon }.");
-    return undefined;
-  }
-  if (!isPlainObject(value)) fail("pickupLocation must be an object: { address, lat, lon }.");
-  return withPrefix("pickupLocation", () => {
-    rejectUnknownFields(value, ["address", "lat", "lon"]);
-    return {
-      address: readString(value, "address", { required: true, min: 5, max: 300 }),
-      lat: readNumber(value, "lat", { required: true, min: -90, max: 90 }),
-      lon: readNumber(value, "lon", { required: true, min: -180, max: 180 })
-    };
-  });
-}
-
 // Reads the fields that were sent. On create every required field must be there.
 function readFields(body, { creating }) {
   const fields = {
@@ -65,7 +47,7 @@ function readFields(body, { creating }) {
     quantity: readNumber(body, "quantity", { required: creating, positive: true, max: MAX_QUANTITY }),
     unit: readEnum(body, "unit", UNITS, { required: creating }),
     dietaryTags: readDietaryTags(body),
-    pickupLocation: readLocation(body, creating),
+    pickupLocation: readLocation(body, "pickupLocation", { required: creating }),
     pickupStart: readDate(body, "pickupStart", { required: creating }),
     pickupEnd: readDate(body, "pickupEnd", { required: creating })
   };

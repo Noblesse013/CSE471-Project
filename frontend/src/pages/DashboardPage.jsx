@@ -1,7 +1,7 @@
 import { Link, Navigate } from 'react-router-dom'
 import { useAuth } from '../auth/auth-context.js'
 import SessionCheckError from '../components/SessionCheckError.jsx'
-import { canPostFood } from '../lib/food.js'
+import { canPostFood, canRequestFood } from '../lib/food.js'
 import { ROLE_LABELS } from '../lib/roles.js'
 
 // Placeholder for /dashboard/<role>, where login sends each role. Each feature replaces its own dashboard.
@@ -37,6 +37,22 @@ export default function DashboardPage() {
         >
           Post surplus food
         </Link>
+      )}
+      {canRequestFood(user) && (
+        <div className="mt-6 flex flex-wrap gap-3">
+          <Link
+            to="/food/requests/new"
+            className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800"
+          >
+            Request food
+          </Link>
+          <Link
+            to="/food/requests"
+            className="rounded-md border border-emerald-300 px-4 py-2 text-sm font-medium text-emerald-800 hover:bg-emerald-50"
+          >
+            My requests
+          </Link>
+        </div>
       )}
       <p className="mt-6 text-gray-600">This dashboard is coming soon.</p>
     </main>

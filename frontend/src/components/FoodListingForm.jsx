@@ -3,9 +3,11 @@ import { useDietaryTags } from '../lib/dietaryTags.js'
 import { fieldErrorFrom } from '../lib/fieldErrors.js'
 import { formatDhaka, fromDhakaInput, toDhakaInput } from '../lib/events.js'
 import { newClientRequestId, unitTakesDecimals, useFoodUnits } from '../lib/food.js'
+import { locationErrors } from '../lib/location.js'
 import ConfirmDialog from './ConfirmDialog.jsx'
 import DietaryTagPicker from './DietaryTagPicker.jsx'
 import FormField from './FormField.jsx'
+import LocationFields from './LocationFields.jsx'
 import SelectField from './SelectField.jsx'
 
 const MAX_QUANTITY = 10000
@@ -47,16 +49,7 @@ function validate(values, units, requiresEvent) {
   }
   if (!values.unit) errors.unit = 'Choose a unit.'
 
-  const address = values.address.trim()
-  if (address.length < 5 || address.length > 300) errors.address = 'Address must be 5 to 300 characters.'
-  const lat = Number(values.lat)
-  if (!values.lat.trim() || !Number.isFinite(lat) || lat < -90 || lat > 90) {
-    errors.lat = 'Latitude must be a number from -90 to 90.'
-  }
-  const lon = Number(values.lon)
-  if (!values.lon.trim() || !Number.isFinite(lon) || lon < -180 || lon > 180) {
-    errors.lon = 'Longitude must be a number from -180 to 180.'
-  }
+  Object.assign(errors, locationErrors(values))
 
   if (!values.pickupStart) errors.pickupStart = 'Choose when pickup starts.'
   if (!values.pickupEnd) errors.pickupEnd = 'Choose when pickup ends.'
@@ -99,7 +92,6 @@ export default function FoodListingForm({
   const [errors, setErrors] = useState({})
   const [message, setMessage] = useState(null)
   const [saving, setSaving] = useState(false)
-  const [locating, setLocating] = useState(false)
   const [earliest] = useState(() => toDhakaInput(new Date()))
   // #25 One id per form, reused on retries so the backend can spot a double-click.
   const [clientRequestId] = useState(() => newClientRequestId())
@@ -116,31 +108,6 @@ export default function FoodListingForm({
     setErrors((current) => ({ ...current, [name]: undefined }))
   }
   const update = (event) => set(event.target.name, event.target.value)
-
-  function locateMe() {
-    if (!navigator.geolocation) {
-      setMessage({ text: 'This browser cannot find your location. Type the latitude and longitude instead.' })
-      return
-    }
-    setLocating(true)
-    setMessage(null)
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        setValues((current) => ({
-          ...current,
-          lat: position.coords.latitude.toFixed(6),
-          lon: position.coords.longitude.toFixed(6),
-        }))
-        setErrors((current) => ({ ...current, lat: undefined, lon: undefined }))
-        setLocating(false)
-      },
-      () => {
-        setMessage({ text: "Couldn't get your location. Type the latitude and longitude instead." })
-        setLocating(false)
-      },
-      { enableHighAccuracy: true, timeout: 10000 },
-    )
-  }
 
   function showError(error) {
     const fieldError = fieldErrorFrom(error, FIELDS)
@@ -250,34 +217,19 @@ export default function FoodListingForm({
           error={errors.dietaryTags}
         />
 
-        <fieldset className="space-y-3">
-          <legend className="text-sm font-medium text-gray-800">Where and when can it be picked up?</legend>
-          <FormField
-            label="Pickup address" name="address" value={values.address} onChange={update} error={errors.address}
-            placeholder="e.g. House 12, Road 5, Gulshan, Dhaka" maxLength={300}
-          />
-          <div className="grid gap-5 sm:grid-cols-2">
-            <FormField
-              label="Latitude" name="lat" type="number" inputMode="decimal" step="any"
-              value={values.lat} onChange={update} error={errors.lat} placeholder="23.7925"
-            />
-            <FormField
-              label="Longitude" name="lon" type="number" inputMode="decimal" step="any"
-              value={values.lon} onChange={update} error={errors.lon} placeholder="90.4078"
-            />
-          </div>
-          <button
-            type="button"
-            onClick={locateMe}
-            disabled={locating}
-            className="text-sm font-medium text-emerald-700 hover:underline disabled:opacity-60"
-          >
-            {locating ? 'Finding your location…' : 'Use my current location'}
-          </button>
-          <p className="text-xs text-gray-500">
-            Latitude and longitude let coordinators see how far away the food is. The examples are Gulshan, Dhaka.
-          </p>
-        </fieldset>
+        <LocationFields
+          legend="Where and when can it be picked up?"
+          addressLabel="Pickup address"
+          addressPlaceholder="e.g. House 12, Road 5, Gulshan, Dhaka"
+          hint="Latitude and longitude let coordinators see how far away the food is. The examples are Gulshan, Dhaka."
+          values={values}
+          errors={errors}
+          onChange={update}
+          onLocate={(lat, lon) => {
+            setValues((current) => ({ ...current, lat, lon }))
+            setErrors((current) => ({ ...current, lat: undefined, lon: undefined }))
+          }}
+        />
 
         <div className="grid gap-5 sm:grid-cols-2">
           <FormField

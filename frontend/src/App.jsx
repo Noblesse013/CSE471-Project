@@ -1,16 +1,21 @@
 import { Route, Routes } from 'react-router-dom'
 import AuthProvider from './auth/AuthProvider.jsx'
 import FoodPosterOnly from './components/FoodPosterOnly.jsx'
+import FoodRequesterOnly from './components/FoodRequesterOnly.jsx'
 import HostOnly from './components/HostOnly.jsx'
 import Navbar from './components/Navbar.jsx'
 import DashboardPage from './pages/DashboardPage.jsx'
 import EditEventPage from './pages/EditEventPage.jsx'
+import EditFoodRequestPage from './pages/EditFoodRequestPage.jsx'
 import EventDetailsPage from './pages/EventDetailsPage.jsx'
+import FoodRequestDetailsPage from './pages/FoodRequestDetailsPage.jsx'
 import HomePage from './pages/HomePage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import MyEventsPage from './pages/MyEventsPage.jsx'
+import MyFoodRequestsPage from './pages/MyFoodRequestsPage.jsx'
 import NewEventPage from './pages/NewEventPage.jsx'
 import NewFoodListingPage from './pages/NewFoodListingPage.jsx'
+import NewFoodRequestPage from './pages/NewFoodRequestPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
 import RegisterPage from './pages/RegisterPage.jsx'
 import InvitationPage from './pages/InvitationPage.jsx'
@@ -36,6 +41,11 @@ export default function App() {
             <Route path="/events/:id/edit" element={<HostOnly><EditEventPage /></HostOnly>} />
             {/* Surplus food (#24): donors and hosts only. */}
             <Route path="/food/new" element={<FoodPosterOnly><NewFoodListingPage /></FoodPosterOnly>} />
+            {/* Food requests (#26): approved coordinators only. */}
+            <Route path="/food/requests" element={<FoodRequesterOnly><MyFoodRequestsPage /></FoodRequesterOnly>} />
+            <Route path="/food/requests/new" element={<FoodRequesterOnly><NewFoodRequestPage /></FoodRequesterOnly>} />
+            <Route path="/food/requests/:id" element={<FoodRequesterOnly><FoodRequestDetailsPage /></FoodRequesterOnly>} />
+            <Route path="/food/requests/:id/edit" element={<FoodRequesterOnly><EditFoodRequestPage /></FoodRequesterOnly>} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </div>
