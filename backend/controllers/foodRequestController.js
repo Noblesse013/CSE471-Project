@@ -1,7 +1,11 @@
 // #26 Submit food requests: an approved coordinator creates, lists, views, edits and cancels
 // their own requests. The route only lets approved coordinators in (requireFoodRequester, #23).
+// #27 Matching: the ranked food posts for one of their requests.
 const mongoose = require("mongoose");
 const FoodRequest = require("../models/FoodRequest");
+const FoodListing = require("../models/FoodListing");
+const { toPublic: listingToPublic } = require("./foodListingController");
+const { SKIP_REASONS, comparableUnits, maxDistanceKm, rankMatches } = require("../utils/matching");
 const { ApiError } = require("../utils/apiResponse");
 const { CONTINUOUS_UNITS, UNITS } = require("../utils/units");
 const { normalizeDietaryTags } = require("../utils/dietaryTags");
@@ -185,4 +189,34 @@ async function cancelRequest(req, res) {
   res.json({ success: true, data: toPublic(saved, now) });
 }
 
-module.exports = { createRequest, listMyRequests, getRequest, updateRequest, cancelRequest, toPublic, findOwnRequest };
+// GET /api/food-requests/:id/matches  (#27)
+// The food posts that suit this request, best first, each with the reasons it matched.
+// `skipped` counts the open posts left out by each hard filter, so an empty list can be explained.
+async function listMatches(req, res) {
+  const now = new Date();
+  const request = await findOwnRequest(req.params.id, req.user);
+  const status = shownStatus(request, now);
+  if (!FoodRequest.OPEN_STATUSES.includes(status)) {
+    throw new ApiError(409, "REQUEST_CLOSED", `This request is ${status}, so no food is suggested for it.`);
+  }
+
+  // Only posts that are still open can match; the rest of the rules are in utils/matching.js.
+  const listings = await FoodListing.find({
+    status: { $in: FoodListing.ACTIVE_STATUSES },
+    remainingQuantity: { $gt: 0 },
+    pickupEnd: { $gt: now },
+    unit: { $in: comparableUnits(request.unit, UNITS) }
+  });
+  const maxKm = maxDistanceKm();
+  const { matches, skipped } = rankMatches(listings, request, { now, maxKm });
+
+  res.json({
+    success: true,
+    count: matches.length,
+    maxDistanceKm: maxKm,
+    data: matches.map((match) => ({ ...match, listing: listingToPublic(match.listing, now) })),
+    skipped: Object.entries(skipped).map(([reason, count]) => ({ reason, count, message: SKIP_REASONS[reason] }))
+  });
+}
+
+module.exports = { createRequest, listMyRequests, getRequest, updateRequest, cancelRequest, listMatches, toPublic, findOwnRequest };
