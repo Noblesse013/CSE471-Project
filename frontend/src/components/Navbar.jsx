@@ -3,6 +3,7 @@ import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/auth-context.js'
 import { canPostFood } from '../lib/food.js'
 import { ROLE_LABELS } from '../lib/roles.js'
+import NotificationBell from './NotificationBell.jsx'
 
 const linkClass = ({ isActive }) => `rounded-md px-2 py-2 text-sm font-medium sm:px-3 ${
   isActive ? 'bg-emerald-50 text-emerald-800' : 'text-gray-700 hover:bg-gray-100'
@@ -42,6 +43,7 @@ export default function Navbar() {
               <>
                 <NavLink to={`/dashboard/${user.role}`} className={linkClass}>Dashboard</NavLink>
                 {canPostFood(user) && <NavLink to="/food/new" className={linkClass}>Post food</NavLink>}
+                <NotificationBell />
                 <span className="hidden px-2 text-sm text-gray-600 md:inline">
                   {user.name}
                   <span className="ml-1 text-xs text-gray-500">· {ROLE_LABELS[user.role] || user.role}</span>

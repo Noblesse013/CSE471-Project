@@ -20,6 +20,10 @@ import NewProviderPage from './pages/NewProviderPage.jsx'
 import EditProviderPage from './pages/EditProviderPage.jsx'
 import ProviderProfilePage from './pages/ProviderProfilePage.jsx'
 import BusinessDocumentsPage from './pages/BusinessDocumentsPage.jsx'
+import RoleOnly from './components/RoleOnly.jsx'
+import AdminDashboardPage from './pages/AdminDashboardPage.jsx'
+import AdminReviewPage from './pages/AdminReviewPage.jsx'
+import CoordinatorProofPage from './pages/CoordinatorProofPage.jsx'
 
 // Add each page here. Keep one file per page in src/pages/.
 export default function App() {
@@ -36,6 +40,7 @@ export default function App() {
             {/* After login the backend sends each role to /dashboard/<role>. */}
             <Route path="/dashboard/host" element={<HostOnly><MyEventsPage /></HostOnly>} />
             <Route path="/dashboard/vendor" element={<VendorOnly><VendorDashboardPage /></VendorOnly>} />
+            <Route path="/dashboard/admin" element={<RoleOnly role="admin"><AdminDashboardPage /></RoleOnly>} />
             <Route path="/dashboard/:role" element={<DashboardPage />} />
             {/* Events (#9): hosts only. */}
             <Route path="/events/new" element={<HostOnly><NewEventPage /></HostOnly>} />
@@ -49,6 +54,9 @@ export default function App() {
             {/* Business documents (#19): private, the vendor's own. */}
             <Route path="/vendor/documents" element={<VendorOnly><BusinessDocumentsPage /></VendorOnly>} />
             <Route path="/providers/:id" element={<ProviderProfilePage />} />
+            {/* Verification (#20): admins review; coordinators upload their proof. */}
+            <Route path="/admin/review/:id" element={<RoleOnly role="admin"><AdminReviewPage /></RoleOnly>} />
+            <Route path="/coordinator/proof" element={<RoleOnly role="coordinator"><CoordinatorProofPage /></RoleOnly>} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </div>

@@ -32,6 +32,11 @@ export const DOCUMENT_TYPE_LABELS = {
 export const DOCUMENT_FILE_TYPES = ['application/pdf', 'image/jpeg', 'image/png']
 export const MAX_DOCUMENT_BYTES = 4 * 1024 * 1024
 
+// 3500000 -> "3.3 MB", 20000 -> "20 KB"
+export function fileSizeLabel(bytes) {
+  return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
+}
+
 // Photos: same limits as the backend (utils/upload.js and Provider.photos).
 export const MAX_PHOTOS = 6
 export const MAX_PHOTO_BYTES = 2 * 1024 * 1024

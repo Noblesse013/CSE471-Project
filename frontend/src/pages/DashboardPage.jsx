@@ -30,6 +30,14 @@ export default function DashboardPage() {
           Your account wasn&apos;t approved. Please contact an admin.
         </p>
       )}
+      {user.role === 'coordinator' && (
+        <Link
+          to="/coordinator/proof"
+          className="mt-6 mr-3 inline-block rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-800 hover:bg-gray-50"
+        >
+          Verification documents
+        </Link>
+      )}
       {canPostFood(user) && (
         <Link
           to="/food/new"

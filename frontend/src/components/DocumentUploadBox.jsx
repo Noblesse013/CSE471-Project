@@ -1,10 +1,8 @@
 import { useState } from 'react'
 import { API_URL, api } from '../lib/api.js'
 import { formatDhaka } from '../lib/events.js'
-import { DOCUMENT_FILE_TYPES, MAX_DOCUMENT_BYTES } from '../lib/providers.js'
+import { DOCUMENT_FILE_TYPES, MAX_DOCUMENT_BYTES, fileSizeLabel as sizeLabel } from '../lib/providers.js'
 import ConfirmDialog from './ConfirmDialog.jsx'
-
-const sizeLabel = (bytes) => (bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`)
 
 // One business document (#19): what is uploaded now (name, time, View) and a picker to upload or
 // replace it. Files go to POST /api/providers/:id/documents and are stored privately; "View" opens
