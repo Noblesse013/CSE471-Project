@@ -13,6 +13,7 @@ import NewEventPage from './pages/NewEventPage.jsx'
 import NewFoodListingPage from './pages/NewFoodListingPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
 import RegisterPage from './pages/RegisterPage.jsx'
+import InvitationEditorPage from './pages/InvitationEditorPage.jsx'
 import InvitationPage from './pages/InvitationPage.jsx'
 
 // Add each page here. Keep one file per page in src/pages/.
@@ -34,6 +35,7 @@ export default function App() {
             <Route path="/events/new" element={<HostOnly><NewEventPage /></HostOnly>} />
             <Route path="/events/:id" element={<HostOnly><EventDetailsPage /></HostOnly>} />
             <Route path="/events/:id/edit" element={<HostOnly><EditEventPage /></HostOnly>} />
+        <Route path="/events/:id/invitation" element={<HostOnly><InvitationEditorPage /></HostOnly>} />
             {/* Surplus food (#24): donors and hosts only. */}
             <Route path="/food/new" element={<FoodPosterOnly><NewFoodListingPage /></FoodPosterOnly>} />
             <Route path="*" element={<NotFoundPage />} />
