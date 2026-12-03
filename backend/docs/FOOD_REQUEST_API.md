@@ -1,4 +1,4 @@
-# Food requests API (#26, #27)
+# Food requests API (#26, #27, #28)
 
 An **approved coordinator** (an orphanage or a street outreach group) asks for food.
 Mounted at `/api/food-requests`. Every route needs login, and only coordinators an admin approved (`status: "active"`) get in (`requireFoodRequester`, #23).
@@ -11,6 +11,9 @@ Mounted at `/api/food-requests`. Every route needs login, and only coordinators 
 | PATCH | `/api/food-requests/:id` | Edit, only while `pending` |
 | POST | `/api/food-requests/:id/cancel` | Cancel, only while `pending`. Body: `{ "reason": "..." }` (optional) |
 | GET | `/api/food-requests/:id/matches` | Food posts that suit this request, best first (#27) |
+| POST | `/api/food-listings/:id/reserve` | Reserve food from a post for one of my requests (#28) |
+| GET | `/api/reservations/mine?requestId=…&status=active` | My reservations, newest first, each with its post (#28) |
+| POST | `/api/reservations/:id/cancel` | Cancel a reservation; the food goes back to the post (#28) |
 
 ## Asking for food
 ```json
@@ -72,6 +75,27 @@ Edit and cancel only work while the request is **pending**. Once food is reserve
 - `skipped` counts the open posts each filter left out, so the page can explain an empty list.
 - The list can be a moment out of date: someone else may reserve first. Reserving (#28) checks again.
 
+## Reserving food (#28)
+```json
+POST /api/food-listings/<postId>/reserve
+{ "requestId": "<one of my open requests>", "quantity": 10 }
+```
+- `quantity` is in the **post's** unit (whole numbers for counted units). It may be at most what's left on the post, and at most what the request still needs. 500 g on a kg request counts as 0.5 kg.
+- The post must still suit the request: the same `checkMatch()` as the suggestions. Expired posts can't be reserved.
+- The answer has the new `reservation`, the `listing` (with `remainingQuantity` and `reservedQuantity`) and the `request` (with `reservedQuantity` and `stillNeeded`).
+- Statuses update on their own. A post becomes `partially_reserved`, then `reserved` at 0 left. A request becomes `matched`, which locks it against edits (#26).
+
+**Never over-reserved, even at the same moment.** Each step is **one conditional database update**, never "read, check, save":
+1. Add the amount to the request, **only if** it still needs that much.
+2. Take it off the post, **only if** that much is still there.
+3. Create the reservation.
+
+If step 2 or 3 fails, the earlier steps are given back, so food never disappears. No transactions are needed, so it works on the in-memory test database too. The tests send 10 reservations of 5 kg at once to a 30 kg post: exactly 6 succeed and 0 kg is left.
+
+**Cancelling** flips the reservation from `active` to `cancelled` in one step, so only one call can win and the food is returned **exactly once**. The post goes back to `open` (or `partially_reserved`), and the request goes back to `pending` once nothing is reserved for it. Allowed for the coordinator who reserved it.
+
+The same coordinator may reserve from the same post more than once; each reservation is listed separately.
+
 ## Demo accounts
 Until the admin approval page (#20) exists, run `npm run seed:food` for approved coordinators:
 `hope.orphanage@example.com` (orphanage), `street.meals@example.com` (outreach), a still-pending `waiting.coordinator@example.com`, and the donor `food.donor@example.com`, plus an open 30 kg halal biryani post near Hope Orphanage so there is something to match. New accounts use the demo password (see `AUTH_API_GUIDE.md`).
@@ -87,4 +111,10 @@ Until the admin approval page (#20) exists, run `npm run seed:food` for approved
 | 409 `REQUEST_MATCHED` | Food is already reserved for it |
 | 409 `REQUEST_EXPIRED`, `REQUEST_CANCELLED`, `REQUEST_FULFILLED` | The request is closed |
 | 409 `REQUEST_CLOSED` | Matches for a request that is cancelled, expired or fulfilled |
+| 409 `NOT_ENOUGH_FOOD` | Someone reserved first: the message says how much is left |
+| 409 `MORE_THAN_NEEDED` | More than the request still needs |
+| 409 `NOT_A_MATCH` | The post doesn't suit the request (diet, unit, time, distance…) |
+| 409 `LISTING_EXPIRED`, `LISTING_CANCELLED` | The post is closed |
+| 404 `RESERVATION_NOT_FOUND` | Unknown id, or someone else's reservation |
+| 409 `RESERVATION_CANCELLED` | Cancelling twice |
 | 409 `REQUEST_CHANGED` | It changed (or food was reserved) a moment ago: reload and try again |

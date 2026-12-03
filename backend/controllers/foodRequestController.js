@@ -5,7 +5,7 @@ const mongoose = require("mongoose");
 const FoodRequest = require("../models/FoodRequest");
 const FoodListing = require("../models/FoodListing");
 const { toPublic: listingToPublic } = require("./foodListingController");
-const { SKIP_REASONS, comparableUnits, maxDistanceKm, rankMatches } = require("../utils/matching");
+const { SKIP_REASONS, comparableUnits, maxDistanceKm, rankMatches, stillNeeded } = require("../utils/matching");
 const { ApiError } = require("../utils/apiResponse");
 const { CONTINUOUS_UNITS, UNITS } = require("../utils/units");
 const { normalizeDietaryTags } = require("../utils/dietaryTags");
@@ -70,6 +70,8 @@ function toPublic(request, now = new Date()) {
     _id: request._id,
     coordinator: request.coordinator,
     quantity: request.quantity,
+    reservedQuantity: request.reservedQuantity || 0,
+    stillNeeded: stillNeeded(request),
     unit: request.unit,
     dietaryNeeds: request.dietaryNeeds,
     location: request.location,

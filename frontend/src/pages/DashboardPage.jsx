@@ -3,6 +3,7 @@ import { useAuth } from '../auth/auth-context.js'
 import SessionCheckError from '../components/SessionCheckError.jsx'
 import { canPostFood, canRequestFood } from '../lib/food.js'
 import { ROLE_LABELS } from '../lib/roles.js'
+import MyFoodRequestsPage from './MyFoodRequestsPage.jsx'
 
 // Placeholder for /dashboard/<role>, where login sends each role. Each feature replaces its own dashboard.
 export default function DashboardPage() {
@@ -12,6 +13,8 @@ export default function DashboardPage() {
   // Couldn't reach the server: we don't know if they're logged in, so don't send them to the login page.
   if (checkError) return <SessionCheckError error={checkError} onRetry={retryCheck} />
   if (!user) return <Navigate to="/login" replace />
+  // An approved coordinator's dashboard is their food requests (#26). Pending ones see the message below.
+  if (canRequestFood(user)) return <MyFoodRequestsPage />
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-12">
@@ -31,26 +34,18 @@ export default function DashboardPage() {
         </p>
       )}
       {canPostFood(user) && (
-        <Link
-          to="/food/new"
-          className="mt-6 inline-block rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800"
-        >
-          Post surplus food
-        </Link>
-      )}
-      {canRequestFood(user) && (
         <div className="mt-6 flex flex-wrap gap-3">
           <Link
-            to="/food/requests/new"
+            to="/food/new"
             className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800"
           >
-            Request food
+            Post surplus food
           </Link>
           <Link
-            to="/food/requests"
+            to="/food/mine"
             className="rounded-md border border-emerald-300 px-4 py-2 text-sm font-medium text-emerald-800 hover:bg-emerald-50"
           >
-            My requests
+            My food posts
           </Link>
         </div>
       )}

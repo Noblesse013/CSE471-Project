@@ -1,4 +1,4 @@
-import { Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes } from 'react-router-dom'
 import AuthProvider from './auth/AuthProvider.jsx'
 import FoodPosterOnly from './components/FoodPosterOnly.jsx'
 import FoodRequesterOnly from './components/FoodRequesterOnly.jsx'
@@ -12,7 +12,7 @@ import FoodRequestDetailsPage from './pages/FoodRequestDetailsPage.jsx'
 import HomePage from './pages/HomePage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import MyEventsPage from './pages/MyEventsPage.jsx'
-import MyFoodRequestsPage from './pages/MyFoodRequestsPage.jsx'
+import MyFoodListingsPage from './pages/MyFoodListingsPage.jsx'
 import NewEventPage from './pages/NewEventPage.jsx'
 import NewFoodListingPage from './pages/NewFoodListingPage.jsx'
 import NewFoodRequestPage from './pages/NewFoodRequestPage.jsx'
@@ -41,8 +41,10 @@ export default function App() {
             <Route path="/events/:id/edit" element={<HostOnly><EditEventPage /></HostOnly>} />
             {/* Surplus food (#24): donors and hosts only. */}
             <Route path="/food/new" element={<FoodPosterOnly><NewFoodListingPage /></FoodPosterOnly>} />
+            <Route path="/food/mine" element={<FoodPosterOnly><MyFoodListingsPage /></FoodPosterOnly>} />
             {/* Food requests (#26): approved coordinators only. */}
-            <Route path="/food/requests" element={<FoodRequesterOnly><MyFoodRequestsPage /></FoodRequesterOnly>} />
+            {/* An approved coordinator's dashboard IS their requests list (DashboardPage), so the old address redirects there. */}
+            <Route path="/food/requests" element={<Navigate to="/dashboard/coordinator" replace />} />
             <Route path="/food/requests/new" element={<FoodRequesterOnly><NewFoodRequestPage /></FoodRequesterOnly>} />
             <Route path="/food/requests/:id" element={<FoodRequesterOnly><FoodRequestDetailsPage /></FoodRequesterOnly>} />
             <Route path="/food/requests/:id/edit" element={<FoodRequesterOnly><EditFoodRequestPage /></FoodRequesterOnly>} />

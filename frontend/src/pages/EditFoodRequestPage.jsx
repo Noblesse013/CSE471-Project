@@ -31,7 +31,7 @@ export default function EditFoodRequestPage() {
     return (
       <main className="mx-auto max-w-3xl px-4 py-10">
         <NoteBox tone="red" title="Couldn't load this request">{error}</NoteBox>
-        <Link to="/food/requests" className="mt-4 inline-block text-sm text-emerald-700 hover:underline">← My requests</Link>
+        <Link to="/dashboard/coordinator" className="mt-4 inline-block text-sm text-emerald-700 hover:underline">← My requests</Link>
       </main>
     )
   }
