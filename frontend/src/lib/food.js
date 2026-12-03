@@ -55,3 +55,21 @@ export function useFoodUnits() {
   }, [])
   return state
 }
+
+// #26 Food requests. Must match backend/models/FoodRequest.js.
+export const MAX_REQUEST_DEADLINE_DAYS = 30
+
+// Status badges for food requests ("expired" is worked out by the backend from the deadline).
+export const REQUEST_STATUS_STYLES = {
+  pending: { label: 'Waiting for food', className: 'bg-amber-100 text-amber-800' },
+  matched: { label: 'Food reserved', className: 'bg-emerald-100 text-emerald-800' },
+  fulfilled: { label: 'Fulfilled', className: 'bg-blue-100 text-blue-800' },
+  cancelled: { label: 'Cancelled', className: 'bg-red-100 text-red-700' },
+  expired: { label: 'Expired', className: 'bg-gray-100 text-gray-700' },
+}
+
+// "12 kg", "30 plates": the unit's label from the shared list when it's loaded.
+export function formatQuantity(quantity, unit, units) {
+  const found = units && units.find((item) => item.unit === unit)
+  return `${quantity} ${found ? found.label : unit}`
+}
