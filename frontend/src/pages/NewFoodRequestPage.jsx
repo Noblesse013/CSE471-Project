@@ -26,7 +26,7 @@ export default function NewFoodRequestPage() {
           submitLabel="Submit request"
           savingLabel="Submitting…"
           onSubmit={create}
-          onCancel={() => navigate('/food/requests')}
+          onCancel={() => navigate('/dashboard/coordinator')}
         />
       </div>
     </main>

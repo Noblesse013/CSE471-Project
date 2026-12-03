@@ -4,6 +4,8 @@ import ConfirmDialog from '../components/ConfirmDialog.jsx'
 import ContextCard, { NoteBox } from '../components/ContextCard.jsx'
 import DietChips from '../components/DietChips.jsx'
 import PageHeading from '../components/PageHeading.jsx'
+import RequestReservations from '../components/RequestReservations.jsx'
+import ReserveBox from '../components/ReserveBox.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import SuggestedFood from '../components/SuggestedFood.jsx'
 import { api } from '../lib/api.js'
@@ -12,7 +14,8 @@ import { REQUEST_STATUS_STYLES, formatQuantity, useFoodUnits } from '../lib/food
 
 const SHORT = { dateStyle: 'medium', timeStyle: 'short' }
 
-// /food/requests/:id: one of my food requests (#26), and the food suggested for it (#27).
+// /food/requests/:id: one of my food requests (#26), the food suggested for it (#27),
+// and reserving it (#28).
 export default function FoodRequestDetailsPage() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -24,6 +27,9 @@ export default function FoodRequestDetailsPage() {
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
+  // Bumped after reserving or cancelling, so the suggestions and reservations reload.
+  const [refreshKey, setRefreshKey] = useState(0)
+  const refresh = () => setRefreshKey((key) => key + 1)
   const justCreated = Boolean(location.state && location.state.justCreated)
 
   useEffect(() => {
@@ -53,7 +59,7 @@ export default function FoodRequestDetailsPage() {
     return (
       <main className="mx-auto max-w-3xl px-4 py-10">
         <NoteBox tone="red" title="Couldn't load this request">{error}</NoteBox>
-        <Link to="/food/requests" className="mt-4 inline-block text-sm text-emerald-700 hover:underline">← My requests</Link>
+        <Link to="/dashboard/coordinator" className="mt-4 inline-block text-sm text-emerald-700 hover:underline">← My requests</Link>
       </main>
     )
   }
@@ -62,6 +68,11 @@ export default function FoodRequestDetailsPage() {
   const pending = request.status === 'pending'
   const open = pending || request.status === 'matched'
   const amount = formatQuantity(request.quantity, request.unit, units)
+  const reservedPercent = Math.min(100, Math.round((request.reservedQuantity / request.quantity) * 100))
+  const afterChange = (data) => {
+    setRequest(data.request)
+    refresh()
+  }
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-10">
@@ -85,6 +96,25 @@ export default function FoodRequestDetailsPage() {
             <div>
               <dt className="text-xs text-gray-500">Amount</dt>
               <dd className="mt-0.5 font-semibold text-gray-900">{amount}</dd>
+            </div>
+            <div className="sm:col-span-2">
+              <dt className="text-xs text-gray-500">Reserved so far</dt>
+              <dd className="mt-1">
+                <div
+                  className="h-2 overflow-hidden rounded-full bg-gray-100"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={reservedPercent}
+                  aria-label="Share of the request reserved"
+                >
+                  <div className="h-full bg-emerald-600" style={{ width: `${reservedPercent}%` }} />
+                </div>
+                <p className="mt-1 text-sm text-gray-700">
+                  {formatQuantity(request.reservedQuantity, request.unit, units)} of {amount} reserved
+                  {request.stillNeeded > 0 ? ` · ${formatQuantity(request.stillNeeded, request.unit, units)} still needed` : ' · all reserved'}
+                </p>
+              </dd>
             </div>
             <div>
               <dt className="text-xs text-gray-500">People to serve</dt>
@@ -120,21 +150,40 @@ export default function FoodRequestDetailsPage() {
             ]}
           >
             {pending && <NoteBox tone="amber" title="Still editable">You can edit or cancel this request until food is reserved for it.</NoteBox>}
+            {request.status === 'matched' && (
+              <NoteBox title="Food reserved">The request is locked while food is held for it. Cancel the reservations to edit it.</NoteBox>
+            )}
             {request.status === 'expired' && <NoteBox tone="amber" title="Deadline passed">This request is closed. Make a new one if you still need food.</NoteBox>}
           </ContextCard>
         </aside>
       </div>
 
+      <div className="mt-6">
+        <RequestReservations requestId={id} refreshKey={refreshKey} onCancelled={afterChange} />
+      </div>
+
       {open && (
         <div className="mt-6">
-          <SuggestedFood requestId={id} />
+          <SuggestedFood
+            requestId={id}
+            refreshKey={refreshKey}
+            renderAction={(match) => (
+              <ReserveBox
+                key={`${match.listing._id}-${match.listing.remainingQuantity}-${request.stillNeeded}`}
+                match={match}
+                request={request}
+                onReserved={afterChange}
+                onStale={refresh}
+              />
+            )}
+          />
         </div>
       )}
 
       <div className="mt-6 flex flex-wrap gap-3">
         <button
           type="button"
-          onClick={() => navigate('/food/requests')}
+          onClick={() => navigate('/dashboard/coordinator')}
           className="rounded-md border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-emerald-800 hover:bg-gray-50"
         >
           Back to requests
