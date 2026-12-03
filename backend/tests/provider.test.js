@@ -848,11 +848,12 @@ describe("availability", () => {
   const blackout = (id, body) => ownerApi("POST", `/api/providers/${id}/availability/blackout-dates`, body);
   const shift = (id, name, body) => ownerApi("PUT", `/api/providers/${id}/availability/shifts/${name}`, body);
 
-  test("GET returns shifts, blackout dates and a day-by-day calendar", async () => {
-    const res = await avail(PR.GRAND_HALL, `?from=${day(5)}&to=${day(15)}`);
+  test("GET: the owner sees blackout dates with reasons and a day-by-day calendar", async () => {
+    const res = await ownerApi("GET", `/api/providers/${PR.GRAND_HALL}/availability?from=${day(5)}&to=${day(15)}`);
     assert.equal(res.status, 200);
     assert.equal(res.body.data.calendar.length, 11);
-    assert.equal(res.body.data.blackoutDates.length, 1);
+    assert.equal(res.body.data.today, day(0));
+    assert.deepEqual(res.body.data.blackoutDates.map((b) => [b.date, b.reason]), [[day(10), "Annual maintenance"]]);
     const blocked = res.body.data.calendar.find((d) => d.date === day(10));
     assert.equal(blocked.available, false);
     assert.equal(blocked.reason, "DATE_BLACKED_OUT");
@@ -867,14 +868,56 @@ describe("availability", () => {
     assert.equal((await avail(MISSING_ID)).status, 404);
   });
 
-  test("POST blackout date: adds once, rejects past and duplicate dates", async () => {
+  test("GET for hosts and visitors: free/busy and shift times only, never the private reason (#18)", async () => {
+    for (const call of [api, as("host"), as("SPICE_GARDEN")]) {
+      const res = await call("GET", `/api/providers/${PR.GRAND_HALL}/availability?from=${day(9)}&to=${day(11)}`);
+      assert.equal(res.status, 200);
+      assert.equal(res.body.data.blackoutDates, undefined);
+      assert.ok(!JSON.stringify(res.body).includes("Annual maintenance"), "no blackout reason");
+      assert.deepEqual(res.body.data.calendar.map((d) => Object.keys(d).sort()), [0, 1, 2].map(() => ["availableShifts", "available", "date"].sort()));
+      assert.deepEqual(res.body.data.calendar.map((d) => d.available), [true, false, true]);
+      assert.deepEqual(res.body.data.shifts.map((s) => s.name), ["morning", "afternoon", "evening"]);
+    }
+    // Not approved: hidden from everyone but the owner and admins.
+    const elysian = `/api/providers/${PR.ELYSIAN}/availability`;
+    assert.equal((await api("GET", elysian)).status, 404);
+    assert.equal((await as("host")("GET", elysian)).status, 404);
+    assert.equal((await as("ELYSIAN")("GET", elysian)).status, 200, "pending vendors still see and edit their own");
+    assert.equal((await as("admin")("GET", elysian)).body.data.blackoutDates.length, 0);
+  });
+
+  test("only the owner changes availability; a second vendor account gets 403", async () => {
+    const gh = `/api/providers/${PR.GRAND_HALL}/availability`;
+    for (const [method, path, body] of [
+      ["POST", `${gh}/blackout-dates`, { date: day(20) }],
+      ["DELETE", `${gh}/blackout-dates/${day(10)}`],
+      ["PUT", `${gh}/shifts/evening`, { isAvailable: false }]
+    ]) {
+      const res = await as("SPICE_GARDEN")(method, path, body);
+      assert.equal(res.status, 403, `${method} ${path}`);
+      assert.equal(res.body.error.code, "NOT_PROVIDER_OWNER");
+      assert.equal((await api(method, path, body)).status, 401);
+    }
+    const saved = await Provider.findById(PR.GRAND_HALL);
+    assert.deepEqual(saved.blackoutDates.map((b) => b.date), [day(10)]);
+    assert.equal(saved.shifts.find((s) => s.name === "evening").isAvailable, true);
+
+    // A pending vendor may edit their own.
+    assert.equal((await blackout(PR.ELYSIAN, { date: day(3) })).status, 201);
+  });
+
+  test("POST blackout date: adds once, rejects past dates, and a duplicate only updates the reason", async () => {
     const ok = await blackout(PR.SPICE_GARDEN, { date: day(30), reason: "Eid holiday" });
     assert.equal(ok.status, 201);
     assert.ok(ok.body.data.some((b) => b.date === day(30) && b.reason === "Eid holiday"));
 
-    const dup = await blackout(PR.SPICE_GARDEN, { date: day(30) });
-    assert.equal(dup.status, 409);
-    assert.equal(dup.body.error.code, "BLACKOUT_DATE_EXISTS");
+    const dup = await blackout(PR.SPICE_GARDEN, { date: day(30), reason: "Eid holidays (3 days)" });
+    assert.equal(dup.status, 200);
+    const stored = (await Provider.findById(PR.SPICE_GARDEN)).blackoutDates.filter((b) => b.date === day(30));
+    assert.deepEqual(stored.map((b) => b.reason), ["Eid holidays (3 days)"], "never added twice");
+
+    assert.equal((await blackout(PR.SPICE_GARDEN, { date: day(-1) })).status, 400, "yesterday");
+    assert.equal((await blackout(PR.SPICE_GARDEN, { date: day(0) })).status, 201, "today (in Dhaka) is allowed");
 
     assert.equal((await blackout(PR.SPICE_GARDEN, { date: "2000-01-01" })).status, 400);
     assert.equal((await blackout(PR.SPICE_GARDEN, { date: "30/12/2026" })).status, 400);
@@ -884,7 +927,7 @@ describe("availability", () => {
 
   test("POST blackout date: simultaneous requests add the date only once", async () => {
     const results = await Promise.all([blackout(PR.SPICE_GARDEN, { date: day(40) }), blackout(PR.SPICE_GARDEN, { date: day(40) })]);
-    assert.deepEqual(results.map((r) => r.status).sort(), [201, 409]);
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 201]);
     const stored = (await Provider.findById(PR.SPICE_GARDEN)).blackoutDates.filter((b) => b.date === day(40));
     assert.equal(stored.length, 1);
   });
@@ -897,6 +940,13 @@ describe("availability", () => {
     assert.equal(again.status, 404);
     assert.equal(again.body.error.code, "BLACKOUT_DATE_NOT_FOUND");
     assert.equal((await ownerApi("DELETE", `/api/providers/${PR.GRAND_HALL}/availability/blackout-dates/someday`)).status, 400);
+
+    // A past blackout stays: the past can't be changed.
+    await Provider.updateOne({ _id: PR.GRAND_HALL }, { $push: { blackoutDates: { date: day(-3), reason: "Old" } } });
+    const past = await ownerApi("DELETE", `/api/providers/${PR.GRAND_HALL}/availability/blackout-dates/${day(-3)}`);
+    assert.equal(past.status, 400);
+    assert.match(past.body.error.message, /past/);
+    assert.equal((await Provider.findById(PR.GRAND_HALL)).blackoutDates.length, 1);
   });
 
   test("PUT shift updates times and availability; blocks overlaps", async () => {
@@ -914,6 +964,62 @@ describe("availability", () => {
     assert.equal((await shift(PR.GRAND_HALL, "afternoon", { isAvailable: "no" })).status, 400);
     assert.equal((await shift(PR.GRAND_HALL, "midnight", { isAvailable: false })).status, 404);
     assert.equal((await shift(MISSING_ID, "evening", { isAvailable: false })).status, 404);
+  });
+
+  test("PUT shift: the end must be after the start", async () => {
+    for (const [startTime, endTime] of [["14:00", "14:00"], ["16:00", "13:00"]]) {
+      const res = await shift(PR.GRAND_HALL, "afternoon", { startTime, endTime });
+      assert.equal(res.status, 400, `${startTime}-${endTime}`);
+      assert.match(res.body.error.message, /before endTime/);
+    }
+    assert.equal((await shift(PR.GRAND_HALL, "morning", { startTime: "07:00", endTime: "12:30" })).status, 200, "touching, not overlapping");
+    assert.equal((await shift(PR.GRAND_HALL, "morning", { endTime: "13:30" })).body.error.code, "SHIFT_OVERLAP");
+  });
+});
+
+describe("availability helpers (utils/availability.js, #18)", () => {
+  const { isAvailable, todayInDhaka, dhakaDateOf } = require("../utils/availability");
+  const provider = {
+    blackoutDates: [{ date: "2026-12-20", reason: "Wedding" }],
+    shifts: [
+      { name: "morning", startTime: "08:00", endTime: "12:00", isAvailable: false },
+      { name: "afternoon", startTime: "13:00", endTime: "17:00", isAvailable: true },
+      { name: "evening", startTime: "18:00", endTime: "23:00", isAvailable: true }
+    ]
+  };
+  const now = new Date("2026-12-10T06:00:00Z");
+
+  test("dates are Dhaka days: late at night is not shifted to the day before", () => {
+    // 01:30 on 5 December in Dhaka is still 4 December in UTC.
+    assert.equal(todayInDhaka(new Date("2026-12-04T19:30:00Z")), "2026-12-05");
+    assert.equal(todayInDhaka(new Date("2026-12-04T17:59:59Z")), "2026-12-04", "23:59 in Dhaka");
+    assert.equal(todayInDhaka(new Date("2026-12-04T18:00:00Z")), "2026-12-05", "midnight in Dhaka");
+    assert.equal(dhakaDateOf("2026-12-31T20:00:00Z"), "2027-01-01");
+    // So on a UTC server at 19:30 UTC, the Dhaka "today" can be picked and "yesterday" is the 4th.
+    const lateNight = new Date("2026-12-04T19:30:00Z");
+    assert.equal(isAvailable(provider, "2026-12-05", "evening", { now: lateNight }), true);
+    assert.equal(isAvailable(provider, "2026-12-04", "evening", { now: lateNight }), false, "already past in Dhaka");
+  });
+
+  test("isAvailable: true for a free day and shift, false when blocked, shift off, past or invalid", () => {
+    assert.equal(isAvailable(provider, "2026-12-15", undefined, { now }), true, "any shift");
+    assert.equal(isAvailable(provider, "2026-12-15", "evening", { now }), true);
+    assert.equal(isAvailable(provider, "2026-12-10", "evening", { now }), true, "today");
+    assert.equal(isAvailable(provider, "2026-12-15", "morning", { now }), false, "shift switched off");
+    assert.equal(isAvailable(provider, "2026-12-20", "evening", { now }), false, "blacked out");
+    assert.equal(isAvailable(provider, "2026-12-20", undefined, { now }), false);
+    assert.equal(isAvailable(provider, "2026-12-09", "evening", { now }), false, "past");
+    assert.equal(isAvailable(provider, "2026-02-30", undefined, { now }), false, "not a real date");
+    assert.equal(isAvailable(provider, "20/12/2026", undefined, { now }), false);
+    const allOff = { ...provider, shifts: provider.shifts.map((s) => ({ ...s, isAvailable: false })) };
+    assert.equal(isAvailable(allOff, "2026-12-15", undefined, { now }), false, "every shift off");
+  });
+
+  // MODULE 3: remove .skip once bookings exist and dayAvailability() counts them (utils/availability.js).
+  test.skip("a confirmed booking makes that day and shift busy", () => {
+    // const booking = { provider: id, date: "2026-12-15", shift: "evening", status: "confirmed" };
+    // assert.equal(isAvailable(providerWithBooking, "2026-12-15", "evening", { now }), false);
+    // assert.equal(isAvailable(providerWithBooking, "2026-12-15", "afternoon", { now }), true);
   });
 });
 

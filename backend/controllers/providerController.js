@@ -4,6 +4,14 @@ const { ApiError } = require("../utils/apiResponse");
 const { canSeeEverything } = require("../middleware/providerAccess");
 const { uploadFile, deleteFile, sendPrivateFile, IMAGE_TYPES } = require("../utils/upload");
 const { markForReview } = require("../utils/verification");
+const {
+  dayAvailability,
+  publicDay,
+  isValidDateString,
+  todayInDhaka: todayString,
+  addDays,
+  daysBetween
+} = require("../utils/availability");
 
 const {
   CATEGORIES,
@@ -17,8 +25,7 @@ const {
   MAX_DOCUMENT_BYTES,
   MAX_NOTIFICATIONS,
   MAX_PHOTOS,
-  TIME_PATTERN,
-  DATE_PATTERN
+  TIME_PATTERN
 } = Provider;
 
 const MAX_CALENDAR_DAYS = 90;
@@ -77,30 +84,7 @@ function requireObjectId(value, field = "id") {
   return value;
 }
 
-// ---------- dates: calendar days are stored and compared as "YYYY-MM-DD" strings ----------
-
-function isValidDateString(value) {
-  if (typeof value !== "string" || !DATE_PATTERN.test(value)) return false;
-  const [y, m, d] = value.split("-").map(Number);
-  const date = new Date(Date.UTC(y, m - 1, d));
-  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
-}
-
-// Today in the server's local time zone, so "today" matches the calendar the provider sees.
-function todayString(now = new Date()) {
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
-
-function addDays(dateString, days) {
-  const [y, m, d] = dateString.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
-}
-
-function daysBetween(from, to) {
-  const toUtc = (s) => Date.UTC(...s.split("-").map((n, i) => (i === 1 ? Number(n) - 1 : Number(n))));
-  return Math.round((toUtc(to) - toUtc(from)) / 86400000);
-}
+// ---------- dates: "YYYY-MM-DD" in Dhaka time; the helpers are in utils/availability.js (#18) ----------
 
 function requireDate(value, field, { allowPast = false } = {}) {
   if (value === undefined || value === null || value === "") throw bad(`${field} is required (YYYY-MM-DD).`);
@@ -184,21 +168,6 @@ function rethrowDuplicateEmail(error) {
 
 const profileExists = () =>
   new ApiError(409, "PROFILE_EXISTS", "You already have a vendor profile. Edit it instead of creating a new one.");
-
-// Which shifts are open on a date, and why not if none are.
-function dayAvailability(provider, date, shiftName) {
-  const blackout = provider.blackoutDates.find((b) => b.date === date);
-  const openShifts = provider.shifts.filter((s) => s.isAvailable).map((s) => s.name);
-  if (blackout) return { available: false, reason: "DATE_BLACKED_OUT", note: blackout.reason, availableShifts: [] };
-  if (shiftName) {
-    return openShifts.includes(shiftName)
-      ? { available: true, availableShifts: [shiftName] }
-      : { available: false, reason: "SHIFT_UNAVAILABLE", availableShifts: openShifts };
-  }
-  return openShifts.length
-    ? { available: true, availableShifts: openShifts }
-    : { available: false, reason: "NO_SHIFT_AVAILABLE", availableShifts: [] };
-}
 
 // ---------- input parsers for profile fields ----------
 
@@ -699,7 +668,9 @@ async function checkCapacity(req, res) {
 
 // ================= Availability =================
 
-// GET /api/providers/:id/availability?from=2026-12-01&to=2026-12-31
+// GET /api/providers/:id/availability?from=2026-12-01&to=2026-12-31   (default: 30 days from today in Dhaka)
+// The owner and admins get everything, including blackout dates and their private reasons.
+// Hosts and visitors (approved providers only, see routes) get free/busy per day and the shift times.
 async function getAvailability(req, res) {
   const today = todayString();
   const from = req.query.from === undefined ? today : requireDate(req.query.from, "from", { allowPast: true });
@@ -708,18 +679,24 @@ async function getAvailability(req, res) {
   if (daysBetween(from, to) + 1 > MAX_CALENDAR_DAYS) throw bad(`The range can be at most ${MAX_CALENDAR_DAYS} days.`);
 
   const provider = await findProvider(req.params.id);
+  const full = canSeeEverything(req.user, provider);
   const calendar = [];
   for (let date = from; date <= to; date = addDays(date, 1)) {
     const day = dayAvailability(provider, date);
-    calendar.push({ date, available: day.available, reason: day.reason ?? null, availableShifts: day.availableShifts });
+    calendar.push(full ? { ...publicDay(date, day), reason: day.reason ?? null } : publicDay(date, day));
   }
 
+  if (!full) {
+    const shifts = provider.shifts.map(({ name, startTime, endTime, isAvailable }) => ({ name, startTime, endTime, isAvailable }));
+    return res.json({ success: true, data: { providerId: provider._id, from, to, today: todayString(), shifts, calendar } });
+  }
   res.json({
     success: true,
     data: {
       providerId: provider._id,
       from,
       to,
+      today: todayString(),
       shifts: provider.shifts,
       blackoutDates: provider.blackoutDates.filter((b) => b.date >= from && b.date <= to).sort((a, b) => a.date.localeCompare(b.date)),
       calendar
@@ -727,35 +704,45 @@ async function getAvailability(req, res) {
   });
 }
 
-// POST /api/providers/:id/availability/blackout-dates   body: { date, reason }
+// POST /api/providers/:id/availability/blackout-dates   body: { date, reason }   (owner only)
+// Marks a day busy. Blocking a day that is already blocked only updates its reason, so a day is
+// never in the list twice: 201 when added, 200 when it was already there. Past days are refused.
 async function addBlackoutDate(req, res) {
   const body = requireBody(req);
   const date = requireDate(body.date, "date");
   const reason = optionalString(body, "reason", { max: 200 }) ?? "";
   requireObjectId(req.params.id, "provider id");
 
-  // Atomic: two identical requests cannot both add the same date.
-  const provider = await Provider.findOneAndUpdate(
-    { _id: req.params.id, "blackoutDates.date": { $ne: date } },
-    { $push: { blackoutDates: { date, reason } }, $inc: { __v: 1 } },
-    { new: true, runValidators: true }
+  const options = { new: true, runValidators: true };
+  const updateExisting = () => Provider.findOneAndUpdate(
+    { _id: req.params.id, "blackoutDates.date": date },
+    { $set: { "blackoutDates.$.reason": reason }, $inc: { __v: 1 } },
+    options
   );
+  // Each step is atomic, so two clicks at once still leave the day in the list once.
+  let provider = await updateExisting();
+  let added = false;
   if (!provider) {
-    await findProvider(req.params.id); // 404 if the provider does not exist
-    throw new ApiError(409, "BLACKOUT_DATE_EXISTS", `${date} is already blacked out.`);
+    provider = await Provider.findOneAndUpdate(
+      { _id: req.params.id, "blackoutDates.date": { $ne: date } },
+      { $push: { blackoutDates: { date, reason } }, $inc: { __v: 1 } },
+      options
+    );
+    added = Boolean(provider);
+    if (!provider) provider = await updateExisting(); // another request added it a moment ago
   }
+  if (!provider) await findProvider(req.params.id); // 404 if the provider does not exist
 
-  res.status(201).json({
+  res.status(added ? 201 : 200).json({
     success: true,
-    message: "Blackout date added.",
+    message: added ? "Blackout date added." : "This day was already blocked; its reason was updated.",
     data: provider.blackoutDates.slice().sort((a, b) => a.date.localeCompare(b.date))
   });
 }
 
-// DELETE /api/providers/:id/availability/blackout-dates/:date
+// DELETE /api/providers/:id/availability/blackout-dates/:date   (owner only; not for past days)
 async function removeBlackoutDate(req, res) {
-  const { date } = req.params;
-  if (!isValidDateString(date)) throw bad("date must be a real date in YYYY-MM-DD format.");
+  const date = requireDate(req.params.date, "date");
   const provider = await findProvider(req.params.id);
   const index = provider.blackoutDates.findIndex((b) => b.date === date);
   if (index === -1) throw new ApiError(404, "BLACKOUT_DATE_NOT_FOUND", `${date} is not a blackout date.`);
@@ -765,7 +752,8 @@ async function removeBlackoutDate(req, res) {
   res.json({ success: true, message: "Blackout date removed.", data: provider.blackoutDates });
 }
 
-// PUT /api/providers/:id/availability/shifts/:shift   body: { startTime, endTime, isAvailable }
+// PUT /api/providers/:id/availability/shifts/:shift   body: { startTime, endTime, isAvailable }   (owner only)
+// Shift times repeat every day. The end must be after the start, and shifts must not overlap.
 async function updateShift(req, res) {
   const body = requireBody(req);
   const { shift: shiftName } = req.params;

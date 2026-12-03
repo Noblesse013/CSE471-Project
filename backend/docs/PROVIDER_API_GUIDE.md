@@ -70,6 +70,7 @@ backend/
 ├── routes/api/providerRoutes.js               all URLs below
 ├── scripts/seedProvider.js                    idempotent seed with --reset
 ├── utils/upload.js                            shared Cloudinary upload helper (photos, documents, covers)
+├── utils/availability.js                      isAvailable + Dhaka dates: ALL availability logic (#18)
 ├── middleware/providerAccess.js               owner-only writes, approved-only public reads (#16)
 └── tests/provider.test.js                     logs in as the seeded vendors
 ```
@@ -226,10 +227,15 @@ Either or both. **200**. **400** non-integers, `minGuests > maxGuests`, empty bo
 Possible `reasons`: `GUEST_COUNT_BELOW_MINIMUM`, `GUEST_COUNT_ABOVE_MAXIMUM`, `DATE_BLACKED_OUT`, `SHIFT_UNAVAILABLE`, `NO_SHIFT_AVAILABLE`.
 **400** past/invalid date, `guestCount` not a positive integer, unknown shift. **404**. **409** `CAPACITY_NOT_SET` (provider has no `maxGuests` yet).
 
-### Availability
+### Availability (#18)
+
+- **Dates** are `YYYY-MM-DD` days in **Dhaka time** (UTC+6). "Today" is today in Dhaka, not the server's time zone, so a day picked at 01:00 in Dhaka is never treated as the day before. Past days can't be blocked or unblocked.
+- **Shifts** (morning, afternoon, evening) repeat every day. A day is **busy** when it is blocked (a blackout date) or when the shift asked for, or every shift, is switched off.
+- **All availability logic** is in `utils/availability.js`: `isAvailable(provider, date, shift)` → `true`/`false` (past and invalid dates are `false`). The calendar, the capacity check and provider search use it, and Module 3 booking must too. Bookings will be added in `dayAvailability()` there, so booked days become busy everywhere at once.
+- **Who:** changes are for the owner vendor only (**401** logged out, **403** `NOT_PROVIDER_OWNER` for another vendor), pending vendors included. Hosts see the calendar of approved vendors only.
 
 #### `GET /api/providers/:id/availability?from=2026-12-01&to=2026-12-31`
-Defaults: `from` = today, `to` = 30 days. Max range 90 days.
+Defaults: `from` = today (Dhaka), `to` = 30 days. Max range 90 days. The **owner and admins** get the full data:
 ```json
 {
   "success": true,
@@ -237,6 +243,7 @@ Defaults: `from` = today, `to` = 30 days. Max range 90 days.
     "providerId": "a03b00000000000000000001",
     "from": "2026-12-01",
     "to": "2026-12-31",
+    "today": "2026-12-01",
     "shifts": [{ "name": "morning", "startTime": "08:00", "endTime": "12:00", "isAvailable": true }],
     "blackoutDates": [{ "date": "2026-12-16", "reason": "Annual maintenance" }],
     "calendar": [
@@ -246,17 +253,23 @@ Defaults: `from` = today, `to` = 30 days. Max range 90 days.
   }
 }
 ```
-**400** invalid dates, `to` before `from`, range > 90 days. **404**.
+**Hosts and visitors** get free/busy only, with no blackout dates or reasons:
+```json
+{ "providerId": "…", "from": "2026-12-01", "to": "2026-12-31", "today": "2026-12-01",
+  "shifts": [{ "name": "morning", "startTime": "08:00", "endTime": "12:00", "isAvailable": true }],
+  "calendar": [{ "date": "2026-12-16", "available": false, "availableShifts": [] }] }
+```
+**400** invalid dates, `to` before `from`, range > 90 days. **404** missing, or not approved (except for the owner and admins).
 
 #### `POST /api/providers/:id/availability/blackout-dates`
 ```json
 { "date": "2026-12-25", "reason": "Private event" }
 ```
-**201** → all blackout dates, sorted. **400** missing/invalid/past date. **404**. **409** `BLACKOUT_DATE_EXISTS`. Two identical requests at the same time add the date only once.
+Blocks the day. **201** → all blackout dates, sorted. If the day is already blocked, only its reason is updated: **200**, and the day is never in the list twice (also when two requests arrive at once). **400** missing/invalid/past date. **404**.
 
 #### `DELETE /api/providers/:id/availability/blackout-dates/:date`
 `DELETE /api/providers/a03b00000000000000000001/availability/blackout-dates/2026-12-25`
-**200** → remaining blackout dates. **400** bad date format. **404** `BLACKOUT_DATE_NOT_FOUND`.
+Unblocks the day. **200** → remaining blackout dates. **400** bad date format or a past day. **404** `BLACKOUT_DATE_NOT_FOUND`.
 
 #### `PUT /api/providers/:id/availability/shifts/:shift`
 ```json
@@ -422,7 +435,6 @@ Only providers with an **approved** credential and `isActive: true` are ever ret
 | 409 | `PACKAGE_EXCEEDS_CAPACITY` | Package guest range above provider capacity |
 | 409 | `CAPACITY_BELOW_PACKAGE` | New max capacity below an active package |
 | 409 | `CAPACITY_NOT_SET` | Capacity check before `maxGuests` is set |
-| 409 | `BLACKOUT_DATE_EXISTS` | Date already blacked out |
 | 409 | `SHIFT_OVERLAP` | Shift times overlap another shift |
 | 409 | `CREDENTIAL_ALREADY_APPROVED`, `CREDENTIAL_ALREADY_PENDING` | Submitting for review when already approved or waiting |
 | 409 | `MISSING_DOCUMENTS` | Submitting before all required documents are uploaded |

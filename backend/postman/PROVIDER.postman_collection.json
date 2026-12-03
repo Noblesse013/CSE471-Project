@@ -389,7 +389,8 @@
               "value": "{{availabilityTo}}"
             }
           ]
-        }
+        },
+        "description": "Hosts and visitors: free/busy per day and shift times only (approved vendors). Logged in as the owner or an admin: also blackout dates with their reasons. Dates are Dhaka days. (#18)"
       }
     },
     {
@@ -423,7 +424,8 @@
               "language": "json"
             }
           }
-        }
+        },
+        "description": "Owner only. 201 when added; 200 when the day was already blocked (only the reason changes). Past days are refused. (#18)"
       }
     },
     {
@@ -444,7 +446,8 @@
             "blackout-dates",
             "{{blackoutDate}}"
           ]
-        }
+        },
+        "description": "Owner only. Past days can't be unblocked. (#18)"
       }
     },
     {
@@ -479,7 +482,8 @@
               "language": "json"
             }
           }
-        }
+        },
+        "description": "Owner only. endTime must be after startTime; shifts must not overlap. (#18)"
       }
     },
     {
