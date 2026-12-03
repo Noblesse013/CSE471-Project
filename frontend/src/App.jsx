@@ -1,18 +1,25 @@
-import { Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes } from 'react-router-dom'
 import AuthProvider from './auth/AuthProvider.jsx'
 import FoodPosterOnly from './components/FoodPosterOnly.jsx'
+import FoodRequesterOnly from './components/FoodRequesterOnly.jsx'
 import HostOnly from './components/HostOnly.jsx'
 import Navbar from './components/Navbar.jsx'
 import DashboardPage from './pages/DashboardPage.jsx'
 import EditEventPage from './pages/EditEventPage.jsx'
+import EditFoodRequestPage from './pages/EditFoodRequestPage.jsx'
 import EventDetailsPage from './pages/EventDetailsPage.jsx'
+import FoodRequestDetailsPage from './pages/FoodRequestDetailsPage.jsx'
+import GuestListPage from './pages/GuestListPage.jsx'
 import HomePage from './pages/HomePage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import MyEventsPage from './pages/MyEventsPage.jsx'
+import MyFoodListingsPage from './pages/MyFoodListingsPage.jsx'
 import NewEventPage from './pages/NewEventPage.jsx'
 import NewFoodListingPage from './pages/NewFoodListingPage.jsx'
+import NewFoodRequestPage from './pages/NewFoodRequestPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
 import RegisterPage from './pages/RegisterPage.jsx'
+import InvitationEditorPage from './pages/InvitationEditorPage.jsx'
 import InvitationPage from './pages/InvitationPage.jsx'
 import VendorOnly from './components/VendorOnly.jsx'
 import VendorDashboardPage from './pages/VendorDashboardPage.jsx'
@@ -40,12 +47,21 @@ export default function App() {
             <Route path="/events/new" element={<HostOnly><NewEventPage /></HostOnly>} />
             <Route path="/events/:id" element={<HostOnly><EventDetailsPage /></HostOnly>} />
             <Route path="/events/:id/edit" element={<HostOnly><EditEventPage /></HostOnly>} />
+        <Route path="/events/:id/invitation" element={<HostOnly><InvitationEditorPage /></HostOnly>} />
+        <Route path="/events/:id/guests" element={<HostOnly><GuestListPage /></HostOnly>} />
             {/* Surplus food (#24): donors and hosts only. */}
             <Route path="/food/new" element={<FoodPosterOnly><NewFoodListingPage /></FoodPosterOnly>} />
             {/* Vendor profiles (#16): vendors edit their own; anyone views approved ones. */}
             <Route path="/vendor/profile/new" element={<VendorOnly><NewProviderPage /></VendorOnly>} />
             <Route path="/vendor/profile/edit" element={<VendorOnly><EditProviderPage /></VendorOnly>} />
             <Route path="/providers/:id" element={<ProviderProfilePage />} />
+            <Route path="/food/mine" element={<FoodPosterOnly><MyFoodListingsPage /></FoodPosterOnly>} />
+            {/* Food requests (#26): approved coordinators only. */}
+            {/* An approved coordinator's dashboard IS their requests list (DashboardPage), so the old address redirects there. */}
+            <Route path="/food/requests" element={<Navigate to="/dashboard/coordinator" replace />} />
+            <Route path="/food/requests/new" element={<FoodRequesterOnly><NewFoodRequestPage /></FoodRequesterOnly>} />
+            <Route path="/food/requests/:id" element={<FoodRequesterOnly><FoodRequestDetailsPage /></FoodRequesterOnly>} />
+            <Route path="/food/requests/:id/edit" element={<FoodRequesterOnly><EditFoodRequestPage /></FoodRequesterOnly>} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </div>

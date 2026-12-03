@@ -223,6 +223,21 @@ describe("Feature 1: events, invitations, RSVPs and food plan", () => {
     assert.equal(code(await api("PATCH", `/api/events/${E.E01}`, { organizers: ["Arif Hossain"] })), "ORGANIZER_HAS_EXPENSES");
   });
 
+  test("GET /api/events/:id gives the owner the share link, which keeps working (#12)", async () => {
+    const before = await api("GET", `/api/events/${E.E02}`);
+    assert.equal(before.body.data.sharePath, null, "no link before the invitation exists");
+    assert.equal(before.body.data.inviteToken, undefined, "the raw token field is never sent");
+
+    const saved = await api("PUT", `/api/events/${E.E02}/invitation`, {
+      template: "floral", message: "Hi {guest}, join us for {title}!", rsvpDeadline: inDays(10)
+    });
+    const after = await api("GET", `/api/events/${E.E02}`);
+    assert.equal(after.body.data.sharePath, saved.body.data.sharePath);
+    assert.match(after.body.data.sharePath, /^\/invite\/[A-Za-z0-9_-]{20,}$/);
+    assert.equal((await api("GET", `/api/invitations/${after.body.data.sharePath.split("/").pop()}`, undefined, { cookie: null })).status, 200);
+    assert.equal(after.body.data.inviteToken, undefined);
+  });
+
   test("PUT /api/events/:id/invitation saves the template and renders a preview", async () => {
     const res = await api("PUT", `/api/events/${E.E02}/invitation`, {
       template: "modern",
