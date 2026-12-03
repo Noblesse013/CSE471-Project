@@ -14,6 +14,11 @@ import NewFoodListingPage from './pages/NewFoodListingPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
 import RegisterPage from './pages/RegisterPage.jsx'
 import InvitationPage from './pages/InvitationPage.jsx'
+import VendorOnly from './components/VendorOnly.jsx'
+import VendorDashboardPage from './pages/VendorDashboardPage.jsx'
+import NewProviderPage from './pages/NewProviderPage.jsx'
+import EditProviderPage from './pages/EditProviderPage.jsx'
+import ProviderProfilePage from './pages/ProviderProfilePage.jsx'
 
 // Add each page here. Keep one file per page in src/pages/.
 export default function App() {
@@ -29,6 +34,7 @@ export default function App() {
             <Route path="/invite/:token" element={<InvitationPage />} />
             {/* After login the backend sends each role to /dashboard/<role>. */}
             <Route path="/dashboard/host" element={<HostOnly><MyEventsPage /></HostOnly>} />
+            <Route path="/dashboard/vendor" element={<VendorOnly><VendorDashboardPage /></VendorOnly>} />
             <Route path="/dashboard/:role" element={<DashboardPage />} />
             {/* Events (#9): hosts only. */}
             <Route path="/events/new" element={<HostOnly><NewEventPage /></HostOnly>} />
@@ -36,6 +42,10 @@ export default function App() {
             <Route path="/events/:id/edit" element={<HostOnly><EditEventPage /></HostOnly>} />
             {/* Surplus food (#24): donors and hosts only. */}
             <Route path="/food/new" element={<FoodPosterOnly><NewFoodListingPage /></FoodPosterOnly>} />
+            {/* Vendor profiles (#16): vendors edit their own; anyone views approved ones. */}
+            <Route path="/vendor/profile/new" element={<VendorOnly><NewProviderPage /></VendorOnly>} />
+            <Route path="/vendor/profile/edit" element={<VendorOnly><EditProviderPage /></VendorOnly>} />
+            <Route path="/providers/:id" element={<ProviderProfilePage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </div>

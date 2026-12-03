@@ -2,6 +2,11 @@ require("dotenv").config();
 
 const mongoose = require("mongoose");
 const Provider = require("../models/Provider");
+const User = require("../models/User");
+const { hashPassword } = require("../utils/password");
+
+// Every seeded vendor logs in with this password (same variable as `npm run seed`).
+const SEED_PASSWORD = process.env.SEED_USER_PASSWORD || "password123";
 
 const { ObjectId } = mongoose.Types;
 // 24-hex ids built from this feature's own prefix (a03c, a03f, a03d belong to teammates).
@@ -10,6 +15,8 @@ const oid = (n) => new ObjectId(`a03b${String(n).padStart(20, "0")}`);
 // Stable ids: rerunning never duplicates, and Postman can use them directly.
 const IDS = {
   providers: { GRAND_HALL: oid(1), SPICE_GARDEN: oid(2), SHAHI_DAWAT: oid(3), ELYSIAN: oid(4) },
+  // The vendor account that owns each provider (#16). Same keys as `providers`.
+  users: { GRAND_HALL: oid(11), SPICE_GARDEN: oid(12), SHAHI_DAWAT: oid(13), ELYSIAN: oid(14) },
   packages: {
     GH_SILVER: oid(101),
     GH_GOLD: oid(102),
@@ -36,7 +43,7 @@ function dateFromNow(now, days) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-function buildSeedData(now = new Date()) {
+function buildSeedData(now = new Date(), passwordHash = "") {
   const at = (days) => new Date(now.getTime() + days * 86400000);
   const P = IDS.packages;
   const N = IDS.notifications;
@@ -212,16 +219,37 @@ function buildSeedData(now = new Date()) {
     }
   ].map((p) => ({ ...p, createdAt: at(-60), updatedAt: at(-2) }));
 
-  return { providers };
+  // One vendor account per provider, linked by Provider.owner. It logs in with the provider's
+  // email. User.status follows credential.status (approved -> active, otherwise pending).
+  const keyOf = Object.fromEntries(Object.entries(IDS.providers).map(([key, id]) => [String(id), key]));
+  const users = providers.map((p) => {
+    const key = keyOf[String(p._id)];
+    p.owner = IDS.users[key];
+    return {
+      _id: IDS.users[key],
+      name: `${p.name} Owner`,
+      email: p.email,
+      passwordHash,
+      role: "vendor",
+      coordinatorType: null,
+      sessionVersion: 0,
+      status: p.credential.status === "approved" ? "active" : "pending",
+      createdAt: at(-60),
+      updatedAt: at(-48)
+    };
+  });
+
+  return { users, providers };
 }
 
-async function writeAll(Model, docs, reset) {
+// ownedBy: the field that proves a record is this seed's (Users have no seedKey, so their email is used).
+async function writeAll(Model, docs, reset, ownedBy = "seedKey") {
   const counts = { inserted: 0, reset: 0, skipped: 0, blocked: 0 };
   for (const doc of docs) {
     try {
       if (reset) {
-        // Matches on _id AND seedKey, so a record this seed does not own is never overwritten.
-        const r = await Model.replaceOne({ _id: doc._id, seedKey: doc.seedKey }, doc, { upsert: true, timestamps: false });
+        // Matches on _id AND seedKey (or email), so a record this seed does not own is never overwritten.
+        const r = await Model.replaceOne({ _id: doc._id, [ownedBy]: doc[ownedBy] }, doc, { upsert: true, timestamps: false });
         if (r.upsertedCount) counts.inserted += 1;
         else counts.reset += 1;
       } else {
@@ -240,9 +268,12 @@ async function writeAll(Model, docs, reset) {
 }
 
 async function seedProvider({ reset = false, now = new Date(), log = console.log } = {}) {
-  await Provider.init();
-  const data = buildSeedData(now);
-  const summary = { providers: await writeAll(Provider, data.providers, reset) };
+  await Promise.all([Provider.init(), User.init()]);
+  const data = buildSeedData(now, await hashPassword(SEED_PASSWORD));
+  const summary = {
+    users: await writeAll(User, data.users, reset, "email"),
+    providers: await writeAll(Provider, data.providers, reset)
+  };
   for (const [name, c] of Object.entries(summary)) {
     log(`  ${name}: ${c.inserted} inserted, ${c.reset} reset, ${c.skipped} already present (left unchanged), ${c.blocked} blocked`);
   }
@@ -261,6 +292,11 @@ function printIdGuide(log = console.log) {
   ];
   log("\nUseful ids for Postman:");
   for (const [name, id, purpose] of rows) log(`  ${name.padEnd(30)} ${id}  ${purpose}`);
+  log("\nVendor logins (POST /api/auth/login). Each owns the provider with the same email:");
+  for (const p of buildSeedData().providers) log(`  ${p.email.padEnd(34)} ${p.name}`);
+  log(process.env.SEED_USER_PASSWORD
+    ? "  Password: the one set in SEED_USER_PASSWORD."
+    : "  Password: the default demo password (see docs/AUTH_API_GUIDE.md).");
 }
 
 async function main() {
@@ -269,7 +305,7 @@ async function main() {
   await mongoose.connect(process.env.MONGODB_URI);
   console.log(`Connected to database '${mongoose.connection.name}'.`);
   console.log(reset
-    ? "Mode: --reset (restores ONLY the 4 seeded providers to their starting state)"
+    ? "Mode: --reset (restores ONLY the 4 seeded providers and their vendor accounts to their starting state)"
     : "Mode: insert missing records only (existing records are left unchanged)");
   await seedProvider({ reset });
   printIdGuide();
@@ -286,4 +322,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { IDS, buildSeedData, seedProvider };
+module.exports = { IDS, buildSeedData, seedProvider, SEED_PASSWORD };

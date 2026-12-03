@@ -7,7 +7,13 @@
 **Feature:** Provider management (profiles, packages, capacity, availability, notifications), admin credential review, location search (OpenStreetMap Nominatim) and provider matching.
 **Local URL:** `http://localhost:<PORT>` (your `PORT` from `.env`)
 
-> **Authentication:** Admin routes require a verified bearer token configured by the server operator (see below). Provider mutation routes still lack ownership checks and are intended for local coursework. Use HTTPS when transmitting bearer tokens.
+> **Authentication:** Admin credential routes require a verified bearer token configured by the server operator (see below). Use HTTPS when transmitting bearer tokens.
+>
+> **Vendor accounts (#16):** every provider belongs to one vendor account (`owner`). Log in with `POST /api/auth/login` (see `AUTH_API_GUIDE.md`); the session cookie is sent automatically.
+> - **Change** routes (create, update, documents, packages, capacity, blackout dates, shifts, notifications): logged-in **vendor** only. Not logged in → **401** `AUTH_REQUIRED`; another role → **403** `FORBIDDEN`; a vendor who does not own `:id` → **403** `NOT_PROVIDER_OWNER`.
+> - **Read** routes (profile, list, packages, capacity, capacity check, availability): approved providers are public. Unapproved ones are visible only to their owner and to admins (session role `admin`); others get **404** `PROVIDER_NOT_FOUND`. Notifications are owner-only.
+> - Hosts and visitors see `credential` as `{ status }` only, with no `owner` or `unreadNotifications`.
+> - Approval is `credential.status`. A vendor can never set it; editing the profile does not reset it.
 
 ---
 
@@ -23,18 +29,20 @@ npm run seed:provider         # adds the 4 sample providers if they are missing
 npm start
 ```
 
-Configure `AUTH_PRINCIPALS` to enable administrator access. Location search calls the public Nominatim server and needs internet access when the server runs (but never during tests).
+Configure `AUTH_PRINCIPALS` to enable administrator access. Set `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET` (cloudinary.com → Dashboard → API Keys) to enable photo uploads; without them uploads answer **503** `UPLOAD_UNAVAILABLE`. Location search calls the public Nominatim server and needs internet access when the server runs (but never during tests).
 
 ## 2. Seeding and resetting
 
 | Command | What it does |
 |---|---|
-| `npm run seed:provider` | Inserts the 4 sample providers **only if they are missing**. Existing records are left unchanged. |
-| `npm run seed:provider:reset` | Puts **only** those 4 providers back to their starting state (packages, blackout dates, shifts, notifications, credential). |
+| `npm run seed:provider` | Inserts the 4 sample providers and their vendor accounts **only if they are missing**. Existing records are left unchanged. |
+| `npm run seed:provider:reset` | Puts **only** those 4 providers and their vendor accounts back to their starting state (packages, blackout dates, shifts, notifications, credential). |
 
 - Every seeded provider has a fixed `_id` built from the prefix `a03b` and a `seedKey` starting with `a03-provider-`.
 - The seed never drops collections, never runs on server start and never touches providers it did not create (for example ones made with `POST /api/providers`).
 - Blackout dates are set relative to the day you seed (today + 10 and today + 14).
+- Each provider is owned by a seeded vendor account (`_id` `a03b…0011` to `…0014`) that logs in with the **provider's email** and `SEED_USER_PASSWORD` (default in `AUTH_API_GUIDE.md`). Its `status` is `active` for approved providers and `pending` for Elysian.
+- Providers created before #16 have no `owner` and fail validation when saved. Delete them, or give each an `owner` (a vendor user's `_id`).
 
 | Provider | `_id` | Category | Credential | Notes |
 |---|---|---|---|---|
@@ -55,7 +63,9 @@ backend/
 ├── controllers/providerSearchController.js    Nominatim location search + provider matching
 ├── routes/api/providerRoutes.js               all URLs below
 ├── scripts/seedProvider.js                    idempotent seed with --reset
-└── tests/provider.test.js                     38 tests
+├── utils/upload.js                            shared Cloudinary upload helper (photos, documents, covers)
+├── middleware/providerAccess.js               owner-only writes, approved-only public reads (#16)
+└── tests/provider.test.js                     logs in as the seeded vendors
 ```
 
 ## 4. Response format
@@ -77,7 +87,7 @@ Dates for availability are calendar days as text: `"YYYY-MM-DD"`. Shift times ar
 
 ### Profiles
 
-#### `POST /api/providers` – create a provider
+#### `POST /api/providers` – create a provider (logged-in vendor without a profile)
 ```json
 {
   "name": "Lakeview Convention",
@@ -90,24 +100,28 @@ Dates for availability are calendar days as text: `"YYYY-MM-DD"`. Shift times ar
   "outsideCatering": { "allowed": true, "fee": 10000 }
 }
 ```
-Required: `name`, `category`, `email`. New providers get the 3 default shifts, credential status `not_submitted` and a welcome notification. Only `venue`/`restaurant` may set `outsideCatering.allowed: true`.
-**201** → the profile. **400** invalid input. **409** `PROVIDER_EMAIL_TAKEN`.
+Required: `name`, `category`. `email` (the contact email) defaults to the vendor's login email. `owner` is the logged-in vendor; `owner`, `credential` and `photos` in the body are ignored. New providers get the 3 default shifts, credential status `not_submitted` and a welcome notification. Only `venue`/`restaurant` may set `outsideCatering.allowed: true`.
+**201** → the profile. **400** invalid input. **401/403** not a logged-in vendor. **409** `PROFILE_EXISTS` (one profile per vendor account), `PROVIDER_EMAIL_TAKEN`.
 
 Profiles never include the `notifications` list; they include `unreadNotifications` (a number) instead.
 
 #### `GET /api/providers` – list
 Optional query: `category`, `credentialStatus` (`not_submitted|pending|approved|rejected`), `city` (exact, case-insensitive), `active` (`true|false`).
 `GET /api/providers?category=venue&credentialStatus=approved` → `{ success, count, data: [...] }`. **400** for invalid filter values.
+Only admins see providers that are not approved; for everyone else the list is approved providers only, and asking for another `credentialStatus` is **403**.
+
+#### `GET /api/providers/me` – the logged-in vendor's own profile
+**200** → the full profile. **401/403** not a logged-in vendor. **404** `PROFILE_NOT_FOUND` (no profile yet: show the create page).
 
 #### `GET /api/providers/:id` – one profile
-**200**, **400** `INVALID_ID`, **404** `PROVIDER_NOT_FOUND`.
+**200**, **400** `INVALID_ID`, **404** `PROVIDER_NOT_FOUND` (also for an unapproved provider you do not own).
 
-#### `PUT /api/providers/:id` – update profile
+#### `PUT /api/providers/:id` – update profile (owner only)
 Allowed fields: `name`, `description`, `email`, `phone`, `location` (merged, so you can send only `{ "area": "Gulshan 2" }`), `outsideCatering` (merged), `isActive`.
 ```json
 { "name": "Grand Hall Gulshan", "outsideCatering": { "fee": 20000 } }
 ```
-Sending `capacity`, `packages`, `shifts`, `blackoutDates`, `notifications`, `credential` or `category` returns **400** and names the right endpoint. Unknown fields and an empty body are **400**. **404** missing provider. **409** `PROVIDER_EMAIL_TAKEN`.
+Sending `capacity`, `packages`, `shifts`, `blackoutDates`, `notifications`, `credential`, `photos`, `owner` or `category` returns **400** and names the right endpoint. Unknown fields and an empty body are **400**. **404** missing provider. **409** `PROVIDER_EMAIL_TAKEN`.
 
 #### `POST /api/providers/:id/documents` – submit a credential document
 ```json
@@ -116,6 +130,17 @@ Sending `capacity`, `packages`, `shifts`, `blackoutDates`, `notifications`, `cre
 `type`: `trade_license`, `national_id`, `tax_certificate`, `food_safety_license`, `venue_permit`, `other`. `url` must be `http(s)://` (the file itself is stored elsewhere).
 Sets the credential to `pending` (also after a rejection, which clears the rejection reason) and adds a notification.
 **201** → the credential. **400** bad type/url. **404**. **409** `CREDENTIAL_ALREADY_APPROVED`, `DOCUMENT_ALREADY_SUBMITTED` (same URL).
+
+### Photos (owner only)
+
+Files are stored in Cloudinary through the shared helper `utils/upload.js` (see the comment at its top to reuse it). Photos appear in every profile as `photos: [{ _id, url, publicId }]`.
+
+#### `POST /api/providers/:id/photos` – add one photo
+`multipart/form-data` with one file in the field **`photo`**: JPG, PNG or WebP (decided from the file's bytes, not its name), at most **2 MB**. A profile has at most **6** photos.
+**201** → the photo list. **400** `FILE_REQUIRED`, `FILE_TYPE_NOT_ALLOWED`, `INVALID_UPLOAD` (wrong field or several files). **409** `TOO_MANY_PHOTOS`. **413** `FILE_TOO_LARGE`. **502** `UPLOAD_FAILED`. **503** `UPLOAD_UNAVAILABLE`.
+
+#### `DELETE /api/providers/:id/photos/:photoId`
+Removes it from the profile and from Cloudinary. **200** → the remaining photos. **404** `PHOTO_NOT_FOUND`.
 
 ### Packages
 
