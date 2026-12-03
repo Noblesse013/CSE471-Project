@@ -362,8 +362,12 @@ async function listEvents(req, res) {
 
 // ---------- API 3 - GET /api/events/:id ----------
 async function getEvent(req, res) {
-  const event = await findEvent(req.params.id);
-  res.json({ success: true, data: withSummary(event) });
+  // Only the owner reaches this route, so the share link is included: the host must be able to
+  // see it again later without making a new one (which would break links already sent to guests).
+  const event = await Event.findById(req.params.id).select("+inviteToken");
+  if (!event) throw new ApiError(404, "EVENT_NOT_FOUND", "Event not found.");
+  const { inviteToken, ...data } = withSummary(event);
+  res.json({ success: true, data: { ...data, sharePath: inviteToken ? `/invite/${inviteToken}` : null } });
 }
 
 // ---------- API 4 - PATCH /api/events/:id   (edit details, reschedule, change guests/budget/menu) ----------
