@@ -11,6 +11,7 @@ const CREDENTIAL_STATUSES = ["not_submitted", "pending", "approved", "rejected"]
 const DOCUMENT_TYPES = ["trade_license", "national_id", "tax_certificate", "food_safety_license", "venue_permit", "other"];
 const NOTIFICATION_TYPES = ["credential", "package", "availability", "system"];
 const MAX_NOTIFICATIONS = 100;
+const MAX_PHOTOS = 6;
 
 const DEFAULT_SHIFTS = [
   { name: "morning", startTime: "08:00", endTime: "12:00", isAvailable: true },
@@ -79,6 +80,12 @@ const documentSchema = new mongoose.Schema({
   uploadedAt: { type: Date, required: true, default: Date.now }
 });
 
+// A profile photo stored in Cloudinary (utils/upload.js). publicId is what deletes it there.
+const photoSchema = new mongoose.Schema({
+  url: { type: String, required: true, trim: true, maxlength: 2000 },
+  publicId: { type: String, required: true, trim: true, maxlength: 300 }
+});
+
 const credentialSchema = new mongoose.Schema(
   {
     status: { type: String, enum: CREDENTIAL_STATUSES, default: "not_submitted" },
@@ -94,12 +101,20 @@ const credentialSchema = new mongoose.Schema(
 
 const providerSchema = new mongoose.Schema(
   {
+    // The vendor account this profile belongs to: one profile per account. Always set from
+    // req.user on the server, never from the request body.
+    owner: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, unique: true },
     name: { type: String, required: true, trim: true, minlength: 2, maxlength: 100 },
     category: { type: String, enum: CATEGORIES, required: true },
     email: { type: String, required: true, trim: true, lowercase: true, unique: true, maxlength: 200 },
     phone: { type: String, trim: true, maxlength: 30, default: "" },
     description: { type: String, trim: true, maxlength: 2000, default: "" },
     location: { type: locationSchema, default: () => ({}) },
+    photos: {
+      type: [photoSchema],
+      default: [],
+      validate: { validator: (photos) => photos.length <= MAX_PHOTOS, message: `At most ${MAX_PHOTOS} photos.` }
+    },
     capacity: {
       minGuests: { type: Number, min: 1, default: 1 },
       maxGuests: { type: Number, min: 1, default: null }
@@ -131,6 +146,7 @@ Object.assign(module.exports, {
   DOCUMENT_TYPES,
   NOTIFICATION_TYPES,
   MAX_NOTIFICATIONS,
+  MAX_PHOTOS,
   DEFAULT_SHIFTS,
   TIME_PATTERN,
   DATE_PATTERN

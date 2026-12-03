@@ -1,11 +1,15 @@
-const { test, before, after, beforeEach, describe } = require("node:test");
+const { test, before, after, beforeEach, afterEach, describe } = require("node:test");
 const assert = require("node:assert/strict");
 const { once } = require("node:events");
 const mongoose = require("mongoose");
 const { MongoMemoryServer } = require("mongodb-memory-server");
 
-const { IDS, seedProvider } = require("../scripts/seedProvider");
+const { IDS, buildSeedData, seedProvider, SEED_PASSWORD } = require("../scripts/seedProvider");
 const Provider = require("../models/Provider");
+const User = require("../models/User");
+const Session = require("../models/Session");
+const { COOKIE_NAME } = require("../middleware/session");
+const { hashPassword } = require("../utils/password");
 const { helpers } = require("../controllers/providerController");
 const { clearLocationCache } = require("../controllers/providerSearchController");
 
@@ -33,11 +37,16 @@ const ADMIN = { authorization: `Bearer ${token}` };
 // Calendar dates relative to today, matching the seed (Grand Hall blackout = +10, Shahi Dawat = +14).
 const day = (n) => helpers.addDays(helpers.todayString(), n);
 
-async function api(method, path, body, { headers = {}, raw } = {}) {
+// cookie: send this login session cookie (from POST /api/auth/login or /register).
+async function api(method, path, body, { headers = {}, raw, cookie } = {}) {
   const hasBody = body !== undefined || raw !== undefined;
   const res = await realFetch(base + path, {
     method,
-    headers: { ...(hasBody ? { "Content-Type": "application/json" } : {}), ...headers },
+    headers: {
+      ...(hasBody ? { "Content-Type": "application/json" } : {}),
+      ...(cookie ? { Cookie: `${COOKIE_NAME}=${cookie}` } : {}),
+      ...headers
+    },
     body: raw !== undefined ? raw : hasBody ? JSON.stringify(body) : undefined
   });
   const text = await res.text();
@@ -47,12 +56,51 @@ async function api(method, path, body, { headers = {}, raw } = {}) {
   } catch {
     json = undefined;
   }
-  return { status: res.status, body: json, contentType: res.headers.get("content-type") || "" };
+  const match = new RegExp(`${COOKIE_NAME}=([^;]*)`).exec(res.headers.get("set-cookie") || "");
+  return { status: res.status, body: json, contentType: res.headers.get("content-type") || "", cookie: match ? match[1] : undefined };
+}
+
+// Login sessions, made once in before(). Seeded vendor accounts own the provider with the same key.
+const COOKIES = {}; // GRAND_HALL, SPICE_GARDEN, SHAHI_DAWAT, ELYSIAN, admin, host
+const OWNER_COOKIE = {}; // provider id -> its owner's cookie (seeded and test-created providers)
+const as = (who) => (method, path, body, options = {}) => api(method, path, body, { ...options, cookie: COOKIES[who] });
+
+// Calls a provider route as the vendor who owns the provider in the path. For an unknown id
+// (e.g. MISSING_ID) it logs in as the Grand Hall vendor, so the route can answer 400/404.
+function ownerApi(method, path, body, options = {}) {
+  const id = (/^\/api\/providers\/([^/?]+)/.exec(path) || [])[1];
+  return api(method, path, body, { ...options, cookie: OWNER_COOKIE[id] || COOKIES.GRAND_HALL });
+}
+
+async function login(email, password = SEED_PASSWORD) {
+  const res = await api("POST", "/api/auth/login", { email, password });
+  assert.equal(res.status, 200, `login as ${email}`);
+  return res.cookie;
+}
+
+// A new vendor account (logged in). Returns its session cookie.
+let vendorCount = 0;
+async function registerVendor(role = "vendor") {
+  vendorCount += 1;
+  const res = await api("POST", "/api/auth/register", {
+    name: `Test ${role} ${vendorCount}`,
+    email: `test.${role}.${vendorCount}@example.com`,
+    password: "correct horse",
+    confirmPassword: "correct horse",
+    role
+  });
+  assert.equal(res.status, 201);
+  return res.cookie;
 }
 
 const admin = (method, path, body) => api(method, path, body, { headers: ADMIN });
-const newProvider = (overrides = {}) =>
-  api("POST", "/api/providers", { name: "Test Decor Hall", category: "venue", email: "test.hall@example.com", ...overrides });
+// Creates a provider as a brand-new vendor account. The result carries that vendor's `cookie`.
+async function newProvider(overrides = {}, cookie) {
+  cookie = cookie || await registerVendor();
+  const res = await api("POST", "/api/providers", { name: "Test Decor Hall", category: "venue", email: "test.hall@example.com", ...overrides }, { cookie });
+  if (res.status === 201) OWNER_COOKIE[res.body.data._id] = cookie;
+  return { ...res, cookie };
+}
 
 // Any server-side fetch that a test has not explicitly mocked fails loudly: tests never use the network.
 function blockNetwork() {
@@ -66,11 +114,30 @@ before(async () => {
   const uri = mongod.getUri();
   assert.match(uri, /^mongodb:\/\/127\.0\.0\.1:/, "tests must only use the local in-memory database");
   await mongoose.connect(uri, { dbName: "utshob_provider_test" });
+  await Promise.all([User.syncIndexes(), Session.syncIndexes(), Provider.syncIndexes()]);
   const app = require("../app");
   server = app.listen(0, "127.0.0.1");
   await once(server, "listening");
   base = `http://127.0.0.1:${server.address().port}`;
+
+  // Log in once. Seeded users keep their ids across reseeds, so these sessions stay valid.
+  await seedProvider({ log: () => {} });
+  for (const [key, id] of Object.entries(IDS.providers)) {
+    const { email } = buildSeedData().providers.find((p) => String(p._id) === String(id));
+    COOKIES[key] = await login(email);
+    OWNER_COOKIE[String(id)] = COOKIES[key];
+  }
+  await User.create({
+    _id: ADMIN_USER_ID, name: "Site Admin", email: "site.admin@example.com", role: "admin",
+    status: "active", passwordHash: await hashPassword("admin password")
+  });
+  COOKIES.admin = await login("site.admin@example.com", "admin password");
+  COOKIES.host = await registerVendor("host");
+  KEEP_USERS.push(ADMIN_USER_ID, (await User.findOne({ role: "host" }))._id);
 });
+
+const ADMIN_USER_ID = new mongoose.Types.ObjectId();
+const KEEP_USERS = Object.values(IDS.users);
 
 after(async () => {
   globalThis.fetch = realFetch;
@@ -83,6 +150,8 @@ beforeEach(async () => {
   blockNetwork();
   clearLocationCache();
   await Provider.deleteMany({});
+  // Vendor accounts a test registered go too; the seeded ones, the admin and the host stay logged in.
+  await User.deleteMany({ _id: { $nin: KEEP_USERS } });
   await seedProvider({ log: () => {} });
 });
 
@@ -95,7 +164,7 @@ describe("seed script", () => {
     const created = await newProvider();
     assert.equal(created.status, 201);
     await admin("POST", `/api/admin/credentials/${PR.ELYSIAN}/approve`);
-    await api("POST", `/api/providers/${PR.GRAND_HALL}/packages`, { name: "Extra", pricingType: "flat", price: 1000 });
+    await ownerApi("POST", `/api/providers/${PR.GRAND_HALL}/packages`, { name: "Extra", pricingType: "flat", price: 1000 });
 
     await seedProvider({ reset: true, log: () => {} });
     const elysian = await Provider.findById(PR.ELYSIAN);
@@ -105,7 +174,7 @@ describe("seed script", () => {
   });
 
   test("seeds the four providers with the expected categories and statuses", async () => {
-    const res = await api("GET", "/api/providers");
+    const res = await as("admin")("GET", "/api/providers");
     const byName = Object.fromEntries(res.body.data.map((p) => [p.name, p]));
     assert.equal(byName["Grand Hall"].category, "venue");
     assert.equal(byName["Spice Garden"].category, "restaurant");
@@ -113,6 +182,17 @@ describe("seed script", () => {
     assert.equal(byName.Elysian.category, "event_planner");
     assert.equal(byName.Elysian.credential.status, "pending");
     assert.equal(byName["Grand Hall"].credential.status, "approved");
+  });
+
+  test("gives every seeded provider a vendor owner whose account status matches the credential", async () => {
+    for (const [key, id] of Object.entries(IDS.providers)) {
+      const provider = await Provider.findById(id);
+      const owner = await User.findById(provider.owner);
+      assert.equal(String(owner._id), String(IDS.users[key]));
+      assert.equal(owner.role, "vendor");
+      assert.equal(owner.email, provider.email);
+      assert.equal(owner.status, provider.credential.status === "approved" ? "active" : "pending");
+    }
   });
 });
 
@@ -142,15 +222,15 @@ describe("profiles", () => {
   });
 
   test("GET /api/providers lists and filters", async () => {
-    const all = await api("GET", "/api/providers");
+    const all = await as("admin")("GET", "/api/providers");
     assert.equal(all.status, 200);
     assert.equal(all.body.count, 4);
 
     const venues = await api("GET", "/api/providers?category=venue");
     assert.deepEqual(venues.body.data.map((p) => p.name), ["Grand Hall"]);
-    const pending = await api("GET", "/api/providers?credentialStatus=pending");
+    const pending = await as("admin")("GET", "/api/providers?credentialStatus=pending");
     assert.deepEqual(pending.body.data.map((p) => p.name), ["Elysian"]);
-    assert.equal((await api("GET", "/api/providers?city=dhaka")).body.count, 4);
+    assert.equal((await as("admin")("GET", "/api/providers?city=dhaka")).body.count, 4);
 
     assert.equal((await api("GET", "/api/providers?category=florist")).status, 400);
     assert.equal((await api("GET", "/api/providers?credentialStatus=maybe")).status, 400);
@@ -158,7 +238,7 @@ describe("profiles", () => {
   });
 
   test("GET /api/providers/:id returns the profile, 400 for a bad id, 404 when missing", async () => {
-    const ok = await api("GET", `/api/providers/${PR.GRAND_HALL}`);
+    const ok = await ownerApi("GET", `/api/providers/${PR.GRAND_HALL}`);
     assert.equal(ok.status, 200);
     assert.equal(ok.body.data.name, "Grand Hall");
     assert.equal(ok.body.data.unreadNotifications, 1);
@@ -169,7 +249,7 @@ describe("profiles", () => {
   });
 
   test("PUT /api/providers/:id updates allowed fields only", async () => {
-    const ok = await api("PUT", `/api/providers/${PR.GRAND_HALL}`, {
+    const ok = await ownerApi("PUT", `/api/providers/${PR.GRAND_HALL}`, {
       name: "Grand Hall Gulshan",
       location: { area: "Gulshan 2" },
       outsideCatering: { fee: 20000 }
@@ -181,16 +261,269 @@ describe("profiles", () => {
     assert.equal(ok.body.data.outsideCatering.allowed, true);
     assert.equal(ok.body.data.outsideCatering.fee, 20000);
 
-    assert.equal((await api("PUT", `/api/providers/${PR.GRAND_HALL}`, {})).status, 400);
-    assert.equal((await api("PUT", `/api/providers/${PR.GRAND_HALL}`, { capacity: { maxGuests: 5 } })).status, 400);
-    assert.equal((await api("PUT", `/api/providers/${PR.GRAND_HALL}`, { credential: { status: "approved" } })).status, 400);
-    assert.equal((await api("PUT", `/api/providers/${PR.GRAND_HALL}`, { favouriteColour: "blue" })).status, 400);
-    assert.equal((await api("PUT", `/api/providers/${PR.SHAHI_DAWAT}`, { outsideCatering: { allowed: true } })).status, 400);
-    assert.equal((await api("PUT", `/api/providers/${MISSING_ID}`, { name: "Nobody" })).status, 404);
+    assert.equal((await ownerApi("PUT", `/api/providers/${PR.GRAND_HALL}`, {})).status, 400);
+    assert.equal((await ownerApi("PUT", `/api/providers/${PR.GRAND_HALL}`, { capacity: { maxGuests: 5 } })).status, 400);
+    assert.equal((await ownerApi("PUT", `/api/providers/${PR.GRAND_HALL}`, { credential: { status: "approved" } })).status, 400);
+    assert.equal((await ownerApi("PUT", `/api/providers/${PR.GRAND_HALL}`, { favouriteColour: "blue" })).status, 400);
+    assert.equal((await ownerApi("PUT", `/api/providers/${PR.SHAHI_DAWAT}`, { outsideCatering: { allowed: true } })).status, 400);
+    assert.equal((await ownerApi("PUT", `/api/providers/${MISSING_ID}`, { name: "Nobody" })).status, 404);
 
-    const taken = await api("PUT", `/api/providers/${PR.GRAND_HALL}`, { email: "events@spicegarden.example.com" });
+    const taken = await ownerApi("PUT", `/api/providers/${PR.GRAND_HALL}`, { email: "events@spicegarden.example.com" });
     assert.equal(taken.status, 409);
     assert.equal(taken.body.error.code, "PROVIDER_EMAIL_TAKEN");
+  });
+});
+
+describe("vendor accounts and ownership (#16)", () => {
+  const profile = { name: "Rose Garden Caterers", category: "caterer" };
+
+  test("POST /api/providers: logged-in vendors only, one profile per account, owner from the session", async () => {
+    const anonymous = await api("POST", "/api/providers", profile);
+    assert.equal(anonymous.status, 401);
+    assert.equal(anonymous.body.error.code, "AUTH_REQUIRED");
+    assert.equal((await as("host")("POST", "/api/providers", profile)).status, 403);
+    assert.equal((await as("admin")("POST", "/api/providers", profile)).status, 403);
+
+    const cookie = await registerVendor();
+    const me = await api("GET", "/api/auth/me", undefined, { cookie });
+    // owner, credential and photos in the body are ignored: a vendor never sets them.
+    const created = await newProvider({
+      ...profile,
+      email: undefined,
+      owner: String(IDS.users.GRAND_HALL),
+      credential: { status: "approved" },
+      photos: [{ url: "https://example.com/x.jpg", publicId: "x" }]
+    }, cookie);
+    assert.equal(created.status, 201);
+    assert.equal(created.body.data.owner, me.body.data.user._id);
+    assert.equal(created.body.data.email, me.body.data.user.email, "contact email defaults to the login email");
+    assert.equal(created.body.data.credential.status, "not_submitted");
+    assert.deepEqual(created.body.data.photos, []);
+
+    const second = await newProvider({ ...profile, email: "second@example.com" }, cookie);
+    assert.equal(second.status, 409);
+    assert.equal(second.body.error.code, "PROFILE_EXISTS");
+    const seeded = await as("GRAND_HALL")("POST", "/api/providers", { ...profile, email: "another@example.com" });
+    assert.equal(seeded.body.error.code, "PROFILE_EXISTS");
+  });
+
+  test("GET /api/providers/me returns the vendor's own profile", async () => {
+    assert.equal((await api("GET", "/api/providers/me")).status, 401);
+    assert.equal((await as("host")("GET", "/api/providers/me")).status, 403);
+    const none = await api("GET", "/api/providers/me", undefined, { cookie: await registerVendor() });
+    assert.equal(none.status, 404);
+    assert.equal(none.body.error.code, "PROFILE_NOT_FOUND");
+
+    const mine = await as("ELYSIAN")("GET", "/api/providers/me");
+    assert.equal(mine.status, 200);
+    assert.equal(mine.body.data._id, PR.ELYSIAN);
+    assert.equal(mine.body.data.credential.documents.length, 2, "the owner sees their own documents");
+  });
+
+  test("two vendor accounts: only the owner changes a profile and everything under it", async () => {
+    const otherVendor = as("SPICE_GARDEN");
+    const gh = `/api/providers/${PR.GRAND_HALL}`;
+    const writes = [
+      ["PUT", gh, { name: "Hijacked" }],
+      ["POST", `${gh}/documents`, { type: "other", url: "https://files.example.com/x.pdf" }],
+      ["POST", `${gh}/packages`, { name: "Hijack", pricingType: "flat", price: 1 }],
+      ["PUT", `${gh}/packages/${PK.GH_GOLD}`, { price: 1 }],
+      ["DELETE", `${gh}/packages/${PK.GH_GOLD}`],
+      ["PUT", `${gh}/capacity`, { maxGuests: 900 }],
+      ["POST", `${gh}/availability/blackout-dates`, { date: day(50) }],
+      ["DELETE", `${gh}/availability/blackout-dates/${day(10)}`],
+      ["PUT", `${gh}/availability/shifts/evening`, { isAvailable: false }],
+      ["GET", `${gh}/notifications`],
+      ["PUT", `${gh}/notifications`, { all: true }]
+    ];
+    for (const [method, path, body] of writes) {
+      const label = `${method} ${path}`;
+      assert.equal((await api(method, path, body)).status, 401, `anonymous ${label}`);
+      assert.equal((await as("host")(method, path, body)).status, 403, `host ${label}`);
+      assert.equal((await as("admin")(method, path, body)).status, 403, `admin ${label}`);
+      const denied = await otherVendor(method, path, body);
+      assert.equal(denied.status, 403, `other vendor ${label}`);
+      assert.equal(denied.body.error.code, "NOT_PROVIDER_OWNER");
+    }
+    const unchanged = await Provider.findById(PR.GRAND_HALL);
+    assert.equal(unchanged.name, "Grand Hall");
+    assert.equal(unchanged.packages.length, 2);
+    assert.equal(unchanged.blackoutDates.length, 1);
+
+    assert.equal((await as("GRAND_HALL")("PUT", gh, { name: "Grand Hall Gulshan" })).status, 200, "the owner can");
+  });
+
+  test("hosts and visitors see approved profiles only; the owner and admins see everything", async () => {
+    const elysian = `/api/providers/${PR.ELYSIAN}`; // credential pending
+    for (const path of [elysian, `${elysian}/packages`, `${elysian}/capacity`, `${elysian}/availability`]) {
+      assert.equal((await api("GET", path)).status, 404, `anonymous ${path}`);
+      assert.equal((await as("host")("GET", path)).status, 404, `host ${path}`);
+      assert.equal((await as("GRAND_HALL")("GET", path)).status, 404, `another vendor ${path}`);
+      assert.equal((await as("ELYSIAN")("GET", path)).status, 200, `owner ${path}`);
+      assert.equal((await as("admin")("GET", path)).status, 200, `admin ${path}`);
+    }
+    const check = await api("POST", `${elysian}/capacity/check`, { date: day(5), guestCount: 100 });
+    assert.equal(check.status, 404);
+
+    const list = await api("GET", "/api/providers");
+    assert.ok(list.body.data.every((p) => p.credential.status === "approved"));
+    assert.ok(!list.body.data.some((p) => p.name === "Elysian"));
+    assert.equal((await as("host")("GET", "/api/providers?credentialStatus=pending")).status, 403);
+
+    // Public view: no documents, review notes, notification counts or owner id.
+    const pub = await as("host")("GET", `/api/providers/${PR.GRAND_HALL}`);
+    assert.equal(pub.status, 200);
+    assert.deepEqual(pub.body.data.credential, { status: "approved" });
+    assert.equal(pub.body.data.unreadNotifications, undefined);
+    assert.equal(pub.body.data.owner, undefined);
+    const full = await as("admin")("GET", `/api/providers/${PR.GRAND_HALL}`);
+    assert.equal(full.body.data.credential.documents.length, 1);
+  });
+
+  test("editing the profile keeps the approval; vendors cannot change it", async () => {
+    const res = await as("GRAND_HALL")("PUT", `/api/providers/${PR.GRAND_HALL}`, {
+      name: "Grand Hall Gulshan",
+      description: "Renovated in 2026.",
+      location: { address: "Road 91, Gulshan 2, Dhaka", lat: 23.793, lon: 90.408 }
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.credential.status, "approved");
+    assert.deepEqual(
+      [res.body.data.location.address, res.body.data.location.lat, res.body.data.location.lon],
+      ["Road 91, Gulshan 2, Dhaka", 23.793, 90.408]
+    );
+    for (const body of [{ credential: { status: "approved" } }, { owner: String(IDS.users.ELYSIAN) }, { photos: [] }]) {
+      assert.equal((await as("ELYSIAN")("PUT", `/api/providers/${PR.ELYSIAN}`, body)).status, 400);
+    }
+    const elysian = await Provider.findById(PR.ELYSIAN);
+    assert.equal(elysian.credential.status, "pending");
+    assert.equal(String(elysian.owner), String(IDS.users.ELYSIAN));
+    assert.equal((await User.findById(IDS.users.GRAND_HALL)).status, "active");
+  });
+});
+
+describe("profile photos (#16)", () => {
+  const { v2: cloudinary } = require("cloudinary");
+  const realUploader = { ...cloudinary.uploader };
+  const KEYS = ["CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"];
+  const savedEnv = {};
+  const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200)]);
+  const GIF = Buffer.concat([Buffer.from("GIF89a"), Buffer.alloc(200)]);
+  let uploads;
+  let destroyed;
+
+  // Never calls Cloudinary: upload_stream and destroy are replaced and record their calls.
+  beforeEach(() => {
+    uploads = [];
+    destroyed = [];
+    for (const key of KEYS) {
+      savedEnv[key] = process.env[key];
+      process.env[key] = "test";
+    }
+    cloudinary.uploader.upload_stream = (options, callback) => ({
+      end() {
+        uploads.push(options);
+        const publicId = `${options.folder}/p${uploads.length}`;
+        setImmediate(() => callback(null, { secure_url: `https://res.cloudinary.com/demo/${publicId}.jpg`, public_id: publicId }));
+      }
+    });
+    cloudinary.uploader.destroy = async (publicId) => { destroyed.push(publicId); };
+  });
+
+  afterEach(() => {
+    Object.assign(cloudinary.uploader, realUploader);
+    for (const key of KEYS) {
+      if (savedEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = savedEnv[key];
+    }
+  });
+
+  // Sends one file as multipart/form-data, as the browser's FormData does.
+  async function upload(id, bytes, { cookie = OWNER_COOKIE[id], field = "photo", type = "image/jpeg", name = "photo.jpg" } = {}) {
+    const form = new FormData();
+    if (bytes) form.append(field, new Blob([bytes], { type }), name);
+    const res = await realFetch(`${base}/api/providers/${id}/photos`, {
+      method: "POST",
+      body: form,
+      headers: cookie ? { Cookie: `${COOKIE_NAME}=${cookie}` } : {}
+    });
+    return { status: res.status, body: await res.json() };
+  }
+
+  test("the owner adds JPG photos (max 6) and they show on the public profile", async () => {
+    const first = await upload(PR.GRAND_HALL, JPG);
+    assert.equal(first.status, 201);
+    assert.equal(first.body.data.length, 1);
+    assert.match(first.body.data[0].url, /^https:\/\/res\.cloudinary\.com\//);
+    assert.ok(first.body.data[0].publicId && first.body.data[0]._id);
+    assert.equal(uploads[0].folder, `utshob/vendors/${PR.GRAND_HALL}`);
+
+    for (let i = 2; i <= 6; i++) assert.equal((await upload(PR.GRAND_HALL, JPG)).status, 201);
+    const seventh = await upload(PR.GRAND_HALL, JPG);
+    assert.equal(seventh.status, 409);
+    assert.equal(seventh.body.error.code, "TOO_MANY_PHOTOS");
+    assert.equal(uploads.length, 6, "a full profile never sends the 7th file to Cloudinary");
+
+    const pub = await api("GET", `/api/providers/${PR.GRAND_HALL}`);
+    assert.equal(pub.body.data.photos.length, 6);
+  });
+
+  test("simultaneous uploads cannot go past 6 photos", async () => {
+    for (let i = 0; i < 5; i++) await upload(PR.GRAND_HALL, JPG);
+    const results = await Promise.all([upload(PR.GRAND_HALL, JPG), upload(PR.GRAND_HALL, JPG)]);
+    assert.deepEqual(results.map((r) => r.status).sort(), [201, 409]);
+    assert.equal((await Provider.findById(PR.GRAND_HALL)).photos.length, 6);
+    assert.equal(destroyed.length, 1, "the losing upload is removed from Cloudinary again");
+  });
+
+  test("only the owner, and only JPG/PNG/WebP up to 2 MB", async () => {
+    assert.equal((await upload(PR.GRAND_HALL, JPG, { cookie: null })).status, 401);
+    assert.equal((await upload(PR.GRAND_HALL, JPG, { cookie: COOKIES.host })).status, 403);
+    const other = await upload(PR.GRAND_HALL, JPG, { cookie: COOKIES.SPICE_GARDEN });
+    assert.equal(other.status, 403);
+    assert.equal(other.body.error.code, "NOT_PROVIDER_OWNER");
+
+    assert.equal((await upload(PR.GRAND_HALL, null)).body.error.code, "FILE_REQUIRED");
+    const gif = await upload(PR.GRAND_HALL, GIF, { type: "image/gif", name: "a.gif" });
+    assert.equal(gif.status, 400);
+    assert.equal(gif.body.error.code, "FILE_TYPE_NOT_ALLOWED");
+    const renamed = await upload(PR.GRAND_HALL, Buffer.from("not really an image at all"));
+    assert.equal(renamed.body.error.code, "FILE_TYPE_NOT_ALLOWED");
+    const big = await upload(PR.GRAND_HALL, Buffer.concat([JPG, Buffer.alloc(2 * 1024 * 1024)]));
+    assert.equal(big.status, 413);
+    assert.equal(big.body.error.code, "FILE_TOO_LARGE");
+    assert.equal((await upload(PR.GRAND_HALL, JPG, { field: "image" })).body.error.code, "INVALID_UPLOAD");
+    assert.equal(uploads.length, 0);
+    assert.equal((await Provider.findById(PR.GRAND_HALL)).photos.length, 0);
+  });
+
+  test("without the Cloudinary keys uploads answer 503", async () => {
+    delete process.env.CLOUDINARY_API_KEY;
+    const res = await upload(PR.GRAND_HALL, JPG);
+    assert.equal(res.status, 503);
+    assert.equal(res.body.error.code, "UPLOAD_UNAVAILABLE");
+  });
+
+  test("DELETE removes a photo from the profile and from Cloudinary; owner only", async () => {
+    const added = (await upload(PR.GRAND_HALL, JPG)).body.data[0];
+    const path = `/api/providers/${PR.GRAND_HALL}/photos/${added._id}`;
+    assert.equal((await api("DELETE", path)).status, 401);
+    assert.equal((await as("SPICE_GARDEN")("DELETE", path)).status, 403);
+
+    const ok = await ownerApi("DELETE", path);
+    assert.equal(ok.status, 200);
+    assert.deepEqual(ok.body.data, []);
+    assert.deepEqual(destroyed, [added.publicId]);
+    const again = await ownerApi("DELETE", path);
+    assert.equal(again.status, 404);
+    assert.equal(again.body.error.code, "PHOTO_NOT_FOUND");
+    assert.equal((await ownerApi("DELETE", `/api/providers/${PR.GRAND_HALL}/photos/abc`)).status, 400);
+  });
+
+  test("adding and removing photos keeps the approval", async () => {
+    const added = (await upload(PR.GRAND_HALL, JPG)).body.data[0];
+    await ownerApi("DELETE", `/api/providers/${PR.GRAND_HALL}/photos/${added._id}`);
+    assert.equal((await Provider.findById(PR.GRAND_HALL)).credential.status, "approved");
   });
 });
 
@@ -200,24 +533,24 @@ describe("credential documents", () => {
   test("submitting a document moves the credential to pending and notifies the provider", async () => {
     const created = await newProvider();
     const id = created.body.data._id;
-    const res = await api("POST", `/api/providers/${id}/documents`, doc);
+    const res = await ownerApi("POST", `/api/providers/${id}/documents`, doc);
     assert.equal(res.status, 201);
     assert.equal(res.body.data.status, "pending");
     assert.equal(res.body.data.documents.length, 1);
-    const notes = await api("GET", `/api/providers/${id}/notifications`);
+    const notes = await ownerApi("GET", `/api/providers/${id}/notifications`);
     assert.ok(notes.body.data.some((n) => n.title === "Documents submitted"));
   });
 
   test("validates input, blocks duplicates and already-approved providers", async () => {
-    assert.equal((await api("POST", `/api/providers/${PR.ELYSIAN}/documents`, { ...doc, type: "selfie" })).status, 400);
-    assert.equal((await api("POST", `/api/providers/${PR.ELYSIAN}/documents`, { ...doc, url: "ftp://x" })).status, 400);
-    assert.equal((await api("POST", `/api/providers/${MISSING_ID}/documents`, doc)).status, 404);
+    assert.equal((await ownerApi("POST", `/api/providers/${PR.ELYSIAN}/documents`, { ...doc, type: "selfie" })).status, 400);
+    assert.equal((await ownerApi("POST", `/api/providers/${PR.ELYSIAN}/documents`, { ...doc, url: "ftp://x" })).status, 400);
+    assert.equal((await ownerApi("POST", `/api/providers/${MISSING_ID}/documents`, doc)).status, 404);
 
-    const dup = await api("POST", `/api/providers/${PR.ELYSIAN}/documents`, { ...doc, url: "https://files.example.com/elysian/trade-license.pdf" });
+    const dup = await ownerApi("POST", `/api/providers/${PR.ELYSIAN}/documents`, { ...doc, url: "https://files.example.com/elysian/trade-license.pdf" });
     assert.equal(dup.status, 409);
     assert.equal(dup.body.error.code, "DOCUMENT_ALREADY_SUBMITTED");
 
-    const approved = await api("POST", `/api/providers/${PR.GRAND_HALL}/documents`, doc);
+    const approved = await ownerApi("POST", `/api/providers/${PR.GRAND_HALL}/documents`, doc);
     assert.equal(approved.status, 409);
     assert.equal(approved.body.error.code, "CREDENTIAL_ALREADY_APPROVED");
   });
@@ -227,7 +560,7 @@ describe("packages", () => {
   const base = (id) => `/api/providers/${id}/packages`;
 
   test("GET lists packages and filters by active", async () => {
-    await api("PUT", `${base(PR.GRAND_HALL)}/${PK.GH_SILVER}`, { isActive: false });
+    await ownerApi("PUT", `${base(PR.GRAND_HALL)}/${PK.GH_SILVER}`, { isActive: false });
     const all = await api("GET", base(PR.GRAND_HALL));
     assert.equal(all.status, 200);
     assert.equal(all.body.count, 2);
@@ -237,7 +570,7 @@ describe("packages", () => {
   });
 
   test("POST creates a package; validates input, duplicate names and capacity", async () => {
-    const ok = await api("POST", base(PR.GRAND_HALL), {
+    const ok = await ownerApi("POST", base(PR.GRAND_HALL), {
       name: "Platinum Reception",
       pricingType: "per_guest",
       price: 1800,
@@ -249,39 +582,39 @@ describe("packages", () => {
     assert.equal(ok.body.data.name, "Platinum Reception");
     assert.ok(ok.body.data._id);
 
-    assert.equal((await api("POST", base(PR.GRAND_HALL), { name: "Cheap", pricingType: "flat", price: 0 })).status, 400);
-    assert.equal((await api("POST", base(PR.GRAND_HALL), { name: "Odd", pricingType: "hourly", price: 10 })).status, 400);
-    assert.equal((await api("POST", base(PR.GRAND_HALL), { name: "Range", pricingType: "flat", price: 10, minGuests: 500, maxGuests: 100 })).status, 400);
-    assert.equal((await api("POST", base(MISSING_ID), { name: "X package", pricingType: "flat", price: 10 })).status, 404);
+    assert.equal((await ownerApi("POST", base(PR.GRAND_HALL), { name: "Cheap", pricingType: "flat", price: 0 })).status, 400);
+    assert.equal((await ownerApi("POST", base(PR.GRAND_HALL), { name: "Odd", pricingType: "hourly", price: 10 })).status, 400);
+    assert.equal((await ownerApi("POST", base(PR.GRAND_HALL), { name: "Range", pricingType: "flat", price: 10, minGuests: 500, maxGuests: 100 })).status, 400);
+    assert.equal((await ownerApi("POST", base(MISSING_ID), { name: "X package", pricingType: "flat", price: 10 })).status, 404);
 
-    const dup = await api("POST", base(PR.GRAND_HALL), { name: "silver hall package", pricingType: "flat", price: 10 });
+    const dup = await ownerApi("POST", base(PR.GRAND_HALL), { name: "silver hall package", pricingType: "flat", price: 10 });
     assert.equal(dup.status, 409);
     assert.equal(dup.body.error.code, "PACKAGE_NAME_TAKEN");
 
-    const big = await api("POST", base(PR.GRAND_HALL), { name: "Mega", pricingType: "flat", price: 10, maxGuests: 900 });
+    const big = await ownerApi("POST", base(PR.GRAND_HALL), { name: "Mega", pricingType: "flat", price: 10, maxGuests: 900 });
     assert.equal(big.status, 409);
     assert.equal(big.body.error.code, "PACKAGE_EXCEEDS_CAPACITY");
   });
 
   test("PUT updates a package and keeps the rules", async () => {
-    const ok = await api("PUT", `${base(PR.GRAND_HALL)}/${PK.GH_GOLD}`, { price: 1350 });
+    const ok = await ownerApi("PUT", `${base(PR.GRAND_HALL)}/${PK.GH_GOLD}`, { price: 1350 });
     assert.equal(ok.status, 200);
     assert.equal(ok.body.data.price, 1350);
     assert.equal(ok.body.data.name, "Gold Wedding Package");
 
-    assert.equal((await api("PUT", `${base(PR.GRAND_HALL)}/${PK.GH_GOLD}`, {})).status, 400);
-    assert.equal((await api("PUT", `${base(PR.GRAND_HALL)}/${PK.GH_GOLD}`, { minGuests: 900 })).status, 400);
-    assert.equal((await api("PUT", `${base(PR.GRAND_HALL)}/abc`, { price: 5 })).status, 400);
-    assert.equal((await api("PUT", `${base(PR.GRAND_HALL)}/${PK.SG_FAMILY}`, { price: 5 })).status, 404, "another provider's package");
-    assert.equal((await api("PUT", `${base(PR.GRAND_HALL)}/${PK.GH_GOLD}`, { name: "Silver Hall Package" })).status, 409);
+    assert.equal((await ownerApi("PUT", `${base(PR.GRAND_HALL)}/${PK.GH_GOLD}`, {})).status, 400);
+    assert.equal((await ownerApi("PUT", `${base(PR.GRAND_HALL)}/${PK.GH_GOLD}`, { minGuests: 900 })).status, 400);
+    assert.equal((await ownerApi("PUT", `${base(PR.GRAND_HALL)}/abc`, { price: 5 })).status, 400);
+    assert.equal((await ownerApi("PUT", `${base(PR.GRAND_HALL)}/${PK.SG_FAMILY}`, { price: 5 })).status, 404, "another provider's package");
+    assert.equal((await ownerApi("PUT", `${base(PR.GRAND_HALL)}/${PK.GH_GOLD}`, { name: "Silver Hall Package" })).status, 409);
   });
 
   test("DELETE removes a package once", async () => {
-    const ok = await api("DELETE", `${base(PR.GRAND_HALL)}/${PK.GH_SILVER}`);
+    const ok = await ownerApi("DELETE", `${base(PR.GRAND_HALL)}/${PK.GH_SILVER}`);
     assert.equal(ok.status, 200);
     assert.equal(ok.body.data.name, "Silver Hall Package");
     assert.equal((await Provider.findById(PR.GRAND_HALL)).packages.length, 1);
-    const again = await api("DELETE", `${base(PR.GRAND_HALL)}/${PK.GH_SILVER}`);
+    const again = await ownerApi("DELETE", `${base(PR.GRAND_HALL)}/${PK.GH_SILVER}`);
     assert.equal(again.status, 404);
     assert.equal(again.body.error.code, "PACKAGE_NOT_FOUND");
   });
@@ -296,24 +629,24 @@ describe("capacity", () => {
     assert.equal(got.status, 200);
     assert.deepEqual(got.body.data, { minGuests: 50, maxGuests: 1500 });
 
-    const ok = await api("PUT", cap(PR.SHAHI_DAWAT), { minGuests: 60, maxGuests: 2000 });
+    const ok = await ownerApi("PUT", cap(PR.SHAHI_DAWAT), { minGuests: 60, maxGuests: 2000 });
     assert.equal(ok.status, 200);
     assert.deepEqual(ok.body.data, { minGuests: 60, maxGuests: 2000 });
 
-    assert.equal((await api("PUT", cap(PR.SHAHI_DAWAT), {})).status, 400);
-    assert.equal((await api("PUT", cap(PR.SHAHI_DAWAT), { minGuests: 500, maxGuests: 100 })).status, 400);
-    assert.equal((await api("PUT", cap(PR.SHAHI_DAWAT), { maxGuests: -3 })).status, 400);
+    assert.equal((await ownerApi("PUT", cap(PR.SHAHI_DAWAT), {})).status, 400);
+    assert.equal((await ownerApi("PUT", cap(PR.SHAHI_DAWAT), { minGuests: 500, maxGuests: 100 })).status, 400);
+    assert.equal((await ownerApi("PUT", cap(PR.SHAHI_DAWAT), { maxGuests: -3 })).status, 400);
     assert.equal((await api("GET", cap(MISSING_ID))).status, 404);
   });
 
   test("PUT cannot shrink capacity below an active package", async () => {
-    const res = await api("PUT", cap(PR.SPICE_GARDEN), { maxGuests: 120 });
+    const res = await ownerApi("PUT", cap(PR.SPICE_GARDEN), { maxGuests: 120 });
     assert.equal(res.status, 409);
     assert.equal(res.body.error.code, "CAPACITY_BELOW_PACKAGE");
     assert.match(res.body.error.message, /Corporate Lunch/);
 
-    await api("PUT", `/api/providers/${PR.SPICE_GARDEN}/packages/${PK.SG_CORPORATE}`, { isActive: false });
-    assert.equal((await api("PUT", cap(PR.SPICE_GARDEN), { maxGuests: 120 })).status, 200);
+    await ownerApi("PUT", `/api/providers/${PR.SPICE_GARDEN}/packages/${PK.SG_CORPORATE}`, { isActive: false });
+    assert.equal((await ownerApi("PUT", cap(PR.SPICE_GARDEN), { maxGuests: 120 })).status, 200);
   });
 
   test("POST check reports capacity, blackout and shift problems", async () => {
@@ -340,8 +673,9 @@ describe("capacity", () => {
     assert.equal((await check(PR.GRAND_HALL, { date: day(5), guestCount: 100, shift: "midnight" })).status, 400);
     assert.equal((await check(MISSING_ID, { date: day(5), guestCount: 100 })).status, 404);
 
+    // A new profile is not approved yet, so only its owner can see (and check) it.
     const created = await newProvider();
-    const noCap = await check(created.body.data._id, { date: day(5), guestCount: 100 });
+    const noCap = await api("POST", `/api/providers/${created.body.data._id}/capacity/check`, { date: day(5), guestCount: 100 }, { cookie: created.cookie });
     assert.equal(noCap.status, 409);
     assert.equal(noCap.body.error.code, "CAPACITY_NOT_SET");
   });
@@ -349,8 +683,8 @@ describe("capacity", () => {
 
 describe("availability", () => {
   const avail = (id, qs = "") => api("GET", `/api/providers/${id}/availability${qs}`);
-  const blackout = (id, body) => api("POST", `/api/providers/${id}/availability/blackout-dates`, body);
-  const shift = (id, name, body) => api("PUT", `/api/providers/${id}/availability/shifts/${name}`, body);
+  const blackout = (id, body) => ownerApi("POST", `/api/providers/${id}/availability/blackout-dates`, body);
+  const shift = (id, name, body) => ownerApi("PUT", `/api/providers/${id}/availability/shifts/${name}`, body);
 
   test("GET returns shifts, blackout dates and a day-by-day calendar", async () => {
     const res = await avail(PR.GRAND_HALL, `?from=${day(5)}&to=${day(15)}`);
@@ -394,13 +728,13 @@ describe("availability", () => {
   });
 
   test("DELETE blackout date", async () => {
-    const ok = await api("DELETE", `/api/providers/${PR.GRAND_HALL}/availability/blackout-dates/${day(10)}`);
+    const ok = await ownerApi("DELETE", `/api/providers/${PR.GRAND_HALL}/availability/blackout-dates/${day(10)}`);
     assert.equal(ok.status, 200);
     assert.equal(ok.body.data.length, 0);
-    const again = await api("DELETE", `/api/providers/${PR.GRAND_HALL}/availability/blackout-dates/${day(10)}`);
+    const again = await ownerApi("DELETE", `/api/providers/${PR.GRAND_HALL}/availability/blackout-dates/${day(10)}`);
     assert.equal(again.status, 404);
     assert.equal(again.body.error.code, "BLACKOUT_DATE_NOT_FOUND");
-    assert.equal((await api("DELETE", `/api/providers/${PR.GRAND_HALL}/availability/blackout-dates/someday`)).status, 400);
+    assert.equal((await ownerApi("DELETE", `/api/providers/${PR.GRAND_HALL}/availability/blackout-dates/someday`)).status, 400);
   });
 
   test("PUT shift updates times and availability; blocks overlaps", async () => {
@@ -425,31 +759,31 @@ describe("notifications", () => {
   const path = (id) => `/api/providers/${id}/notifications`;
 
   test("GET lists newest first with an unread count", async () => {
-    const res = await api("GET", path(PR.GRAND_HALL));
+    const res = await ownerApi("GET", path(PR.GRAND_HALL));
     assert.equal(res.status, 200);
     assert.equal(res.body.count, 2);
     assert.equal(res.body.unreadCount, 1);
     assert.equal(res.body.data[0]._id, NT.GH_APPROVED);
-    assert.equal((await api("GET", `${path(PR.GRAND_HALL)}?unread=true`)).body.count, 1);
-    assert.equal((await api("GET", `${path(PR.GRAND_HALL)}?unread=1`)).status, 400);
-    assert.equal((await api("GET", path(MISSING_ID))).status, 404);
+    assert.equal((await ownerApi("GET", `${path(PR.GRAND_HALL)}?unread=true`)).body.count, 1);
+    assert.equal((await ownerApi("GET", `${path(PR.GRAND_HALL)}?unread=1`)).status, 400);
+    assert.equal((await ownerApi("GET", path(MISSING_ID))).status, 404);
   });
 
   test("PUT marks chosen or all notifications as read/unread", async () => {
-    const all = await api("PUT", path(PR.GRAND_HALL), { all: true });
+    const all = await ownerApi("PUT", path(PR.GRAND_HALL), { all: true });
     assert.equal(all.status, 200);
     assert.equal(all.body.updated, 1);
     assert.equal(all.body.unreadCount, 0);
 
-    const one = await api("PUT", path(PR.GRAND_HALL), { notificationIds: [NT.GH_WELCOME], read: false });
+    const one = await ownerApi("PUT", path(PR.GRAND_HALL), { notificationIds: [NT.GH_WELCOME], read: false });
     assert.equal(one.status, 200);
     assert.equal(one.body.unreadCount, 1);
 
-    assert.equal((await api("PUT", path(PR.GRAND_HALL), {})).status, 400);
-    assert.equal((await api("PUT", path(PR.GRAND_HALL), { all: true, notificationIds: [NT.GH_WELCOME] })).status, 400);
-    assert.equal((await api("PUT", path(PR.GRAND_HALL), { notificationIds: ["abc"] })).status, 400);
-    assert.equal((await api("PUT", path(PR.GRAND_HALL), { all: true, read: "yes" })).status, 400);
-    const missing = await api("PUT", path(PR.GRAND_HALL), { notificationIds: [NT.SG_APPROVED] });
+    assert.equal((await ownerApi("PUT", path(PR.GRAND_HALL), {})).status, 400);
+    assert.equal((await ownerApi("PUT", path(PR.GRAND_HALL), { all: true, notificationIds: [NT.GH_WELCOME] })).status, 400);
+    assert.equal((await ownerApi("PUT", path(PR.GRAND_HALL), { notificationIds: ["abc"] })).status, 400);
+    assert.equal((await ownerApi("PUT", path(PR.GRAND_HALL), { all: true, read: "yes" })).status, 400);
+    const missing = await ownerApi("PUT", path(PR.GRAND_HALL), { notificationIds: [NT.SG_APPROVED] });
     assert.equal(missing.status, 404);
     assert.equal(missing.body.error.code, "NOTIFICATION_NOT_FOUND");
   });
@@ -501,7 +835,7 @@ describe("admin credential review", () => {
     assert.equal(res.status, 200);
     assert.equal(res.body.data.credential.status, "approved");
     assert.equal(res.body.data.credential.reviewedBy, "Rafi");
-    const notes = await api("GET", `/api/providers/${PR.ELYSIAN}/notifications?unread=true`);
+    const notes = await ownerApi("GET", `/api/providers/${PR.ELYSIAN}/notifications?unread=true`);
     assert.ok(notes.body.data.some((n) => n.title === "You are verified"));
 
     const again = await admin("POST", `/api/admin/credentials/${PR.ELYSIAN}/approve`);
@@ -522,7 +856,7 @@ describe("admin credential review", () => {
     assert.equal(res.body.data.credential.rejectionReason, "The trade license photo is blurry.");
     assert.equal((await admin("POST", `/api/admin/credentials/${PR.ELYSIAN}/reject`, { reason: "The trade license photo is blurry." })).status, 409);
 
-    const resubmit = await api("POST", `/api/providers/${PR.ELYSIAN}/documents`, { type: "trade_license", url: "https://files.example.com/elysian/license-v2.pdf" });
+    const resubmit = await ownerApi("POST", `/api/providers/${PR.ELYSIAN}/documents`, { type: "trade_license", url: "https://files.example.com/elysian/license-v2.pdf" });
     assert.equal(resubmit.status, 201);
     assert.equal(resubmit.body.data.status, "pending");
     assert.equal(resubmit.body.data.rejectionReason, "");
@@ -606,7 +940,7 @@ describe("provider matching", () => {
     assert.ok(!names(res).includes("Elysian"));
     assert.equal(res.body.count, 3);
 
-    await api("PUT", `/api/providers/${PR.SPICE_GARDEN}`, { isActive: false });
+    await ownerApi("PUT", `/api/providers/${PR.SPICE_GARDEN}`, { isActive: false });
     assert.ok(!names(await search("")).includes("Spice Garden"));
   });
 
@@ -698,7 +1032,7 @@ describe("review regressions", () => {
       return original.apply(this, args);
     };
     try {
-      const result = await api("POST", `/api/providers/${PR.ELYSIAN}/documents`, { type: "other", url: "https://files.example.com/race.pdf" });
+      const result = await ownerApi("POST", `/api/providers/${PR.ELYSIAN}/documents`, { type: "other", url: "https://files.example.com/race.pdf" });
       assert.equal(result.status, 409);
       const saved = await Provider.findById(PR.ELYSIAN);
       assert.equal(saved.credential.status, "approved");
@@ -708,11 +1042,11 @@ describe("review regressions", () => {
 
   test("concurrent package creates and renames retain case-insensitive uniqueness", async () => {
     const path = `/api/providers/${PR.GRAND_HALL}/packages`;
-    const results = await raceWrites(["Unique", "UNIQUE"].map((name) => () => api("POST", path, { name, pricingType: "flat", price: 1 })));
+    const results = await raceWrites(["Unique", "UNIQUE"].map((name) => () => ownerApi("POST", path, { name, pricingType: "flat", price: 1 })));
     assert.deepEqual(results.map((r) => r.status).sort(), [201, 409]);
     assert.equal(results.find((r) => r.status === 409).body.error.code, "PACKAGE_NAME_TAKEN");
     const saved = await Provider.findById(PR.GRAND_HALL);
-    const renames = await raceWrites(saved.packages.slice(0, 2).map((pkg) => () => api("PUT", `${path}/${pkg._id}`, { name: "Same rename" })));
+    const renames = await raceWrites(saved.packages.slice(0, 2).map((pkg) => () => ownerApi("PUT", `${path}/${pkg._id}`, { name: "Same rename" })));
     assert.deepEqual(renames.map((r) => r.status).sort(), [200, 409]);
     assert.equal(renames.find((r) => r.status === 409).body.error.code, "PACKAGE_NAME_TAKEN");
   });
@@ -721,8 +1055,8 @@ describe("review regressions", () => {
     const created = await newProvider({ capacity: { minGuests: 1, maxGuests: 500 } });
     const path = `/api/providers/${created.body.data._id}`;
     const results = await raceWrites([
-      () => api("PUT", `${path}/capacity`, { maxGuests: 100 }),
-      () => api("POST", `${path}/packages`, { name: "Large", pricingType: "flat", price: 1, maxGuests: 200 })
+      () => ownerApi("PUT", `${path}/capacity`, { maxGuests: 100 }),
+      () => ownerApi("POST", `${path}/packages`, { name: "Large", pricingType: "flat", price: 1, maxGuests: 200 })
     ]);
     assert.equal(results.filter((r) => r.status === 409).length, 1);
     const saved = await Provider.findById(created.body.data._id);
@@ -732,17 +1066,17 @@ describe("review regressions", () => {
   test("concurrent changes to different shifts cannot introduce overlap", async () => {
     const path = `/api/providers/${PR.GRAND_HALL}/availability/shifts`;
     const results = await raceWrites([
-      () => api("PUT", `${path}/morning`, { endTime: "12:45" }),
-      () => api("PUT", `${path}/afternoon`, { startTime: "12:30" })
+      () => ownerApi("PUT", `${path}/morning`, { endTime: "12:45" }),
+      () => ownerApi("PUT", `${path}/afternoon`, { startTime: "12:30" })
     ]);
     assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
     assert.equal(results.find((r) => r.status === 409).body.error.code, "SHIFT_OVERLAP");
   });
 
   test("numeric overflow is rejected for price and outside catering fee", async () => {
-    assert.equal((await api("POST", `/api/providers/${PR.GRAND_HALL}/packages`, undefined,
+    assert.equal((await ownerApi("POST", `/api/providers/${PR.GRAND_HALL}/packages`, undefined,
       { raw: '{"name":"Overflow","pricingType":"flat","price":1e400}' })).status, 400);
-    assert.equal((await api("PUT", `/api/providers/${PR.GRAND_HALL}`, undefined,
+    assert.equal((await ownerApi("PUT", `/api/providers/${PR.GRAND_HALL}`, undefined,
       { raw: '{"outsideCatering":{"fee":1e400}}' })).status, 400);
   });
 

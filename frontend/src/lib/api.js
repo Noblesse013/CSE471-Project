@@ -19,14 +19,16 @@ export class ApiError extends Error {
   }
 }
 
+// A FormData body (file uploads) is sent as it is; the browser sets its multipart Content-Type.
 export async function api(path, { method = 'GET', body } = {}) {
+  const isForm = body instanceof FormData
   let res
   try {
     res = await fetch(`${API_URL}${path}`, {
       method,
       credentials: 'include',
-      headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: body === undefined || isForm ? {} : { 'Content-Type': 'application/json' },
+      body: body === undefined || isForm ? body : JSON.stringify(body),
     })
   } catch {
     throw new ApiError(0, 'NETWORK_ERROR', `Can't reach the server at ${API_URL}. Is the backend running?`)

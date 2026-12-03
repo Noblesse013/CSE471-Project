@@ -1,6 +1,8 @@
 const mongoose = require("mongoose");
 const Provider = require("../models/Provider");
 const { ApiError } = require("../utils/apiResponse");
+const { canSeeEverything } = require("../middleware/providerAccess");
+const { uploadFile, deleteFile, IMAGE_TYPES } = require("../utils/upload");
 
 const {
   CATEGORIES,
@@ -10,6 +12,7 @@ const {
   CREDENTIAL_STATUSES,
   DOCUMENT_TYPES,
   MAX_NOTIFICATIONS,
+  MAX_PHOTOS,
   TIME_PATTERN,
   DATE_PATTERN
 } = Provider;
@@ -121,6 +124,17 @@ function profileView(provider) {
   return data;
 }
 
+// What hosts and visitors see: no credential documents, review notes or notification counts.
+// The owner and admins get the full profileView.
+function publicView(provider, user) {
+  const data = profileView(provider);
+  if (canSeeEverything(user, provider)) return data;
+  delete data.owner;
+  delete data.unreadNotifications;
+  data.credential = { status: provider.credential.status };
+  return data;
+}
+
 function notify(provider, type, title, message) {
   provider.notifications.push({ type, title, message: message.slice(0, 1000), read: false, createdAt: new Date() });
   if (provider.notifications.length > MAX_NOTIFICATIONS) {
@@ -132,8 +146,12 @@ function rethrowDuplicateEmail(error) {
   if (error && error.code === 11000 && error.keyPattern && error.keyPattern.email) {
     throw new ApiError(409, "PROVIDER_EMAIL_TAKEN", "Another provider already uses this email.");
   }
+  if (error && error.code === 11000 && error.keyPattern && error.keyPattern.owner) throw profileExists();
   throw error;
 }
+
+const profileExists = () =>
+  new ApiError(409, "PROFILE_EXISTS", "You already have a vendor profile. Edit it instead of creating a new one.");
 
 // Which shifts are open on a date, and why not if none are.
 function dayAvailability(provider, date, shiftName) {
@@ -202,15 +220,19 @@ function parseCapacity(body, current = { minGuests: 1, maxGuests: null }) {
 
 // ================= Profiles =================
 
-// POST /api/providers
+// POST /api/providers   (logged-in vendor without a profile; owner comes from the session)
+// owner, credential, photos and notifications in the body are ignored: a vendor never sets them.
 async function createProvider(req, res) {
   const body = requireBody(req);
   const name = optionalString(body, "name", { required: true, min: 2, max: 100 });
   if (!CATEGORIES.includes(body.category)) throw bad(`category must be one of: ${CATEGORIES.join(", ")}.`);
-  const email = optionalString(body, "email", { required: true, max: 200 });
+  // The contact email defaults to the vendor's login email.
+  const email = optionalString(body, "email", { max: 200 }) || req.user.email;
   if (!EMAIL_PATTERN.test(email)) throw bad("email is not a valid email address.");
+  if (await Provider.exists({ owner: req.user._id })) throw profileExists();
 
   const data = {
+    owner: req.user._id,
     name,
     category: body.category,
     email: email.toLowerCase(),
@@ -231,7 +253,9 @@ async function createProvider(req, res) {
 }
 
 // GET /api/providers?category=venue&credentialStatus=approved&city=Dhaka&active=true
+// Admins see every provider. Everyone else sees approved providers only.
 async function listProviders(req, res) {
+  const isAdmin = Boolean(req.user) && req.user.role === "admin";
   const { category, credentialStatus, city } = req.query;
   const filter = {};
   if (category !== undefined) {
@@ -244,18 +268,31 @@ async function listProviders(req, res) {
     }
     filter["credential.status"] = credentialStatus;
   }
+  if (!isAdmin) {
+    if (credentialStatus !== undefined && credentialStatus !== "approved") {
+      throw new ApiError(403, "FORBIDDEN", "Only admins can list providers that are not approved.");
+    }
+    filter["credential.status"] = "approved";
+  }
   const active = parseQueryBool(req.query.active, "active");
   if (active !== undefined) filter.isActive = active;
   if (city) filter["location.city"] = new RegExp(`^${escapeRegex(city)}$`, "i");
 
   const providers = await Provider.find(filter).sort({ name: 1 });
-  const data = providers.map(profileView);
+  const data = providers.map((p) => publicView(p, req.user));
   res.json({ success: true, count: data.length, data });
 }
 
-// GET /api/providers/:id
+// GET /api/providers/:id   (routes/api/providerRoutes.js hides unapproved profiles from others)
 async function getProvider(req, res) {
   const provider = await findProvider(req.params.id);
+  res.json({ success: true, data: publicView(provider, req.user) });
+}
+
+// GET /api/providers/me   (the logged-in vendor's own profile; 404 until they create one)
+async function getMyProvider(req, res) {
+  const provider = await Provider.findOne({ owner: req.user._id });
+  if (!provider) throw new ApiError(404, "PROFILE_NOT_FOUND", "You have not created your vendor profile yet.");
   res.json({ success: true, data: profileView(provider) });
 }
 
@@ -267,10 +304,12 @@ const FIELD_ENDPOINTS = {
   shifts: "PUT /api/providers/:id/availability/shifts/:shift",
   notifications: "PUT /api/providers/:id/notifications",
   credential: "POST /api/providers/:id/documents",
-  category: null
+  photos: "POST /api/providers/:id/photos",
+  category: null,
+  owner: null
 };
 
-// PUT /api/providers/:id
+// PUT /api/providers/:id   (owner only, see routes). Does not touch credential, so the approval stays.
 async function updateProvider(req, res) {
   const body = requireBody(req);
   const keys = Object.keys(body);
@@ -342,6 +381,52 @@ async function submitDocument(req, res) {
   await provider.save();
 
   res.status(201).json({ success: true, message: "Document submitted for review.", data: provider.credential });
+}
+
+// ================= Photos =================
+
+const tooManyPhotos = () => new ApiError(409, "TOO_MANY_PHOTOS", `A profile can have at most ${MAX_PHOTOS} photos. Remove one first.`);
+
+// POST /api/providers/:id/photos   multipart/form-data, one JPG/PNG/WebP (max 2 MB) in the "photo" field
+async function addPhoto(req, res) {
+  const provider = await findProvider(req.params.id);
+  // Checked before uploading so a full profile never sends a file to Cloudinary.
+  if (provider.photos.length >= MAX_PHOTOS) throw tooManyPhotos();
+
+  const { url, publicId } = await uploadFile(req.file, { folder: `utshob/vendors/${provider._id}`, allowedTypes: IMAGE_TYPES });
+  // Atomic: two uploads at once cannot push the profile past the limit.
+  const updated = await Provider.findOneAndUpdate(
+    { _id: provider._id, [`photos.${MAX_PHOTOS - 1}`]: { $exists: false } },
+    { $push: { photos: { url, publicId } }, $inc: { __v: 1 } },
+    { new: true, runValidators: true }
+  );
+  if (!updated) {
+    await deleteFile(publicId);
+    throw tooManyPhotos();
+  }
+  res.status(201).json({ success: true, message: "Photo added.", data: updated.photos });
+}
+
+// DELETE /api/providers/:id/photos/:photoId   removes it from the profile, then from Cloudinary
+async function removePhoto(req, res) {
+  requireObjectId(req.params.id, "provider id");
+  requireObjectId(req.params.photoId, "photo id");
+  const before = await Provider.findOneAndUpdate(
+    { _id: req.params.id, "photos._id": req.params.photoId },
+    { $pull: { photos: { _id: req.params.photoId } }, $inc: { __v: 1 } },
+    { new: false }
+  );
+  if (!before) {
+    await findProvider(req.params.id); // 404 if the provider does not exist
+    throw new ApiError(404, "PHOTO_NOT_FOUND", "Photo not found.");
+  }
+  const removed = before.photos.find((p) => String(p._id) === req.params.photoId);
+  await deleteFile(removed.publicId);
+  res.json({
+    success: true,
+    message: "Photo removed.",
+    data: before.photos.filter((p) => String(p._id) !== req.params.photoId)
+  });
 }
 
 // ================= Packages =================
@@ -693,8 +778,11 @@ module.exports = {
   createProvider,
   listProviders,
   getProvider,
+  getMyProvider,
   updateProvider: withRevisionRetry(updateProvider),
   submitDocument: withRevisionRetry(submitDocument, false),
+  addPhoto,
+  removePhoto,
   listPackages,
   createPackage: withRevisionRetry(createPackage),
   updatePackage: withRevisionRetry(updatePackage),
@@ -721,6 +809,7 @@ module.exports = {
     addDays,
     findProvider,
     profileView,
+    publicView,
     notify,
     dayAvailability,
     escapeRegex
