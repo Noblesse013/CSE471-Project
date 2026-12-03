@@ -19,6 +19,7 @@ import VendorDashboardPage from './pages/VendorDashboardPage.jsx'
 import NewProviderPage from './pages/NewProviderPage.jsx'
 import EditProviderPage from './pages/EditProviderPage.jsx'
 import ProviderProfilePage from './pages/ProviderProfilePage.jsx'
+import BusinessDocumentsPage from './pages/BusinessDocumentsPage.jsx'
 
 // Add each page here. Keep one file per page in src/pages/.
 export default function App() {
@@ -45,6 +46,8 @@ export default function App() {
             {/* Vendor profiles (#16): vendors edit their own; anyone views approved ones. */}
             <Route path="/vendor/profile/new" element={<VendorOnly><NewProviderPage /></VendorOnly>} />
             <Route path="/vendor/profile/edit" element={<VendorOnly><EditProviderPage /></VendorOnly>} />
+            {/* Business documents (#19): private, the vendor's own. */}
+            <Route path="/vendor/documents" element={<VendorOnly><BusinessDocumentsPage /></VendorOnly>} />
             <Route path="/providers/:id" element={<ProviderProfilePage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>

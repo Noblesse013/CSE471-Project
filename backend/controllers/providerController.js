@@ -1,8 +1,10 @@
+const { Readable } = require("node:stream");
+const { pipeline } = require("node:stream/promises");
 const mongoose = require("mongoose");
 const Provider = require("../models/Provider");
 const { ApiError } = require("../utils/apiResponse");
 const { canSeeEverything } = require("../middleware/providerAccess");
-const { uploadFile, deleteFile, IMAGE_TYPES } = require("../utils/upload");
+const { uploadFile, deleteFile, fetchPrivateFile, IMAGE_TYPES } = require("../utils/upload");
 
 const {
   CATEGORIES,
@@ -11,6 +13,9 @@ const {
   SHIFT_NAMES,
   CREDENTIAL_STATUSES,
   DOCUMENT_TYPES,
+  REQUIRED_DOCUMENT_TYPES,
+  CREDENTIAL_FILE_TYPES,
+  MAX_DOCUMENT_BYTES,
   MAX_NOTIFICATIONS,
   MAX_PHOTOS,
   TIME_PATTERN,
@@ -116,9 +121,37 @@ async function findProvider(id) {
   return provider;
 }
 
+// A credential document as the owner and admins see it (#19). The storage fields (url, publicId...)
+// are never sent: the file is opened through fileUrl, an API route with a login check.
+function documentView(provider, doc) {
+  return {
+    _id: doc._id,
+    type: doc.type,
+    fileName: doc.fileName,
+    mimeType: doc.mimeType,
+    bytes: doc.bytes,
+    uploadedAt: doc.uploadedAt,
+    fileUrl: doc.publicId ? `/api/providers/${provider._id}/documents/${doc._id}/file` : null
+  };
+}
+
+const missingDocuments = (provider) =>
+  REQUIRED_DOCUMENT_TYPES.filter((type) => !provider.credential.documents.some((d) => d.type === type));
+
+// The credential with safe documents and the required types still missing.
+function credentialView(provider) {
+  const data = provider.credential.toObject ? provider.credential.toObject() : { ...provider.credential };
+  return {
+    ...data,
+    documents: provider.credential.documents.map((doc) => documentView(provider, doc)),
+    missingDocuments: missingDocuments(provider)
+  };
+}
+
 // Notifications have their own endpoint, so they are left out of profile responses.
 function profileView(provider) {
   const data = provider.toObject({ versionKey: false });
+  data.credential = credentialView(provider);
   delete data.notifications;
   data.unreadNotifications = provider.notifications.filter((n) => !n.read).length;
   return data;
@@ -346,41 +379,127 @@ async function updateProvider(req, res) {
   res.json({ success: true, message: "Provider updated.", data: profileView(provider) });
 }
 
-// POST /api/providers/:id/documents   body: { type, url, fileName }
-async function submitDocument(req, res) {
-  const body = requireBody(req);
-  if (!DOCUMENT_TYPES.includes(body.type)) throw bad(`type must be one of: ${DOCUMENT_TYPES.join(", ")}.`);
-  const url = optionalString(body, "url", { required: true, max: 2000 });
-  if (!/^https?:\/\/\S+$/i.test(url)) throw bad("url must start with http:// or https://.");
-  const fileName = optionalString(body, "fileName", { max: 200 }) ?? "";
+// "C:\fakepath\license.pdf" -> "license.pdf", without control characters, at most 200 characters.
+function cleanFileName(name, fallback) {
+  const base = String(name || "").split(/[\\/]/).pop().replace(/[\u0000-\u001f\u007f]/g, "").trim();
+  return (base || fallback).slice(0, 200);
+}
 
-  const provider = await findProvider(req.params.id);
-  if (provider.credential.status === "approved") {
-    throw new ApiError(409, "CREDENTIAL_ALREADY_APPROVED", "This provider is already verified. No new documents are needed.");
-  }
-  if (provider.credential.documents.some((d) => d.url === url)) {
-    throw new ApiError(409, "DOCUMENT_ALREADY_SUBMITTED", "This document was already submitted.");
-  }
-
-  const now = new Date();
-  const wasRejected = provider.credential.status === "rejected";
-  // Preserve first submissions/resubmissions, but reject a review racing this read.
-  provider.$where = { "credential.status": provider.credential.status };
-  provider.credential.documents.push({ type: body.type, url, fileName, uploadedAt: now });
+// Puts a credential back into the admin's queue.
+function markPending(provider, now) {
   provider.credential.status = "pending";
   provider.credential.submittedAt = now;
   provider.credential.reviewedAt = null;
   provider.credential.reviewedBy = null;
+  provider.credential.reviewNote = "";
   provider.credential.rejectionReason = "";
+}
+
+// POST /api/providers/:id/documents   multipart/form-data: "type" + one file in "file" (owner only)
+// PDF, JPG or PNG (checked from the file's bytes), at most 4 MB, stored privately in Cloudinary.
+// One document per type: uploading a type again replaces it and deletes the old file.
+// Changing a document of an approved provider sends it back to review (pending). Otherwise the
+// status stays until the vendor presses "Submit for review". User.status is never touched here.
+async function submitDocument(req, res) {
+  const type = isPlainObject(req.body) ? req.body.type : undefined;
+  if (!DOCUMENT_TYPES.includes(type)) throw bad(`type must be one of: ${DOCUMENT_TYPES.join(", ")}.`);
+  const provider = await findProvider(req.params.id);
+
+  const stored = await uploadFile(req.file, {
+    folder: `utshob/credentials/${provider._id}`,
+    allowedTypes: CREDENTIAL_FILE_TYPES,
+    maxBytes: MAX_DOCUMENT_BYTES,
+    privateFile: true
+  });
+  const now = new Date();
+  const status = provider.credential.status;
+  const old = provider.credential.documents.find((d) => d.type === type);
+  const oldFile = old && old.publicId ? { publicId: old.publicId, resourceType: old.resourceType, deliveryType: old.deliveryType } : null;
+
+  // Saves only if no admin reviewed the credential since it was read (otherwise 409).
+  provider.$where = { "credential.status": status };
+  if (old) old.deleteOne();
+  provider.credential.documents.push({
+    type,
+    fileName: cleanFileName(req.file.originalname, type),
+    publicId: stored.publicId,
+    resourceType: stored.resourceType,
+    deliveryType: stored.deliveryType,
+    format: stored.format,
+    mimeType: stored.type,
+    bytes: stored.bytes,
+    uploadedAt: now
+  });
+  if (status === "approved") {
+    markPending(provider, now);
+    notify(provider, "credential", "Documents changed", "You changed a document, so an admin will review your documents again.");
+  }
+  try {
+    await provider.save();
+  } catch (error) {
+    await deleteFile(stored.publicId, stored.resourceType, stored.deliveryType); // nothing points to it
+    throw error;
+  }
+  if (oldFile) await deleteFile(oldFile.publicId, oldFile.resourceType, oldFile.deliveryType);
+
+  res.status(old ? 200 : 201).json({
+    success: true,
+    message: old ? "Document replaced." : "Document uploaded.",
+    data: credentialView(provider)
+  });
+}
+
+// POST /api/providers/:id/documents/submit   (owner only) needs every required document.
+// not_submitted or rejected -> pending, submittedAt = now. User.status is not changed here; only the
+// admin's decision (#20) changes the account status.
+async function submitForReview(req, res) {
+  const provider = await findProvider(req.params.id);
+  const { status } = provider.credential;
+  if (status === "pending") throw new ApiError(409, "CREDENTIAL_ALREADY_PENDING", "Your documents are already waiting for review.");
+  if (status === "approved") throw new ApiError(409, "CREDENTIAL_ALREADY_APPROVED", "You are already verified.");
+  const missing = missingDocuments(provider);
+  if (missing.length) throw new ApiError(409, "MISSING_DOCUMENTS", `Upload these documents first: ${missing.join(", ")}.`);
+
+  provider.$where = { "credential.status": status };
+  markPending(provider, new Date());
   notify(
     provider,
     "credential",
-    wasRejected ? "Documents resubmitted" : "Documents submitted",
+    status === "rejected" ? "Documents resubmitted" : "Documents submitted",
     "Your documents are waiting for admin review."
   );
   await provider.save();
+  res.json({ success: true, message: "Documents submitted for review.", data: credentialView(provider) });
+}
 
-  res.status(201).json({ success: true, message: "Document submitted for review.", data: provider.credential });
+// GET /api/providers/:id/documents/:documentId/file   (owner vendor or admin only, see routes)
+// Streams the private file from Cloudinary. No file link is ever sent or logged.
+async function getDocumentFile(req, res) {
+  requireObjectId(req.params.documentId, "document id");
+  const provider = await findProvider(req.params.id);
+  const doc = provider.credential.documents.id(req.params.documentId);
+  if (!doc) throw new ApiError(404, "DOCUMENT_NOT_FOUND", "Document not found.");
+  if (!doc.publicId) {
+    throw new ApiError(404, "DOCUMENT_FILE_UNAVAILABLE", "This document was sent as a link before file uploads existed. Upload the file again.");
+  }
+
+  const upstream = await fetchPrivateFile(doc);
+  const fileName = doc.fileName || `${doc.type}.${doc.format || "file"}`;
+  res.set({
+    "Content-Type": doc.mimeType || "application/octet-stream",
+    "Content-Disposition": `inline; filename="${fileName.replace(/[^\x20-\x7e]|"/g, "_")}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff"
+  });
+  const length = upstream.headers.get("content-length");
+  if (length) res.set("Content-Length", length);
+  try {
+    await pipeline(Readable.fromWeb(upstream.body), res);
+  } catch {
+    // The download broke off half way: the headers are sent, so just close the connection.
+    console.error("Credential document download interrupted.");
+    res.destroy();
+  }
 }
 
 // ================= Photos =================
@@ -781,6 +900,8 @@ module.exports = {
   getMyProvider,
   updateProvider: withRevisionRetry(updateProvider),
   submitDocument: withRevisionRetry(submitDocument, false),
+  submitForReview: withRevisionRetry(submitForReview, false),
+  getDocumentFile,
   addPhoto,
   removePhoto,
   listPackages,
@@ -810,6 +931,7 @@ module.exports = {
     findProvider,
     profileView,
     publicView,
+    credentialView,
     notify,
     dayAvailability,
     escapeRegex

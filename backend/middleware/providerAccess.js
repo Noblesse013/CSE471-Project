@@ -6,7 +6,7 @@
 const mongoose = require("mongoose");
 const Provider = require("../models/Provider");
 const { ApiError } = require("../utils/apiResponse");
-const { requireRole } = require("./requireAuth");
+const { requireLogin, requireRole } = require("./requireAuth");
 
 const notFound = () => new ApiError(404, "PROVIDER_NOT_FOUND", "Provider not found.");
 
@@ -49,6 +49,23 @@ const requireProviderOwner = [
   }
 ];
 
+// For private things such as credential files (#19): the owner vendor or an admin only.
+// Not logged in -> 401; anyone else (another vendor, a host...) -> 403.
+const requireProviderOwnerOrAdmin = [
+  requireLogin,
+  async (req, res, next) => {
+    try {
+      const provider = await loadAccessInfo(req.params.id);
+      if (!canSeeEverything(req.user, provider)) {
+        return next(new ApiError(403, "NOT_PROVIDER_OWNER", "Only the owner of this profile and admins can open this."));
+      }
+      next();
+    } catch (error) {
+      next(error);
+    }
+  }
+];
+
 // For routes that read a profile: anyone for approved ones, otherwise only the owner and admins.
 async function requireVisibleProvider(req, res, next) {
   try {
@@ -60,4 +77,4 @@ async function requireVisibleProvider(req, res, next) {
   }
 }
 
-module.exports = { isOwner, canSeeEverything, isPublic, requireProviderOwner, requireVisibleProvider };
+module.exports = { isOwner, canSeeEverything, isPublic, requireProviderOwner, requireProviderOwnerOrAdmin, requireVisibleProvider };
