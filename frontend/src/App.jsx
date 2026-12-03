@@ -6,6 +6,7 @@ import Navbar from './components/Navbar.jsx'
 import DashboardPage from './pages/DashboardPage.jsx'
 import EditEventPage from './pages/EditEventPage.jsx'
 import EventDetailsPage from './pages/EventDetailsPage.jsx'
+import GuestListPage from './pages/GuestListPage.jsx'
 import HomePage from './pages/HomePage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import MyEventsPage from './pages/MyEventsPage.jsx'
@@ -36,6 +37,7 @@ export default function App() {
             <Route path="/events/:id" element={<HostOnly><EventDetailsPage /></HostOnly>} />
             <Route path="/events/:id/edit" element={<HostOnly><EditEventPage /></HostOnly>} />
         <Route path="/events/:id/invitation" element={<HostOnly><InvitationEditorPage /></HostOnly>} />
+        <Route path="/events/:id/guests" element={<HostOnly><GuestListPage /></HostOnly>} />
             {/* Surplus food (#24): donors and hosts only. */}
             <Route path="/food/new" element={<FoodPosterOnly><NewFoodListingPage /></FoodPosterOnly>} />
             <Route path="*" element={<NotFoundPage />} />
