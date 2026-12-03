@@ -14,6 +14,7 @@
     "seed:provider:reset": "node scripts/seedProvider.js --reset",
     "seed:event": "node scripts/seedEvent.js",
     "seed:event:reset": "node scripts/seedEvent.js --reset",
+    "seed:food": "node scripts/seedFood.js",
     "test": "node --test --test-concurrency=1 \"tests/**/*.test.js\""
   },
   "keywords": [
