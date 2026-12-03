@@ -61,6 +61,9 @@ export default function VendorDashboardPage() {
           <Link to="/vendor/documents" className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-800 hover:bg-gray-50">
             Business documents
           </Link>
+          <Link to="/vendor/availability" className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-800 hover:bg-gray-50">
+            Availability calendar
+          </Link>
           <Link to={`/providers/${provider._id}`} className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-800 hover:bg-gray-50">
             View public profile
           </Link>

@@ -24,6 +24,7 @@ import RoleOnly from './components/RoleOnly.jsx'
 import AdminDashboardPage from './pages/AdminDashboardPage.jsx'
 import AdminReviewPage from './pages/AdminReviewPage.jsx'
 import CoordinatorProofPage from './pages/CoordinatorProofPage.jsx'
+import VendorAvailabilityPage from './pages/VendorAvailabilityPage.jsx'
 
 // Add each page here. Keep one file per page in src/pages/.
 export default function App() {
@@ -53,6 +54,7 @@ export default function App() {
             <Route path="/vendor/profile/edit" element={<VendorOnly><EditProviderPage /></VendorOnly>} />
             {/* Business documents (#19): private, the vendor's own. */}
             <Route path="/vendor/documents" element={<VendorOnly><BusinessDocumentsPage /></VendorOnly>} />
+            <Route path="/vendor/availability" element={<VendorOnly><VendorAvailabilityPage /></VendorOnly>} />
             <Route path="/providers/:id" element={<ProviderProfilePage />} />
             {/* Verification (#20): admins review; coordinators upload their proof. */}
             <Route path="/admin/review/:id" element={<RoleOnly role="admin"><AdminReviewPage /></RoleOnly>} />
