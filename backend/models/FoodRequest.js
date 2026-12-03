@@ -24,6 +24,8 @@ const foodRequestSchema = new mongoose.Schema(
     coordinator: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
     quantity: { type: Number, required: true, min: 0 },
     unit: { type: String, enum: UNITS, required: true },
+    // #28 How much is reserved for it so far, in this request's unit. Never more than quantity.
+    reservedQuantity: { type: Number, default: 0, min: 0 },
     // Every tag here must be on a food post for it to match (#27). Same list as food posts.
     dietaryNeeds: { type: [{ type: String, enum: DIETARY_TAGS }], default: [] },
     location: { type: locationSchema, required: true },

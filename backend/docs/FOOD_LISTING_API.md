@@ -10,6 +10,7 @@ All routes need login (`req.user` from the #8 session). Mounted at `/api/food-li
 | GET | `/api/food-listings/:id` | anyone logged in | One post (coordinators see it through matching, #27) |
 | PATCH | `/api/food-listings/:id` | the donor who posted it | Edit, only while nothing is reserved |
 | POST | `/api/food-listings/:id/cancel` | the donor who posted it | Cancel, only while nothing is reserved. Body: `{ "reason": "..." }` (optional) |
+| POST | `/api/food-listings/:id/reserve` | approved coordinator | Reserve food for one of their requests (#28, see `FOOD_REQUEST_API.md`) |
 
 ## Posting food
 ```json
