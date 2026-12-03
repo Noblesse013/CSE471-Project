@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom'
 import { api } from '../lib/api.js'
 import { useDietaryTags } from '../lib/dietaryTags.js'
 import DietaryTagPicker from '../components/DietaryTagPicker.jsx'
+import InvitationCard from '../components/InvitationCard.jsx'
 import { formatDhaka } from '../lib/events.js'
 
 export default function InvitationPage() {
@@ -52,12 +53,16 @@ export default function InvitationPage() {
 
   return (
     <main className="mx-auto max-w-xl px-4 py-10">
-      {invitation.coverImage && <img src={invitation.coverImage} alt="" className="mb-6 max-h-64 w-full rounded-xl object-cover" />}
-      <article className="rounded-xl border border-gray-200 bg-white p-6">
-        <h1 className="text-2xl font-semibold text-gray-900">{invitation.title}</h1>
-        <p className="mt-2 text-gray-600">{formatDhaka(invitation.eventDate)} · {invitation.venue}, {invitation.division}</p>
-        <p className="mt-5 whitespace-pre-wrap text-gray-800">{invitation.message}</p>
-      </article>
+      {/* The same card as the host's preview, in the chosen design (#12). */}
+      <InvitationCard
+        template={invitation.template}
+        title={invitation.title}
+        eventDate={invitation.eventDate}
+        venue={invitation.venue}
+        division={invitation.division}
+        message={invitation.message}
+        coverImage={invitation.coverImage}
+      />
 
       {invitation.status !== 'published' ? (
         <p className="mt-6 rounded-md bg-gray-100 px-4 py-3 text-gray-700">
