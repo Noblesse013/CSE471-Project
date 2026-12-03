@@ -1,4 +1,5 @@
 // Vendor (provider) profile lists and helpers (#16). The values must match backend/models/Provider.js.
+import { formatTaka } from './events.js'
 
 export const PROVIDER_CATEGORIES = [
   { value: 'restaurant', label: 'Restaurant', description: 'Hosts events in its own dining space.' },
@@ -46,4 +47,45 @@ export function providerFormValues(provider, { email = '' } = {}) {
 // A link that opens the spot on OpenStreetMap.
 export function mapUrl({ lat, lon }) {
   return `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}`
+}
+
+// Packages (#17): same rules as the backend (models/Provider.js and utils/packagePrice.js).
+// Money is always BDT in whole taka.
+export const PRICING_TYPES = [
+  { value: 'per_guest', label: 'Per guest', description: 'The price is multiplied by the number of guests.' },
+  { value: 'flat', label: 'Flat price', description: 'One price for the whole event, whatever the guest count.' },
+]
+export const MAX_PACKAGE_PRICE = 10000000
+export const MAX_INCLUSIONS = 20
+
+// What a package costs a host: price × guests (per guest) or price (flat). Same math as
+// backend/utils/packagePrice.js. null when it can't be worked out.
+export function packageTotal(pkg, guests) {
+  if (!pkg || !Number.isSafeInteger(pkg.price) || pkg.price < 0) return null
+  if (pkg.pricingType === 'flat') return pkg.price
+  if (pkg.pricingType !== 'per_guest' || !Number.isSafeInteger(guests) || guests < 1) return null
+  return pkg.price * guests
+}
+
+// "৳400 per guest" or "৳80,000 flat"
+export function packagePriceLabel(pkg) {
+  return `${formatTaka(pkg.price)} ${pkg.pricingType === 'per_guest' ? 'per guest' : 'flat'}`
+}
+
+// "50–200 guests", or "From 50 guests" when there is no upper limit.
+export function packageGuestsLabel(pkg) {
+  return pkg.maxGuests ? `${pkg.minGuests}–${pkg.maxGuests} guests` : `From ${pkg.minGuests} guests`
+}
+
+// What the package form holds (text, as inputs give it) for a package from the API, or a new one.
+export function packageFormValues(pkg) {
+  return {
+    name: pkg ? pkg.name : '',
+    description: pkg ? pkg.description : '',
+    pricingType: pkg ? pkg.pricingType : '',
+    price: pkg ? String(pkg.price) : '',
+    minGuests: pkg ? String(pkg.minGuests) : '1',
+    maxGuests: pkg && pkg.maxGuests ? String(pkg.maxGuests) : '',
+    inclusions: pkg ? [...pkg.inclusions] : [],
+  }
 }

@@ -52,11 +52,14 @@ export default function VendorDashboardPage() {
           <div><dt className="text-gray-500">Contact</dt><dd className="text-gray-900">{provider.email}{provider.phone && ` · ${provider.phone}`}</dd></div>
           <div><dt className="text-gray-500">Location</dt><dd className="text-gray-900">{provider.location.address || 'Not set'}</dd></div>
           <div><dt className="text-gray-500">Photos</dt><dd className="text-gray-900">{provider.photos.length} of {MAX_PHOTOS}</dd></div>
-          <div><dt className="text-gray-500">Packages</dt><dd className="text-gray-900">{provider.packages.length}</dd></div>
+          <div><dt className="text-gray-500">Packages</dt><dd className="text-gray-900">{provider.packages.filter((p) => p.isActive).length} active of {provider.packages.length}</dd></div>
         </dl>
         <div className="mt-6 flex flex-wrap gap-3">
           <Link to="/vendor/profile/edit" className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800">
             Edit profile
+          </Link>
+          <Link to="/vendor/packages" className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-800 hover:bg-gray-50">
+            My packages
           </Link>
           <Link to={`/providers/${provider._id}`} className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-800 hover:bg-gray-50">
             View public profile

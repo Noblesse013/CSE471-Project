@@ -19,6 +19,8 @@ import VendorDashboardPage from './pages/VendorDashboardPage.jsx'
 import NewProviderPage from './pages/NewProviderPage.jsx'
 import EditProviderPage from './pages/EditProviderPage.jsx'
 import ProviderProfilePage from './pages/ProviderProfilePage.jsx'
+import MyPackagesPage from './pages/MyPackagesPage.jsx'
+import PackageEditorPage from './pages/PackageEditorPage.jsx'
 
 // Add each page here. Keep one file per page in src/pages/.
 export default function App() {
@@ -46,6 +48,10 @@ export default function App() {
             <Route path="/vendor/profile/new" element={<VendorOnly><NewProviderPage /></VendorOnly>} />
             <Route path="/vendor/profile/edit" element={<VendorOnly><EditProviderPage /></VendorOnly>} />
             <Route path="/providers/:id" element={<ProviderProfilePage />} />
+            {/* Packages (#17): vendors manage their own. */}
+            <Route path="/vendor/packages" element={<VendorOnly><MyPackagesPage /></VendorOnly>} />
+            <Route path="/vendor/packages/new" element={<VendorOnly><PackageEditorPage /></VendorOnly>} />
+            <Route path="/vendor/packages/:packageId/edit" element={<VendorOnly><PackageEditorPage /></VendorOnly>} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </div>
