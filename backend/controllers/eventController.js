@@ -429,6 +429,13 @@ async function updateEvent(req, res) {
   if (changes.length === 0) {
     return res.json({ success: true, message: "Nothing changed.", data: withSummary(event) });
   }
+  // With no dishes before this edit there was no food plan to keep, so the
+  // plan follows the current headcount instead of the one set at creation.
+  if (before.menu.length === 0) {
+    const headcount = buildFoodPlan(event).headcount;
+    event.menu.forEach((item) => { item.plannedQuantity = quantityFor(item, headcount); });
+    event.foodPlan = { headcount, updatedAt: new Date() };
+  }
   event.history.push({ type: "updated", changes });
   const saved = await saveEvent(event);
   res.json({
