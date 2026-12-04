@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
+import LoadError from '../components/LoadError.jsx'
 import MonthCalendar from '../components/MonthCalendar.jsx'
 import { api } from '../lib/api.js'
 import { addMonths, todayInDhaka, useMonthAvailability } from '../lib/availability.js'
@@ -74,7 +75,7 @@ function ShiftRow({ providerId, shift, onSaved }) {
 // /vendor/availability (#18): the vendor's own calendar. Click a future day to block or unblock it;
 // past days can't change. Shift times below apply to every day. Hosts see free/busy only, never reasons.
 export default function VendorAvailabilityPage() {
-  const { provider, missing, error } = useMyProvider()
+  const { provider, missing, error, reload } = useMyProvider()
   const today = todayInDhaka()
   const thisMonth = today.slice(0, 7)
   const [month, setMonth] = useState(thisMonth)
@@ -108,7 +109,7 @@ export default function VendorAvailabilityPage() {
     return (
       <main className="mx-auto max-w-3xl px-4 py-10">
         {back}
-        <p role="alert" className="mt-4 text-red-700">{error.message}</p>
+        <div className="mt-4"><LoadError error={error} onRetry={reload} what="your profile" /></div>
       </main>
     )
   }
@@ -138,7 +139,7 @@ export default function VendorAvailabilityPage() {
             {message.text}
           </p>
         )}
-        {availability.error && <p role="alert" className="mb-3 text-sm text-red-700">Couldn&apos;t load this month: {availability.error.message}</p>}
+        {availability.error && <div className="mb-3"><LoadError error={availability.error} onRetry={availability.reload} what="this month" /></div>}
         <MonthCalendar
           month={month}
           onMonthChange={(next) => { setMonth(next); setMessage(null) }}

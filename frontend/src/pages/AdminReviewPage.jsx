@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useAuth } from '../auth/auth-context.js'
 import ConfirmDialog from '../components/ConfirmDialog.jsx'
+import LoadError from '../components/LoadError.jsx'
 import { API_URL, api } from '../lib/api.js'
 import { formatDhaka } from '../lib/events.js'
+import { fieldErrorFrom } from '../lib/fieldErrors.js'
 import { CATEGORY_LABELS, CREDENTIAL_STYLES, DOCUMENT_TYPE_LABELS, fileSizeLabel, mapUrl } from '../lib/providers.js'
 import { COORDINATOR_TYPES } from '../lib/roles.js'
 import { MAX_REASON_LENGTH, MIN_REASON_LENGTH, PROOF_TYPE_LABELS } from '../lib/verification.js'
@@ -40,18 +43,31 @@ function DocumentViewer({ doc }) {
 
 // /admin/review/:id (#20): one vendor or coordinator. Profile, documents, earlier decisions, and
 // Approve / Reject (a reason is required and is shown to the person).
+// #21: an approved vendor can have their approval revoked (a reason is required too); they are
+// hidden from hosts at once, and the page shows the new status straight from the server's answer.
 export default function AdminReviewPage() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const { retryCheck } = useAuth()
   const [review, setReview] = useState(null)
   const [loadError, setLoadError] = useState(null)
+  const [version, setVersion] = useState(0)
   const [selected, setSelected] = useState(null)
   const [note, setNote] = useState('')
   const [reason, setReason] = useState('')
   const [reasonError, setReasonError] = useState('')
-  const [confirming, setConfirming] = useState(null) // 'approve' | 'reject'
+  const [confirming, setConfirming] = useState(null) // 'approve' | 'reject' | 'revoke'
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
+  // Revoke (#21): the reason typed in the dialog, its error, and the message shown afterwards.
+  const [revokeReason, setRevokeReason] = useState('')
+  const [revokeError, setRevokeError] = useState('')
+  const [notice, setNotice] = useState('')
+  const revokeButtonRef = useRef(null)
+  const revokeFieldRef = useRef(null)
+  const noticeRef = useRef(null)
+  // Set at once on the first click (state updates come a moment later), so a double click sends one request.
+  const sending = useRef(false)
 
   useEffect(() => {
     let active = true
@@ -64,7 +80,70 @@ export default function AdminReviewPage() {
       (error) => active && setLoadError(error),
     )
     return () => { active = false }
-  }, [id])
+  }, [id, version])
+
+  // The success message takes the focus, so keyboard and screen reader users hear what happened.
+  useEffect(() => {
+    if (notice && noticeRef.current) noticeRef.current.focus()
+  }, [notice])
+
+  function reload() {
+    setLoadError(null)
+    setReview(null)
+    setVersion((v) => v + 1)
+  }
+
+  function askRevoke() {
+    setRevokeError('')
+    setActionError('')
+    setNotice('')
+    setConfirming('revoke')
+  }
+
+  function closeDialog() {
+    const wasRevoke = confirming === 'revoke'
+    setConfirming(null)
+    // Back to the button that opened it.
+    if (wasRevoke) requestAnimationFrame(() => revokeButtonRef.current && revokeButtonRef.current.focus())
+  }
+
+  // Revoke (#21). The reason is checked here and again by the server; its messages are shown as they are.
+  async function revoke() {
+    const text = revokeReason.trim()
+    if (text.length < MIN_REASON_LENGTH) {
+      setRevokeError(`Write a reason of at least ${MIN_REASON_LENGTH} characters. The vendor will see it.`)
+      if (revokeFieldRef.current) revokeFieldRef.current.focus()
+      return
+    }
+    sending.current = true
+    setBusy(true)
+    setRevokeError('')
+    try {
+      const { data } = await api(`/api/admin/credentials/${id}/revoke`, { method: 'POST', body: { reason: text } })
+      setReview(data) // the new status, straight from the server
+      setSelected((current) => documentsOf(data).find((d) => current && d._id === current._id) || documentsOf(data)[0] || null)
+      setRevokeReason('')
+      setConfirming(null)
+      setNotice(`${data.provider ? data.provider.name : 'The vendor'}'s approval was revoked. Hosts can't see or book them any more, and they were told why.`)
+    } catch (error) {
+      if (error.status === 401) {
+        retryCheck()
+        return
+      }
+      const field = fieldErrorFrom(error, ['reason'])
+      if (field) {
+        setRevokeError(field.reason)
+      } else {
+        // e.g. NOT_APPROVED: someone changed it meanwhile. Show the latest state.
+        setConfirming(null)
+        setActionError(error.message)
+        if (['NOT_APPROVED', 'CREDENTIAL_NOT_PENDING'].includes(error.code)) setVersion((v) => v + 1)
+      }
+    } finally {
+      sending.current = false
+      setBusy(false)
+    }
+  }
 
   function askReject(event) {
     event.preventDefault()
@@ -78,7 +157,10 @@ export default function AdminReviewPage() {
   }
 
   async function decide() {
+    if (sending.current) return
     const decision = confirming
+    if (decision === 'revoke') return revoke()
+    sending.current = true
     setBusy(true)
     setActionError('')
     try {
@@ -87,10 +169,16 @@ export default function AdminReviewPage() {
       const name = review.kind === 'vendor' ? review.provider.name : review.user.name
       navigate('/dashboard/admin', { state: { notice: `${name} was ${decision === 'approve' ? 'approved' : 'rejected'} and has been notified.` } })
     } catch (error) {
+      if (error.status === 401) {
+        sending.current = false
+        retryCheck()
+        return
+      }
       // e.g. CREDENTIAL_NOT_PENDING (another admin decided first) or SELF_REVIEW.
       setActionError(error.message)
       setConfirming(null)
       setBusy(false)
+      sending.current = false
     }
   }
 
@@ -100,7 +188,7 @@ export default function AdminReviewPage() {
     return (
       <main className="mx-auto max-w-5xl px-4 py-10">
         {back}
-        <p role="alert" className="mt-4 text-red-700">{loadError.message}</p>
+        <div className="mt-4"><LoadError error={loadError} onRetry={reload} what="this account" /></div>
       </main>
     )
   }
@@ -111,6 +199,8 @@ export default function AdminReviewPage() {
   const documents = documentsOf(review)
   const name = kind === 'vendor' ? review.provider.name : user ? user.name : 'Deleted account'
   const pending = credential.status === 'pending'
+  // Revoking (#21) is only for vendors who are approved right now.
+  const revocable = kind === 'vendor' && credential.status === 'approved'
 
   return (
     <main className="mx-auto max-w-5xl px-4 py-10">
@@ -127,6 +217,12 @@ export default function AdminReviewPage() {
         </div>
         <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${badge.className}`}>{badge.label}</span>
       </header>
+
+      {notice && (
+        <p ref={noticeRef} tabIndex={-1} role="status" className="mt-6 rounded-md bg-emerald-50 px-4 py-3 text-sm text-emerald-800 focus:outline-none">
+          {notice}
+        </p>
+      )}
 
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
@@ -205,8 +301,27 @@ export default function AdminReviewPage() {
                 </form>
               </div>
             </section>
+          ) : revocable ? (
+            <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+              <h2 className="text-lg font-semibold text-gray-900">Approval</h2>
+              <p className="mt-2 text-sm text-gray-700">
+                This vendor is approved, so hosts can find and book them. If they no longer meet the rules, revoke the approval:
+                they are hidden from hosts at once and must send their documents again before they can be approved.
+              </p>
+              {actionError && <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{actionError}</p>}
+              <button
+                ref={revokeButtonRef}
+                type="button"
+                onClick={askRevoke}
+                disabled={busy}
+                className="mt-4 rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-60"
+              >
+                Revoke approval
+              </button>
+            </section>
           ) : (
             <p className="rounded-md bg-gray-50 px-4 py-3 text-sm text-gray-700">
+              {actionError && <span role="alert" className="mb-2 block text-red-700">{actionError}</span>}
               Only pending accounts can be decided. This one is {badge.label.toLowerCase()}
               {credential.status === 'rejected' && credential.rejectionReason && <> (reason: “{credential.rejectionReason}”)</>}.
             </p>
@@ -260,17 +375,44 @@ export default function AdminReviewPage() {
 
       <ConfirmDialog
         open={confirming !== null}
-        title={confirming === 'approve' ? `Approve ${name}?` : `Reject ${name}?`}
-        confirmLabel={confirming === 'approve' ? 'Approve' : 'Reject'}
+        title={confirming === 'approve' ? `Approve ${name}?` : confirming === 'revoke' ? `Revoke ${name}'s approval?` : `Reject ${name}?`}
+        confirmLabel={confirming === 'approve' ? 'Approve' : confirming === 'revoke' ? 'Revoke approval' : 'Reject'}
         cancelLabel="Cancel"
-        danger={confirming === 'reject'}
+        danger={confirming === 'reject' || confirming === 'revoke'}
         busy={busy}
         onConfirm={decide}
-        onCancel={() => setConfirming(null)}
+        onCancel={closeDialog}
       >
-        {confirming === 'approve'
-          ? <p>{kind === 'vendor' ? 'Hosts will be able to see and book this vendor.' : 'This coordinator will be able to request food.'} They get a notification.</p>
-          : <p>They get a notification with your reason and can upload new documents.</p>}
+        {confirming === 'approve' && (
+          <p>{kind === 'vendor' ? 'Hosts will be able to see and book this vendor.' : 'This coordinator will be able to request food.'} They get a notification.</p>
+        )}
+        {confirming === 'reject' && <p>They get a notification with your reason and can upload new documents.</p>}
+        {confirming === 'revoke' && (
+          <>
+            <p>Hosts won&apos;t be able to find or book {name} any more, starting now. They get a notification with your reason and must upload their documents again.</p>
+            <div>
+              <label htmlFor="revoke-reason" className="block text-sm font-medium text-gray-800">Reason (required)</label>
+              <textarea
+                id="revoke-reason"
+                ref={revokeFieldRef}
+                rows={3}
+                maxLength={MAX_REASON_LENGTH}
+                value={revokeReason}
+                disabled={busy}
+                onChange={(e) => { setRevokeReason(e.target.value); setRevokeError('') }}
+                aria-invalid={Boolean(revokeError)}
+                aria-describedby={revokeError ? 'revoke-reason-error' : 'revoke-reason-hint'}
+                placeholder="e.g. The food safety license was withdrawn."
+                className={`mt-1 block w-full rounded-md border px-3 py-2 text-gray-900 shadow-sm focus:outline-none focus:ring-2 disabled:bg-gray-100 ${
+                  revokeError ? 'border-red-500 focus:ring-red-200' : 'border-gray-300 focus:border-emerald-600 focus:ring-emerald-100'
+                }`}
+              />
+              {revokeError
+                ? <p id="revoke-reason-error" className="mt-1 text-sm text-red-600">{revokeError}</p>
+                : <p id="revoke-reason-hint" className="mt-1 text-xs text-gray-500">Shown to the vendor. {revokeReason.trim().length}/{MAX_REASON_LENGTH}</p>}
+            </div>
+          </>
+        )}
       </ConfirmDialog>
     </main>
   )
