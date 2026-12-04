@@ -35,8 +35,8 @@ let mongod;
 let server;
 let base;
 
-const HOPE = { _id: "64e000000000000000000001", role: "coordinator", coordinatorType: "orphanage", status: "active" };
-const STREET = { _id: "64e000000000000000000002", role: "coordinator", coordinatorType: "outreach", status: "active" };
+const HOPE = { _id: "64e000000000000000000001", name: "Hope Orphanage", role: "coordinator", coordinatorType: "orphanage", status: "active" };
+const STREET = { _id: "64e000000000000000000002", name: "Street Kitchen", role: "coordinator", coordinatorType: "outreach", status: "active" };
 const PENDING = { _id: "64e000000000000000000003", role: "coordinator", coordinatorType: "orphanage", status: "pending" };
 const DONOR = { _id: "64e000000000000000000004", role: "donor", status: "active" };
 

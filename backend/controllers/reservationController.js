@@ -19,7 +19,7 @@ const Reservation = require("../models/Reservation");
 const User = require("../models/User");
 const { notify } = require("../utils/notify");
 const { ApiError } = require("../utils/apiResponse");
-const { CONTINUOUS_UNITS } = require("../utils/units");
+const { CONTINUOUS_UNITS, amountText } = require("../utils/units");
 const { SKIP_REASONS, checkMatch, convertQuantity, stillNeeded } = require("../utils/matching");
 const { fail, requireObjectBody, rejectUnknownFields, readNumber, readString, readQueryEnum } = require("../utils/eventHelpers");
 const { toPublic: listingToPublic } = require("./foodListingController");
@@ -46,14 +46,6 @@ function toPublic(reservation) {
 
 // ---------- telling the donor, and who to contact ----------
 
-// "20 kg", "1 plate", "15 plates", "25 meal boxes".
-function amountText(quantity, unit) {
-  if (CONTINUOUS_UNITS.includes(unit)) return `${quantity} ${unit}`;
-  const word = unit.replace("_", " ");
-  if (quantity === 1) return `1 ${word}`;
-  return `${quantity} ${/(x|ch|sh|s)$/.test(word) ? `${word}es` : `${word}s`}`;
-}
-
 // The name and email someone on the other side of a reservation can contact.
 function contactOf(user) {
   return user ? { name: user.name, email: user.email } : null;
@@ -61,10 +53,9 @@ function contactOf(user) {
 
 // Puts a note under the donor's bell. The reservation is already saved, so a failed notification
 // is only logged: it must never undo or block the reservation itself.
-async function tellDonor(donorId, coordinatorId, message) {
+async function tellDonor(donorId, coordinatorName, message) {
   try {
-    const coordinator = await User.findById(coordinatorId).select("name").lean();
-    await notify(donorId, message(coordinator ? coordinator.name : "A coordinator"));
+    await notify(donorId, message(coordinatorName || "A coordinator"));
   } catch (error) {
     console.error("Couldn't notify the donor:", error.message);
   }
@@ -238,7 +229,7 @@ async function reserve(req, res) {
   }
 
   const left = takenListing.remainingQuantity;
-  await tellDonor(listing.donor, req.user._id, (who) =>
+  await tellDonor(listing.donor, req.user.name, (who) =>
     `${who} reserved ${amountText(quantity, listing.unit)} of your "${listing.title}". `
     + (left > 0 ? `${amountText(left, listing.unit)} left.` : "All of it is reserved now.")
     + " See who on your dashboard.");
@@ -276,7 +267,7 @@ async function cancelReservation(req, res) {
     releaseOnRequest(reservation.request, reservation.requestQuantity)
   ]);
   if (listing) {
-    await tellDonor(listing.donor, reservation.coordinator, (who) =>
+    await tellDonor(listing.donor, req.user.name, (who) =>
       `${who} cancelled their reservation of ${amountText(reservation.quantity, reservation.unit)} of your "${listing.title}". `
       + "The food is back on your post for others to reserve.");
   }

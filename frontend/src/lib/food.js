@@ -90,6 +90,13 @@ export const LISTING_STATUS_STYLES = {
 
 // Mirrors convertQuantity() in backend/utils/matching.js: 500 g -> 0.5 kg. null if they can't be compared.
 const BASE_UNITS = { g: { to: 'kg', factor: 0.001 }, ml: { to: 'litre', factor: 0.001 } }
+// The admin overview's food totals, { kg, other: { plate: 30, … } }, as "20 kg + 30 plate".
+export function formatFoodAmounts({ kg, other }) {
+  const counted = Object.entries(other).map(([unit, n]) => `${n} ${unit.replace('_', ' ')}`)
+  if (kg === 0 && counted.length > 0) return counted.join(', ')
+  return [`${kg} kg`, ...counted].join(' + ')
+}
+
 export function convertQuantity(quantity, fromUnit, toUnit) {
   if (fromUnit === toUnit) return quantity
   const base = (unit) => BASE_UNITS[unit] || { to: unit, factor: 1 }

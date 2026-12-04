@@ -81,6 +81,7 @@ describe("GET /api/admin/overview", () => {
     assert.ok(food.posts.openNow >= 2, "the biryani and the meal boxes");
     assert.ok(food.requests.waiting >= 1, "Hope's 20 kg request");
     assert.deepEqual(food.reserved, { kg: 0, other: {} }, "nothing reserved yet");
+    assert.deepEqual(food.held, { kg: 0, other: {} }, "nothing held yet");
     const shown = Object.values(food.posts.byShownStatus).reduce((x, y) => x + y, 0);
     assert.equal(shown, food.posts.total, "the shown statuses add up to every post");
   });

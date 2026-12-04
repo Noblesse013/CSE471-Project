@@ -153,8 +153,15 @@ async function listMyRequests(req, res) {
   // the best one, so the coordinator sees there is food without opening every request. Same rules
   // and order as GET /:id/matches. Open posts are loaded once for all the requests.
   const needsFood = (r) => FoodRequest.OPEN_STATUSES.includes(shownStatus(r, now)) && stillNeeded(r) > 0;
-  const listings = requests.some(needsFood)
-    ? await FoodListing.find({ status: { $in: FoodListing.ACTIVE_STATUSES }, remainingQuantity: { $gt: 0 }, pickupEnd: { $gt: now } })
+  // Like /matches, only posts in a unit some waiting request can use are loaded.
+  const units = [...new Set(requests.filter(needsFood).flatMap((r) => comparableUnits(r.unit, UNITS)))];
+  const listings = units.length > 0
+    ? await FoodListing.find({
+      status: { $in: FoodListing.ACTIVE_STATUSES },
+      remainingQuantity: { $gt: 0 },
+      pickupEnd: { $gt: now },
+      unit: { $in: units }
+    })
     : [];
   const maxKm = maxDistanceKm();
   const suggestionsFor = (r) => {
