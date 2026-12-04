@@ -26,6 +26,8 @@ import VendorDashboardPage from './pages/VendorDashboardPage.jsx'
 import NewProviderPage from './pages/NewProviderPage.jsx'
 import EditProviderPage from './pages/EditProviderPage.jsx'
 import ProviderProfilePage from './pages/ProviderProfilePage.jsx'
+import MyPackagesPage from './pages/MyPackagesPage.jsx'
+import PackageEditorPage from './pages/PackageEditorPage.jsx'
 import BusinessDocumentsPage from './pages/BusinessDocumentsPage.jsx'
 import RoleOnly from './components/RoleOnly.jsx'
 import AdminDashboardPage from './pages/AdminDashboardPage.jsx'
@@ -65,6 +67,10 @@ export default function App() {
             <Route path="/vendor/documents" element={<VendorOnly><BusinessDocumentsPage /></VendorOnly>} />
             <Route path="/vendor/availability" element={<VendorOnly><VendorAvailabilityPage /></VendorOnly>} />
             <Route path="/providers/:id" element={<ProviderProfilePage />} />
+            {/* Packages (#17): vendors manage their own. */}
+            <Route path="/vendor/packages" element={<VendorOnly><MyPackagesPage /></VendorOnly>} />
+            <Route path="/vendor/packages/new" element={<VendorOnly><PackageEditorPage /></VendorOnly>} />
+            <Route path="/vendor/packages/:packageId/edit" element={<VendorOnly><PackageEditorPage /></VendorOnly>} />
             {/* Verification (#20): admins review; coordinators upload their proof. */}
             <Route path="/admin/review/:id" element={<RoleOnly role="admin"><AdminReviewPage /></RoleOnly>} />
             <Route path="/coordinator/proof" element={<RoleOnly role="coordinator"><CoordinatorProofPage /></RoleOnly>} />

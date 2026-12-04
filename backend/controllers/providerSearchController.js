@@ -1,6 +1,7 @@
 const Provider = require("../models/Provider");
 const { ApiError } = require("../utils/apiResponse");
 const { helpers } = require("./providerController");
+const { packageTotal } = require("../utils/packagePrice");
 
 const { bad, parseQueryInt, parseQueryBool, requireDate, dayAvailability, escapeRegex } = helpers;
 const { CATEGORIES, HOSTING_CATEGORIES, SHIFT_NAMES } = Provider;
@@ -110,7 +111,7 @@ function estimatePackage(pkg, provider, guests) {
   if (guests !== undefined && (guests < pkg.minGuests || guests > maxGuests)) return null;
   const headcount = guests ?? Math.max(pkg.minGuests, provider.capacity.minGuests);
   if (headcount > maxGuests) return null;
-  return pkg.pricingType === "per_guest" ? pkg.price * headcount : pkg.price;
+  return packageTotal(pkg, headcount);
 }
 
 // GET /api/search/providers?date=2026-12-20&guests=200&budget=300000&category=venue&outsideCatering=true&shift=evening&area=Gulshan

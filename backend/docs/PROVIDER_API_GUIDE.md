@@ -165,8 +165,11 @@ Removes it from the profile and from Cloudinary. **200** → the remaining photo
 
 ### Packages
 
+Packages (#17). Money is always **BDT in whole taka** (integers, no decimals). The total for a host is worked out in one place, `utils/packagePrice.js` → `packageTotal(pkg, guests)`: `per_guest` = price × guests, `flat` = price. Search uses it; quotations and bookings (Module 3) must use it too, and must **copy** the price and total when a booking is made instead of reading the live package later.
+
 #### `GET /api/providers/:id/packages` (optional `?active=true|false`)
-**200** list, **400** bad `active`, **404**.
+The owner and admins see every package and can filter. Hosts and visitors see **active** packages only (`?active=false` → **403** `FORBIDDEN`); `GET /api/providers` and `GET /api/providers/:id` also leave deactivated packages out for them. A pending vendor's packages are hidden from hosts like the rest of the profile (**404**).
+**200** list, **400** bad `active`, **403**, **404**.
 
 #### `POST /api/providers/:id/packages`
 ```json
@@ -181,15 +184,22 @@ Removes it from the profile and from Cloudinary. **200** → the remaining photo
   "isActive": true
 }
 ```
-`pricingType`: `per_guest` (price × guests) or `flat`. Required: `name`, `pricingType`, `price > 0`.
+`pricingType`: `per_guest` (price × guests) or `flat`. Required: `name`, `pricingType`, `price`, `inclusions`.
+
+| Rule | |
+|---|---|
+| `price` | Whole taka, `0` to `10000000` (1 crore). `99.5`, `-1` or `"80000"` → **400**. |
+| `minGuests` / `maxGuests` | Whole numbers ≥ 1. `maxGuests` ≥ `minGuests`, or `null` for no limit. Neither may be above the provider's `capacity.maxGuests` (**409** `PACKAGE_EXCEEDS_CAPACITY`). |
+| `inclusions` | 1 to 20 short items (≤ 100 characters). Trimmed; the same item twice is kept once. |
 **201** → the package. **400** invalid. **404** provider. **409** `PACKAGE_NAME_TAKEN` (case-insensitive, per provider), `PACKAGE_EXCEEDS_CAPACITY` (guest range above the provider's `capacity.maxGuests`).
 
 #### `PUT /api/providers/:id/packages/:packageId`
-Any package field(s), e.g. `{ "price": 1350 }` or `{ "isActive": false }`. Same rules as create, checked against the merged result.
+Any package field(s), e.g. `{ "price": 1350 }`, `{ "isActive": false }` (switch off) or `{ "isActive": true }` (switch back on). Same rules as create, checked against the merged result. Only `{ "isActive": false }` on its own skips the checks, so an old package can always be switched off.
 **200**, **400** (incl. empty body, bad `packageId`), **404** `PACKAGE_NOT_FOUND`, **409** as above.
 
 #### `DELETE /api/providers/:id/packages/:packageId`
-**200** → the removed package. **404** `PACKAGE_NOT_FOUND` (also when deleting twice).
+**Deactivates** the package (`isActive: false`); it is never removed from the database, so later quotations and bookings that point at it keep working. Same as `PUT { "isActive": false }`; calling it twice is fine.
+**200** → the package. **404** `PACKAGE_NOT_FOUND`.
 
 ### Capacity
 

@@ -17,6 +17,9 @@ const MAX_DOCUMENT_BYTES = 4 * 1024 * 1024;
 const NOTIFICATION_TYPES = ["credential", "package", "availability", "system"];
 const MAX_NOTIFICATIONS = 100;
 const MAX_PHOTOS = 6;
+// Package prices are whole taka (BDT), at most 1 crore taka (#17). See utils/packagePrice.js.
+const MAX_PACKAGE_PRICE = 10000000;
+const MAX_INCLUSIONS = 20;
 
 const DEFAULT_SHIFTS = [
   { name: "morning", startTime: "08:00", endTime: "12:00", isAvailable: true },
@@ -43,10 +46,17 @@ const packageSchema = new mongoose.Schema(
     name: { type: String, required: true, trim: true, maxlength: 100 },
     description: { type: String, trim: true, maxlength: 1000, default: "" },
     pricingType: { type: String, enum: PRICING_TYPES, required: true },
-    price: { type: Number, required: true, min: 0 },
+    price: {
+      type: Number,
+      required: true,
+      min: 0,
+      max: MAX_PACKAGE_PRICE,
+      validate: { validator: Number.isInteger, message: "price must be whole taka." }
+    },
     minGuests: { type: Number, min: 1, default: 1 },
     maxGuests: { type: Number, min: 1, default: null },
     inclusions: { type: [{ type: String, trim: true, maxlength: 100 }], default: [] },
+    // false = deactivated: hidden from hosts but kept, so old records still point at it.
     isActive: { type: Boolean, default: true }
   },
   { timestamps: true }
@@ -165,6 +175,8 @@ Object.assign(module.exports, {
   NOTIFICATION_TYPES,
   MAX_NOTIFICATIONS,
   MAX_PHOTOS,
+  MAX_PACKAGE_PRICE,
+  MAX_INCLUSIONS,
   DEFAULT_SHIFTS,
   TIME_PATTERN,
   DATE_PATTERN

@@ -258,7 +258,7 @@
       }
     },
     {
-      "name": "09 Delete package",
+      "name": "09 Deactivate package",
       "request": {
         "method": "DELETE",
         "header": [],

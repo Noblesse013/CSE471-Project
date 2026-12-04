@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../auth/auth-context.js'
 import MonthCalendar from '../components/MonthCalendar.jsx'
 import { api } from '../lib/api.js'
+import { CATEGORY_LABELS, CREDENTIAL_STYLES, SHIFT_LABELS, mapUrl, packageGuestsLabel, packagePriceLabel } from '../lib/providers.js'
 import { addMonths, todayInDhaka, useMonthAvailability } from '../lib/availability.js'
 import { formatTaka } from '../lib/events.js'
 import { CATEGORY_LABELS, CREDENTIAL_STYLES, SHIFT_LABELS, mapUrl } from '../lib/providers.js'
@@ -97,15 +98,11 @@ export default function ProviderProfilePage() {
                   <li key={pkg._id} className="rounded-lg border border-gray-200 bg-white p-4">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <h3 className="font-medium text-gray-900">{pkg.name}</h3>
-                      <p className="font-semibold text-emerald-800">
-                        {formatTaka(pkg.price)}
-                        <span className="text-sm font-normal text-gray-600">{pkg.pricingType === 'per_guest' ? ' per guest' : ' total'}</span>
-                      </p>
+                      {/* "৳400 per guest" or "৳80,000 flat" (#17) */}
+                      <p className="font-semibold text-emerald-800">{packagePriceLabel(pkg)}</p>
                     </div>
                     {pkg.description && <p className="mt-1 text-sm text-gray-700">{pkg.description}</p>}
-                    <p className="mt-1 text-sm text-gray-600">
-                      {pkg.maxGuests ? `${pkg.minGuests}–${pkg.maxGuests} guests` : `From ${pkg.minGuests} guests`}
-                    </p>
+                    <p className="mt-1 text-sm text-gray-600">{packageGuestsLabel(pkg)}</p>
                     {pkg.inclusions.length > 0 && (
                       <ul className="mt-2 flex flex-wrap gap-2">
                         {pkg.inclusions.map((item) => (

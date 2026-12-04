@@ -25,7 +25,10 @@ const {
   MAX_DOCUMENT_BYTES,
   MAX_NOTIFICATIONS,
   MAX_PHOTOS,
-  TIME_PATTERN
+  MAX_PACKAGE_PRICE,
+  MAX_INCLUSIONS,
+  TIME_PATTERN,
+  DATE_PATTERN
 } = Provider;
 
 const MAX_CALENDAR_DAYS = 90;
@@ -140,14 +143,15 @@ function profileView(provider) {
   return data;
 }
 
-// What hosts and visitors see: no credential documents, review notes or notification counts.
-// The owner and admins get the full profileView.
+// What hosts and visitors see: no credential documents, review notes, notification counts or
+// deactivated packages (#17). The owner and admins get the full profileView.
 function publicView(provider, user) {
   const data = profileView(provider);
   if (canSeeEverything(user, provider)) return data;
   delete data.owner;
   delete data.unreadNotifications;
   data.credential = { status: provider.credential.status };
+  data.packages = data.packages.filter((p) => p.isActive);
   return data;
 }
 
@@ -515,8 +519,13 @@ function findPackage(provider, packageId) {
 function checkPackage(provider, pkg, packageId = null) {
   if (!pkg.name || pkg.name.length < 2) throw bad("name is required (at least 2 characters).");
   if (!PRICING_TYPES.includes(pkg.pricingType)) throw bad(`pricingType must be one of: ${PRICING_TYPES.join(", ")}.`);
-  if (typeof pkg.price !== "number" || !Number.isFinite(pkg.price) || !(pkg.price > 0)) throw bad("price must be a number greater than 0.");
+  // Whole taka (BDT) only, so totals never have rounding errors (#17).
+  if (!Number.isInteger(pkg.price) || pkg.price < 0 || pkg.price > MAX_PACKAGE_PRICE) {
+    throw bad(`price must be a whole number of taka from 0 to ${MAX_PACKAGE_PRICE.toLocaleString("en-US")}.`);
+  }
   if (pkg.maxGuests != null && pkg.minGuests > pkg.maxGuests) throw bad("minGuests cannot be more than maxGuests.");
+  if (!pkg.inclusions.length) throw bad("Add at least one inclusion (what the package includes).");
+  if (pkg.inclusions.length > MAX_INCLUSIONS) throw bad(`A package can have at most ${MAX_INCLUSIONS} inclusions.`);
 
   const duplicate = provider.packages.some(
     (p) => String(p._id) !== String(packageId) && p.name.toLowerCase() === pkg.name.toLowerCase()
@@ -548,7 +557,9 @@ function parsePackageFields(body) {
     if (!Array.isArray(body.inclusions) || body.inclusions.some((i) => typeof i !== "string" || !i.trim() || i.length > 100)) {
       throw bad("inclusions must be a list of short text items.");
     }
-    fields.inclusions = body.inclusions.map((i) => i.trim());
+    // Trimmed, and the same item twice (any case) is kept once.
+    const seen = new Set();
+    fields.inclusions = body.inclusions.map((i) => i.trim()).filter((i) => !seen.has(i.toLowerCase()) && seen.add(i.toLowerCase()));
   }
   if (body.isActive !== undefined) {
     if (typeof body.isActive !== "boolean") throw bad("isActive must be true or false.");
@@ -558,9 +569,14 @@ function parsePackageFields(body) {
 }
 
 // GET /api/providers/:id/packages?active=true
+// The owner and admins see every package and can filter by active. Everyone else sees active ones only.
 async function listPackages(req, res) {
-  const active = parseQueryBool(req.query.active, "active");
+  let active = parseQueryBool(req.query.active, "active");
   const provider = await findProvider(req.params.id);
+  if (!canSeeEverything(req.user, provider)) {
+    if (active === false) throw new ApiError(403, "FORBIDDEN", "Only the owner can see deactivated packages.");
+    active = true;
+  }
   const data = provider.packages.filter((p) => active === undefined || p.isActive === active);
   res.json({ success: true, count: data.length, data });
 }
@@ -584,7 +600,9 @@ async function updatePackage(req, res) {
   if (!Object.keys(fields).length) throw bad("Send at least one package field to change.");
   const provider = await findProvider(req.params.id);
   const pkg = findPackage(provider, req.params.packageId);
-  checkPackage(provider, { ...pkg.toObject(), ...fields }, pkg._id);
+  // Switching a package off is always allowed, even if an older package breaks a newer rule.
+  const onlyDeactivates = Object.keys(fields).length === 1 && fields.isActive === false;
+  if (!onlyDeactivates) checkPackage(provider, { ...pkg.toObject(), ...fields }, pkg._id);
 
   pkg.set(fields);
   await provider.save();
@@ -592,13 +610,16 @@ async function updatePackage(req, res) {
 }
 
 // DELETE /api/providers/:id/packages/:packageId
-async function deletePackage(req, res) {
+// Deactivates instead of deleting (#17): hosts stop seeing it, but it stays in the database so
+// quotations and bookings (Module 3) that point at it still work. PUT { isActive: true } turns it back on.
+async function deactivatePackage(req, res) {
   const provider = await findProvider(req.params.id);
   const pkg = findPackage(provider, req.params.packageId);
-  const removed = pkg.toObject();
-  pkg.deleteOne();
-  await provider.save();
-  res.json({ success: true, message: "Package deleted.", data: removed });
+  if (pkg.isActive) {
+    pkg.isActive = false;
+    await provider.save();
+  }
+  res.json({ success: true, message: "Package deactivated.", data: pkg });
 }
 
 // ================= Capacity =================
@@ -880,7 +901,7 @@ module.exports = {
   listPackages,
   createPackage: withRevisionRetry(createPackage),
   updatePackage: withRevisionRetry(updatePackage),
-  deletePackage: withRevisionRetry(deletePackage),
+  deactivatePackage: withRevisionRetry(deactivatePackage),
   getCapacity,
   updateCapacity: withRevisionRetry(updateCapacity),
   checkCapacity,
