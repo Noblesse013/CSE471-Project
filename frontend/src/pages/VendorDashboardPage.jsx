@@ -1,5 +1,8 @@
+import { useEffect } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth/auth-context.js'
+import HiddenProfileBanner from '../components/HiddenProfileBanner.jsx'
+import LoadError from '../components/LoadError.jsx'
 import { useMyProvider } from '../lib/myProvider.js'
 import { CATEGORY_LABELS, CREDENTIAL_STYLES, MAX_PHOTOS } from '../lib/providers.js'
 
@@ -8,20 +11,28 @@ import { CATEGORY_LABELS, CREDENTIAL_STYLES, MAX_PHOTOS } from '../lib/providers
 export default function VendorDashboardPage() {
   const { user } = useAuth()
   const location = useLocation()
-  const { provider, missing, error } = useMyProvider()
+  const { provider, missing, error, reload } = useMyProvider()
   const notice = location.state && location.state.notice
+
+  // Coming back to the tab loads the profile again, so an admin's decision (#21) shows without a reload.
+  useEffect(() => {
+    window.addEventListener('focus', reload)
+    return () => window.removeEventListener('focus', reload)
+  }, [reload])
 
   if (missing) return <Navigate to="/vendor/profile/new" replace />
   if (error) {
     return (
       <main className="mx-auto max-w-3xl px-4 py-12">
-        <p role="alert" className="rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">Couldn&apos;t load your profile: {error.message}</p>
+        <LoadError error={error} onRetry={reload} what="your profile" />
       </main>
     )
   }
   if (!provider) return <main className="mx-auto max-w-3xl px-4 py-12 text-gray-500">Loading…</main>
 
-  const credential = CREDENTIAL_STYLES[provider.credential.status] || CREDENTIAL_STYLES.not_submitted
+  // The banner and badge follow the profile's own status (fresh from the server), not the login's copy.
+  const credential = CREDENTIAL_STYLES[provider.credential && provider.credential.status] || CREDENTIAL_STYLES.not_submitted
+  const packages = provider.packages || []
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-12">
@@ -29,16 +40,7 @@ export default function VendorDashboardPage() {
       <h1 className="text-2xl font-semibold text-gray-900">Hello, {user.name}</h1>
 
       {notice && <p role="status" className="mt-6 rounded-md bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
-      {user.status === 'pending' && (
-        <p className="mt-6 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-800">
-          Your account is <strong>pending verification</strong>. Hosts will see your profile once an admin approves your documents.
-        </p>
-      )}
-      {user.status === 'rejected' && (
-        <p role="alert" className="mt-6 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">
-          Your account wasn&apos;t approved. Please contact an admin.
-        </p>
-      )}
+      <div className="mt-6 empty:hidden"><HiddenProfileBanner provider={provider} /></div>
 
       <section className="mt-6 rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -50,9 +52,9 @@ export default function VendorDashboardPage() {
         </div>
         <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
           <div><dt className="text-gray-500">Contact</dt><dd className="text-gray-900">{provider.email}{provider.phone && ` · ${provider.phone}`}</dd></div>
-          <div><dt className="text-gray-500">Location</dt><dd className="text-gray-900">{provider.location.address || 'Not set'}</dd></div>
-          <div><dt className="text-gray-500">Photos</dt><dd className="text-gray-900">{provider.photos.length} of {MAX_PHOTOS}</dd></div>
-          <div><dt className="text-gray-500">Packages</dt><dd className="text-gray-900">{provider.packages.filter((p) => p.isActive).length} active of {provider.packages.length}</dd></div>
+          <div><dt className="text-gray-500">Location</dt><dd className="text-gray-900">{(provider.location && provider.location.address) || 'Not set'}</dd></div>
+          <div><dt className="text-gray-500">Photos</dt><dd className="text-gray-900">{(provider.photos || []).length} of {MAX_PHOTOS}</dd></div>
+          <div><dt className="text-gray-500">Packages</dt><dd className="text-gray-900">{packages.filter((p) => p.isActive).length} active of {packages.length}</dd></div>
         </dl>
         <div className="mt-6 flex flex-wrap gap-3">
           <Link to="/vendor/profile/edit" className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800">

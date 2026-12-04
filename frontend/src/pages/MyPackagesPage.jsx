@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
+import LoadError from '../components/LoadError.jsx'
 import { api } from '../lib/api.js'
 import { useMyProvider } from '../lib/myProvider.js'
 import { packageGuestsLabel, packagePriceLabel } from '../lib/providers.js'
@@ -8,7 +9,7 @@ import { packageGuestsLabel, packagePriceLabel } from '../lib/providers.js'
 // Switching one off hides it from hosts but keeps it, so it can be switched back on later.
 export default function MyPackagesPage() {
   const location = useLocation()
-  const { provider, setProvider, missing, error } = useMyProvider()
+  const { provider, setProvider, missing, error, reload } = useMyProvider()
   const [busyId, setBusyId] = useState(null)
   const [rowErrors, setRowErrors] = useState({})
   const notice = location.state && location.state.notice
@@ -34,7 +35,7 @@ export default function MyPackagesPage() {
     return (
       <main className="mx-auto max-w-3xl px-4 py-10">
         {back}
-        <p role="alert" className="mt-4 text-red-700">{error.message}</p>
+        <div className="mt-4"><LoadError error={error} onRetry={reload} what="your profile" /></div>
       </main>
     )
   }

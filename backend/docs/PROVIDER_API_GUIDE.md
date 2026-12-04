@@ -11,7 +11,8 @@
 >
 > **Vendor accounts (#16):** every provider belongs to one vendor account (`owner`). Log in with `POST /api/auth/login` (see `AUTH_API_GUIDE.md`); the session cookie is sent automatically.
 > - **Change** routes (create, update, documents, packages, capacity, blackout dates, shifts, notifications): logged-in **vendor** only. Not logged in → **401** `AUTH_REQUIRED`; another role → **403** `FORBIDDEN`; a vendor who does not own `:id` → **403** `NOT_PROVIDER_OWNER`.
-> - **Read** routes (profile, list, packages, capacity, capacity check, availability): approved providers are public. Unapproved ones are visible only to their owner and to admins (session role `admin`); others get **404** `PROVIDER_NOT_FOUND`. Notifications are owner-only.
+> - **Read** routes (profile, list, packages, capacity, capacity check, availability, search): only **bookable** providers are public (#21, see below). Others are visible only to their owner and to admins (session role `admin`); everyone else gets **404** `PROVIDER_NOT_FOUND` or does not find them in lists. Notifications are owner-only.
+> - **Bookable (#21)** = `credential.status === "approved"` **and** `isActive === true` **and** the owner's `User.status === "active"`. This is one function, `isBookable()` in `middleware/providerAccess.js`, used by every read route and the search. Results are read fresh on every request; nothing caches providers (only Nominatim place lookups are cached).
 > - Hosts and visitors see `credential` as `{ status }` only, with no `owner` or `unreadNotifications`.
 > - Approval is `credential.status`. A vendor can never set it; editing the profile does not reset it.
 
@@ -71,7 +72,7 @@ backend/
 ├── scripts/seedProvider.js                    idempotent seed with --reset
 ├── utils/upload.js                            shared Cloudinary upload helper (photos, documents, covers)
 ├── utils/availability.js                      isAvailable + Dhaka dates: ALL availability logic (#18)
-├── middleware/providerAccess.js               owner-only writes, approved-only public reads (#16)
+├── middleware/providerAccess.js               owner-only writes, isBookable() and bookable-only public reads (#16, #21)
 └── tests/provider.test.js                     logs in as the seeded vendors
 ```
 
@@ -115,13 +116,13 @@ Profiles never include the `notifications` list; they include `unreadNotificatio
 #### `GET /api/providers` – list
 Optional query: `category`, `credentialStatus` (`not_submitted|pending|approved|rejected`), `city` (exact, case-insensitive), `active` (`true|false`).
 `GET /api/providers?category=venue&credentialStatus=approved` → `{ success, count, data: [...] }`. **400** for invalid filter values.
-Only admins see providers that are not approved; for everyone else the list is approved providers only, and asking for another `credentialStatus` is **403**.
+Only admins see every provider. Everyone else (visitors, hosts, vendors) gets **bookable** providers only (#21): approved, active, and with an active owner account. For them, asking for another `credentialStatus` or for `active=false` is **403**. Old requests that expected to see every provider must now log in as an admin.
 
 #### `GET /api/providers/me` – the logged-in vendor's own profile
 **200** → the full profile. **401/403** not a logged-in vendor. **404** `PROFILE_NOT_FOUND` (no profile yet: show the create page).
 
 #### `GET /api/providers/:id` – one profile
-**200**, **400** `INVALID_ID`, **404** `PROVIDER_NOT_FOUND` (also for an unapproved provider you do not own).
+**200**, **400** `INVALID_ID`, **404** `PROVIDER_NOT_FOUND` (also for a provider that is not bookable, unless you are its owner or an admin, #21).
 
 #### `PUT /api/providers/:id` – update profile (owner only)
 Allowed fields: `name`, `description`, `email`, `phone`, `location` (merged, so you can send only `{ "area": "Gulshan 2" }`), `outsideCatering` (merged), `isActive`.
@@ -168,7 +169,7 @@ Removes it from the profile and from Cloudinary. **200** → the remaining photo
 Packages (#17). Money is always **BDT in whole taka** (integers, no decimals). The total for a host is worked out in one place, `utils/packagePrice.js` → `packageTotal(pkg, guests)`: `per_guest` = price × guests, `flat` = price. Search uses it; quotations and bookings (Module 3) must use it too, and must **copy** the price and total when a booking is made instead of reading the live package later.
 
 #### `GET /api/providers/:id/packages` (optional `?active=true|false`)
-The owner and admins see every package and can filter. Hosts and visitors see **active** packages only (`?active=false` → **403** `FORBIDDEN`); `GET /api/providers` and `GET /api/providers/:id` also leave deactivated packages out for them. A pending vendor's packages are hidden from hosts like the rest of the profile (**404**).
+The owner and admins see every package and can filter. Hosts and visitors see **active** packages only (`?active=false` → **403** `FORBIDDEN`); `GET /api/providers` and `GET /api/providers/:id` also leave deactivated packages out for them. A vendor that is not bookable (pending, rejected, revoked or switched off, #21) has all its packages hidden from hosts like the rest of the profile (**404**).
 **200** list, **400** bad `active`, **403**, **404**.
 
 #### `POST /api/providers/:id/packages`
@@ -242,7 +243,7 @@ Possible `reasons`: `GUEST_COUNT_BELOW_MINIMUM`, `GUEST_COUNT_ABOVE_MAXIMUM`, `D
 - **Dates** are `YYYY-MM-DD` days in **Dhaka time** (UTC+6). "Today" is today in Dhaka, not the server's time zone, so a day picked at 01:00 in Dhaka is never treated as the day before. Past days can't be blocked or unblocked.
 - **Shifts** (morning, afternoon, evening) repeat every day. A day is **busy** when it is blocked (a blackout date) or when the shift asked for, or every shift, is switched off.
 - **All availability logic** is in `utils/availability.js`: `isAvailable(provider, date, shift)` → `true`/`false` (past and invalid dates are `false`). The calendar, the capacity check and provider search use it, and Module 3 booking must too. Bookings will be added in `dayAvailability()` there, so booked days become busy everywhere at once.
-- **Who:** changes are for the owner vendor only (**401** logged out, **403** `NOT_PROVIDER_OWNER` for another vendor), pending vendors included. Hosts see the calendar of approved vendors only.
+- **Who:** changes are for the owner vendor only (**401** logged out, **403** `NOT_PROVIDER_OWNER` for another vendor), pending vendors included. Hosts see the calendar of bookable vendors only (#21).
 
 #### `GET /api/providers/:id/availability?from=2026-12-01&to=2026-12-31`
 Defaults: `from` = today (Dhaka), `to` = 30 days. Max range 90 days. The **owner and admins** get the full data:
@@ -269,7 +270,7 @@ Defaults: `from` = today (Dhaka), `to` = 30 days. Max range 90 days. The **owner
   "shifts": [{ "name": "morning", "startTime": "08:00", "endTime": "12:00", "isAvailable": true }],
   "calendar": [{ "date": "2026-12-16", "available": false, "availableShifts": [] }] }
 ```
-**400** invalid dates, `to` before `from`, range > 90 days. **404** missing, or not approved (except for the owner and admins).
+**400** invalid dates, `to` before `from`, range > 90 days. **404** missing, or not bookable (except for the owner and admins, #21).
 
 #### `POST /api/providers/:id/availability/blackout-dates`
 ```json
@@ -340,6 +341,15 @@ Optional body `{ "note": "All documents verified." }`. **200** → same shape as
 ```
 `reason` is required, 10–1000 characters, and is shown to the person. **200**, **400**, **403**, **404**, **409** as above. A vendor who uploads corrected documents and submits (or a coordinator who uploads a new proof) is `pending` again and back in the queue.
 
+#### `POST /api/admin/credentials/:id/revoke` (#21)
+```json
+{ "reason": "The food safety license was withdrawn by the authority." }
+```
+Takes back an **approved vendor's** approval. It uses `decideVerification(..., "rejected", reason, admin, { from: ["approved"] })`, so `credential.status` becomes `rejected` and `User.status` becomes `rejected` together; the decision is logged and the vendor is notified with the reason. The vendor is **hidden from hosts at once** (list, profile, packages, capacity, availability, search); the owner and admins still see the profile, with `credential.rejectionReason`.
+To be approved again the vendor must upload documents and submit for review (`pending`), then an admin approves as usual; approving straight from `rejected` is **409** `CREDENTIAL_NOT_PENDING` (#20 rule).
+**200** → same shape as approve/reject. **400** `VALIDATION_ERROR` (reason missing, not text, or not 10–1000 characters). **401**/**403** not an admin. **404** no such id. **409** `NOT_APPROVED` (the vendor is not approved, e.g. already revoked), `NOT_REVOCABLE` (a coordinator), `CREDENTIAL_NOT_PENDING` (another admin changed it at the same moment).
+> Module 3: bookings must call `isBookable()` before accepting one (see the comment in `middleware/providerAccess.js`). A revoked vendor may already have future bookings; Module 3 should tell those hosts.
+
 ### Coordinator proof (#20)
 
 Coordinators (orphanage or outreach) upload **one** proof document: the orphanage's registration or a letter from the organization. It is stored privately like vendor documents (PDF/JPG/PNG checked from the bytes, max 4 MB, no link ever returned). Only coordinators can upload (**401** logged out, **403** other roles).
@@ -388,7 +398,7 @@ Looks up places with OpenStreetMap Nominatim. `q` 2–200 chars (required), `lim
 ### Provider matching
 
 #### `GET /api/search/providers`
-All filters are optional:
+Only **bookable** providers are matched (#21, `isBookable()`), read fresh on every search. All filters are optional:
 
 | Query | Meaning |
 |---|---|

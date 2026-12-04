@@ -1450,6 +1450,176 @@ describe("verification workflow (#20)", () => {
   });
 });
 
+describe("bookable vendors and revoking (#21)", () => {
+  const { isBookable, filterBookable } = require("../middleware/providerAccess");
+  const REVOKE_REASON = "The food safety license was withdrawn by the authority.";
+  // null = a visitor (logged out); otherwise a key of COOKIES.
+  const call = (who) => (who ? as(who) : api);
+  const revoke = (id, body = { reason: REVOKE_REASON }, who = "admin") => as(who)("POST", `/api/admin/credentials/${id}/revoke`, body);
+  const listNames = async (who) => (await call(who)("GET", "/api/providers")).body.data.map((p) => p.name);
+  const searchNames = async (who) => (await call(who)("GET", "/api/search/providers")).body.data.map((p) => p.name).sort();
+  // Every read route a host or visitor can open for one vendor.
+  const publicPaths = (id) => [`/api/providers/${id}`, `/api/providers/${id}/packages`, `/api/providers/${id}/capacity`, `/api/providers/${id}/availability`];
+
+  // Shahi Dawat rejected in both places, as #20 leaves a rejected vendor.
+  async function rejectShahiDawat() {
+    await Provider.updateOne({ _id: PR.SHAHI_DAWAT }, { $set: { "credential.status": "rejected", "credential.rejectionReason": "Expired trade license." } });
+    await User.updateOne({ _id: IDS.users.SHAHI_DAWAT }, { $set: { status: "rejected" } });
+  }
+
+  test("isBookable(): approved, active and an active owner, all three at once", () => {
+    const ok = { credential: { status: "approved" }, isActive: true, owner: { status: "active" } };
+    assert.equal(isBookable(ok), true);
+    assert.equal(isBookable({ ...ok, owner: new mongoose.Types.ObjectId() }, { status: "active" }), true, "the owner can be passed separately");
+    for (const status of ["not_submitted", "pending", "rejected"]) assert.equal(isBookable({ ...ok, credential: { status } }), false, status);
+    assert.equal(isBookable({ ...ok, isActive: false }), false, "switched off");
+    assert.equal(isBookable({ ...ok, isActive: "true" }), false, "only a real true counts");
+    for (const status of ["pending", "rejected"]) assert.equal(isBookable({ ...ok, owner: { status } }), false, `owner ${status}`);
+    assert.equal(isBookable({ ...ok, owner: new mongoose.Types.ObjectId() }), false, "an owner that was not loaded is never trusted");
+    assert.equal(isBookable({ ...ok, owner: null }), false);
+    assert.equal(isBookable({ ...ok, credential: undefined }), false);
+    assert.equal(isBookable(null), false);
+    assert.equal(isBookable(undefined), false);
+  });
+
+  test("isBookable() on a provider loaded with its owner, the way Module 3 bookings will call it", async () => {
+    const load = (id) => Provider.findById(id).populate("owner", "status");
+    assert.equal(isBookable(await load(PR.GRAND_HALL)), true);
+    assert.equal(isBookable(await load(PR.ELYSIAN)), false, "pending");
+    assert.equal(isBookable(await Provider.findById(PR.GRAND_HALL)), false, "without its owner loaded");
+    await User.updateOne({ _id: IDS.users.GRAND_HALL }, { $set: { status: "pending" } });
+    assert.equal(isBookable(await load(PR.GRAND_HALL)), false, "owner account not active");
+    const bookable = await filterBookable(await Provider.find().sort({ name: 1 }));
+    assert.deepEqual(bookable.map((p) => p.name), ["Shahi Dawat", "Spice Garden"]);
+  });
+
+  test("pending and rejected vendors are hidden from the list, profile, packages, capacity, availability and search", async () => {
+    await rejectShahiDawat();
+    for (const who of [null, "host", "GRAND_HALL"]) {
+      const label = who || "visitor";
+      assert.deepEqual(await listNames(who), ["Grand Hall", "Spice Garden"], `${label}: list`);
+      assert.deepEqual(await searchNames(who), ["Grand Hall", "Spice Garden"], `${label}: search`);
+      for (const id of [PR.ELYSIAN, PR.SHAHI_DAWAT]) {
+        for (const path of publicPaths(id)) {
+          const res = await call(who)("GET", path);
+          assert.equal(res.status, 404, `${label}: ${path}`);
+          assert.equal(res.body.error.code, "PROVIDER_NOT_FOUND");
+        }
+        const check = await call(who)("POST", `/api/providers/${id}/capacity/check`, { date: day(5), guestCount: 100 });
+        assert.equal(check.status, 404, `${label}: capacity check`);
+      }
+    }
+    // The owner and admins still see them.
+    for (const [who, id] of [["ELYSIAN", PR.ELYSIAN], ["SHAHI_DAWAT", PR.SHAHI_DAWAT], ["admin", PR.ELYSIAN], ["admin", PR.SHAHI_DAWAT]]) {
+      for (const path of publicPaths(id)) assert.equal((await as(who)("GET", path)).status, 200, `${who}: ${path}`);
+    }
+    const own = await as("SHAHI_DAWAT")("GET", `/api/providers/${PR.SHAHI_DAWAT}`);
+    assert.equal(own.body.data.credential.status, "rejected");
+    assert.equal(own.body.data.credential.rejectionReason, "Expired trade license.");
+    assert.ok(own.body.data.packages.length > 0, "the owner still sees their packages");
+    assert.equal((await as("admin")("GET", "/api/providers")).body.count, 4, "admins list everyone");
+  });
+
+  test("an approved vendor is hidden while switched off or while the owner's account is not active", async () => {
+    assert.equal((await as("SPICE_GARDEN")("PUT", `/api/providers/${PR.SPICE_GARDEN}`, { isActive: false })).status, 200);
+    await User.updateOne({ _id: IDS.users.GRAND_HALL }, { $set: { status: "pending" } });
+    for (const who of [null, "host"]) {
+      assert.deepEqual(await listNames(who), ["Shahi Dawat"]);
+      assert.deepEqual(await searchNames(who), ["Shahi Dawat"]);
+      for (const id of [PR.SPICE_GARDEN, PR.GRAND_HALL]) {
+        for (const path of publicPaths(id)) assert.equal((await call(who)("GET", path)).status, 404, `${who || "visitor"}: ${path}`);
+      }
+    }
+    assert.equal((await as("SPICE_GARDEN")("GET", `/api/providers/${PR.SPICE_GARDEN}`)).status, 200, "the owner");
+    assert.equal((await as("admin")("GET", `/api/providers/${PR.GRAND_HALL}/packages`)).status, 200, "an admin");
+    assert.equal((await api("GET", "/api/providers?active=false")).status, 403);
+    assert.equal((await as("host")("GET", "/api/providers?credentialStatus=rejected")).status, 403);
+    assert.deepEqual((await as("admin")("GET", "/api/providers?active=false")).body.data.map((p) => p.name), ["Spice Garden"]);
+  });
+
+  test("revoke: the admin takes back an approval with a reason, and the vendor is hidden at once", async () => {
+    // Ask every place first, so an answer kept from before the revoke would show up below.
+    assert.ok((await listNames("host")).includes("Grand Hall"));
+    assert.ok((await searchNames("host")).includes("Grand Hall"));
+    assert.equal((await as("host")("GET", `/api/providers/${PR.GRAND_HALL}/packages`)).status, 200);
+
+    const res = await revoke(PR.GRAND_HALL);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.credential.status, "rejected");
+    assert.equal(res.body.data.credential.rejectionReason, REVOKE_REASON);
+    assert.equal(res.body.data.user.status, "rejected");
+    assert.ok(!/"url"|"publicId"|cloudinary/.test(JSON.stringify(res.body)), "no private document links");
+    // Both statuses together, logged with the admin's id, and the vendor is told why.
+    assert.equal((await Provider.findById(PR.GRAND_HALL)).credential.status, "rejected");
+    assert.equal((await User.findById(IDS.users.GRAND_HALL)).status, "rejected");
+    const log = await VerificationLog.findOne({ targetUser: IDS.users.GRAND_HALL });
+    assert.deepEqual([log.decision, log.previousStatus, log.reason, String(log.admin)], ["rejected", "approved", REVOKE_REASON, String(ADMIN_USER.id)]);
+    assert.ok((await Notification.find({ user: IDS.users.GRAND_HALL })).some((n) => n.message.includes(REVOKE_REASON)));
+
+    for (const who of [null, "host", "SPICE_GARDEN"]) {
+      assert.ok(!(await listNames(who)).includes("Grand Hall"), `${who || "visitor"}: list`);
+      assert.ok(!(await searchNames(who)).includes("Grand Hall"), `${who || "visitor"}: search`);
+      for (const path of publicPaths(PR.GRAND_HALL)) assert.equal((await call(who)("GET", path)).status, 404, `${who || "visitor"}: ${path}`);
+    }
+    const own = await as("GRAND_HALL")("GET", "/api/providers/me");
+    assert.equal(own.body.data.credential.status, "rejected");
+    assert.equal(own.body.data.credential.rejectionReason, REVOKE_REASON);
+    assert.equal((await as("GRAND_HALL")("GET", `/api/providers/${PR.GRAND_HALL}`)).status, 200, "the owner");
+    assert.equal((await as("admin")("GET", `/api/providers/${PR.GRAND_HALL}`)).status, 200, "an admin");
+  });
+
+  test("revoke: admins only, a reason of 10 to 1000 characters, approved vendors only", async () => {
+    const path = `/api/admin/credentials/${PR.GRAND_HALL}/revoke`;
+    assert.equal((await api("POST", path, { reason: REVOKE_REASON })).status, 401);
+    for (const who of ["host", "GRAND_HALL", "SPICE_GARDEN"]) assert.equal((await revoke(PR.GRAND_HALL, undefined, who)).status, 403, who);
+    for (const body of [{}, { reason: "" }, { reason: "   " }, { reason: "Too short" }, { reason: 42 }, { reason: "x".repeat(1001) }]) {
+      const res = await revoke(PR.GRAND_HALL, body);
+      assert.equal(res.status, 400, JSON.stringify(body).slice(0, 40));
+      assert.equal(res.body.error.code, "VALIDATION_ERROR");
+    }
+    assert.equal((await revoke(PR.ELYSIAN)).body.error.code, "NOT_APPROVED", "a pending vendor");
+    assert.equal((await revoke(MISSING_ID)).status, 404);
+    assert.equal((await revoke("abc")).status, 400);
+    assert.equal((await Provider.findById(PR.GRAND_HALL)).credential.status, "approved", "nothing changed");
+    assert.equal(await VerificationLog.countDocuments(), 0);
+
+    assert.equal((await revoke(PR.GRAND_HALL)).status, 200);
+    const twice = await revoke(PR.GRAND_HALL);
+    assert.equal(twice.status, 409);
+    assert.equal(twice.body.error.code, "NOT_APPROVED");
+    assert.equal(await VerificationLog.countDocuments(), 1);
+  });
+
+  test("revoke is for vendors: an approved coordinator answers 409", async () => {
+    const cookie = await registerVendor("coordinator");
+    const proof = await sendForm("/api/coordinator/credential", {
+      fields: { proofType: "orphanage_registration" }, field: "file", bytes: PDF, type: "application/pdf", name: "registration.pdf", cookie
+    });
+    assert.equal(proof.status, 201);
+    const id = proof.body.data._id;
+    assert.equal((await admin("POST", `/api/admin/credentials/${id}/approve`)).status, 200);
+    const res = await revoke(id);
+    assert.equal(res.status, 409);
+    assert.equal(res.body.error.code, "NOT_REVOCABLE");
+  });
+
+  test("after a revoke the vendor resubmits documents, and only a new approval shows them again", async () => {
+    await revoke(PR.GRAND_HALL);
+    const approveNow = await admin("POST", `/api/admin/credentials/${PR.GRAND_HALL}/approve`);
+    assert.equal(approveNow.status, 409, "the #20 rule: only pending accounts can be approved");
+    assert.equal(approveNow.body.error.code, "CREDENTIAL_NOT_PENDING");
+
+    for (const type of ["trade_license", "tax_certificate", "food_safety_license"]) await uploadDocument(PR.GRAND_HALL, type, PDF);
+    assert.equal((await ownerApi("POST", `/api/providers/${PR.GRAND_HALL}/documents/submit`)).status, 200);
+    assert.equal((await api("GET", `/api/providers/${PR.GRAND_HALL}`)).status, 404, "still hidden while pending");
+
+    assert.equal((await admin("POST", `/api/admin/credentials/${PR.GRAND_HALL}/approve`)).status, 200);
+    assert.equal((await api("GET", `/api/providers/${PR.GRAND_HALL}`)).status, 200);
+    assert.ok((await listNames(null)).includes("Grand Hall"));
+    assert.ok((await searchNames(null)).includes("Grand Hall"));
+  });
+});
+
 describe("location search (Nominatim, mocked)", () => {
   const place = {
     display_name: "Gulshan, Dhaka, Bangladesh",

@@ -6,7 +6,7 @@ const search = require("../../controllers/providerSearchController");
 
 const { receiveFile } = require("../../utils/upload");
 const { requireRole } = require("../../middleware/requireAuth");
-// owner: the logged-in vendor who owns :id (else 403). visible: approved, or seen by its owner/an admin (else 404).
+// owner: the logged-in vendor who owns :id (else 403). visible: bookable (#21), or seen by its owner/an admin (else 404).
 const {
   requireProviderOwner: owner,
   requireProviderOwnerOrAdmin: ownerOrAdmin,
@@ -60,6 +60,8 @@ router.get("/admin/credentials", adminOnly, asyncHandler(admin.listCredentials))
 router.get("/admin/credentials/:providerId", adminOnly, asyncHandler(admin.getCredential));
 router.post("/admin/credentials/:providerId/approve", adminOnly, asyncHandler(admin.approveCredential));
 router.post("/admin/credentials/:providerId/reject", adminOnly, asyncHandler(admin.rejectCredential));
+// Revoke an approved vendor (#21): body { reason }. The vendor is hidden from hosts at once.
+router.post("/admin/credentials/:providerId/revoke", adminOnly, asyncHandler(admin.revokeCredential));
 
 // Location lookup and provider matching
 router.get("/locations/search", asyncHandler(search.searchLocations));

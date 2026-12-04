@@ -127,10 +127,17 @@ async function getCredential(req, res) {
   res.json({ success: true, data: await detail(await findTarget(req.params.providerId)) });
 }
 
-async function decide(req, decision, reason) {
+// `from`: the statuses the decision may start from (decideVerification's default: pending only).
+async function decide(req, decision, reason, { from } = {}) {
   const target = await findTarget(req.params.providerId);
   if (!target.user) throw new ApiError(409, "NOT_REVIEWABLE", "The account for this profile no longer exists.");
-  const { record } = await decideVerification(target.user, decision, reason, req.user);
+  if (from && from.includes("approved")) {
+    // Revoking (#21) is for vendors only, and only while they are approved.
+    if (target.kind !== "vendor") throw new ApiError(409, "NOT_REVOCABLE", "Only a vendor's approval can be revoked.");
+    const status = target.record.credential.status;
+    if (status !== "approved") throw new ApiError(409, "NOT_APPROVED", `Only approved vendors can be revoked. This one is ${status}.`);
+  }
+  const { record } = await decideVerification(target.user, decision, reason, req.user, from ? { from } : undefined);
   return detail({ ...target, record, user: await User.findById(target.user._id) });
 }
 
@@ -147,4 +154,17 @@ async function rejectCredential(req, res) {
   res.json({ success: true, message: "Credential rejected.", data: await decide(req, "rejected", reason) });
 }
 
-module.exports = { listCredentials, getCredential, approveCredential, rejectCredential };
+// POST /api/admin/credentials/:providerId/revoke   body: { reason } (10 to 1000 characters)   (#21)
+// Takes back an approved vendor's approval: credential.status and User.status both become rejected
+// (through decideVerification), the decision is logged, and the vendor is notified with the reason.
+// The vendor is hidden from hosts at once. To be approved again they must resubmit their documents (#20).
+async function revokeCredential(req, res) {
+  const reason = optionalString(requireBody(req), "reason", { required: true, min: 10, max: 1000 });
+  res.json({
+    success: true,
+    message: "Approval revoked. The vendor is hidden from hosts.",
+    data: await decide(req, "rejected", reason, { from: ["approved"] })
+  });
+}
+
+module.exports = { listCredentials, getCredential, approveCredential, rejectCredential, revokeCredential };

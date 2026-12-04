@@ -1,6 +1,7 @@
 const Provider = require("../models/Provider");
 const { ApiError } = require("../utils/apiResponse");
 const { helpers } = require("./providerController");
+const { BOOKABLE_FILTER, filterBookable } = require("../middleware/providerAccess");
 const { packageTotal } = require("../utils/packagePrice");
 
 const { bad, parseQueryInt, parseQueryBool, requireDate, dayAvailability, escapeRegex } = helpers;
@@ -134,14 +135,15 @@ async function searchProviders(req, res) {
   const outsideCatering = parseQueryBool(req.query.outsideCatering, "outsideCatering");
   if (area !== undefined && (typeof area !== "string" || area.trim().length < 2)) throw bad("area must be at least 2 characters.");
 
-  // Only verified, active providers are ever shown to customers.
-  const filter = { "credential.status": "approved", isActive: true };
+  // Only bookable providers (isBookable, #21) are ever shown to customers.
+  const filter = { ...BOOKABLE_FILTER };
   if (category) filter.category = category;
   if (area) {
     const pattern = new RegExp(escapeRegex(area.trim()), "i");
     filter.$or = [{ "location.area": pattern }, { "location.city": pattern }, { "location.address": pattern }];
   }
-  const providers = await Provider.find(filter);
+  // Read fresh on every search: only Nominatim place lookups are cached, never providers.
+  const providers = await filterBookable(await Provider.find(filter));
 
   const results = [];
   for (const provider of providers) {

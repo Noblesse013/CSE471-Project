@@ -39,6 +39,7 @@ export default function Navbar() {
 
         {!loading && (
           <div className="flex items-center gap-1">
+            <NavLink to="/vendors" className={linkClass}>Vendors</NavLink>
             {user ? (
               <>
                 <NavLink to={`/dashboard/${user.role}`} className={linkClass}>Dashboard</NavLink>

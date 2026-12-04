@@ -1,5 +1,6 @@
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import PhotoUploader from '../components/PhotoUploader.jsx'
+import LoadError from '../components/LoadError.jsx'
 import ProviderForm from '../components/ProviderForm.jsx'
 import { api } from '../lib/api.js'
 import { useMyProvider } from '../lib/myProvider.js'
@@ -10,7 +11,7 @@ import { providerFormValues } from '../lib/providers.js'
 export default function EditProviderPage() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { provider, setProvider, missing, error } = useMyProvider()
+  const { provider, setProvider, missing, error, reload } = useMyProvider()
   const notice = location.state && location.state.notice
 
   async function save(body) {
@@ -25,7 +26,7 @@ export default function EditProviderPage() {
     return (
       <main className="mx-auto max-w-2xl px-4 py-10">
         {back}
-        <p role="alert" className="mt-4 text-red-700">{error.message}</p>
+        <div className="mt-4"><LoadError error={error} onRetry={reload} what="your profile" /></div>
       </main>
     )
   }

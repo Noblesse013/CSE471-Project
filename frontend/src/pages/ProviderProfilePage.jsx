@@ -1,62 +1,92 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../auth/auth-context.js'
+import HiddenProfileBanner from '../components/HiddenProfileBanner.jsx'
+import LoadError from '../components/LoadError.jsx'
 import MonthCalendar from '../components/MonthCalendar.jsx'
 import { api } from '../lib/api.js'
 import { CATEGORY_LABELS, CREDENTIAL_STYLES, SHIFT_LABELS, mapUrl, packageGuestsLabel, packagePriceLabel } from '../lib/providers.js'
 import { addMonths, todayInDhaka, useMonthAvailability } from '../lib/availability.js'
-import { formatTaka } from '../lib/events.js'
+import NotFoundPage from './NotFoundPage.jsx'
 //import { CATEGORY_LABELS, CREDENTIAL_STYLES, SHIFT_LABELS, mapUrl } from '../lib/providers.js'
 
-// /providers/:id, the public vendor profile. Anyone can open approved vendors; an unapproved one
-// is visible only to its owner and admins (the API answers 404 for everyone else).
+// /providers/:id, the public vendor profile. Anyone can open bookable vendors (#21); any other one
+// is visible only to its owner and admins (the API answers 404 for everyone else, shown as
+// "Vendor not found"). Always loaded fresh from the server, never from a saved copy.
 export default function ProviderProfilePage() {
   const { id } = useParams()
   const { user } = useAuth()
-  const [provider, setProvider] = useState(null)
-  const [loadError, setLoadError] = useState(null)
+  const [version, setVersion] = useState(0)
+  const [result, setResult] = useState({ key: null, provider: null, error: null })
+  const key = `${id}/${version}`
   // Availability (#18): one month at a time, free/busy only. The profile still shows if it fails.
   const thisMonth = todayInDhaka().slice(0, 7)
   const [month, setMonth] = useState(thisMonth)
-  const { data: availability, loading: availabilityLoading, error: availabilityError } = useMonthAvailability(id, month)
+  const {
+    data: availability,
+    loading: availabilityLoading,
+    error: availabilityError,
+    reload: reloadAvailability,
+  } = useMonthAvailability(id, month)
 
   useEffect(() => {
     let active = true
     api(`/api/providers/${id}`).then(
-      ({ data }) => active && setProvider(data),
-      (error) => active && setLoadError(error),
+      ({ data }) => active && setResult({ key, provider: data, error: null }),
+      (error) => active && setResult({ key, provider: null, error }),
     )
     return () => { active = false }
-  }, [id])
+  }, [id, key])
 
-  if (loadError) {
-    const notFound = ['PROVIDER_NOT_FOUND', 'INVALID_ID'].includes(loadError.code)
+  function retry() {
+    setVersion((v) => v + 1)
+    reloadAvailability()
+  }
+
+  if (result.key !== key) return <main className="mx-auto max-w-3xl px-4 py-10 text-gray-500">Loading…</main>
+  if (result.error) {
+    if (['PROVIDER_NOT_FOUND', 'INVALID_ID'].includes(result.error.code)) {
+      return <NotFoundPage title="Vendor not found" message="This vendor doesn't exist or can't be booked right now." />
+    }
     return (
       <main className="mx-auto max-w-3xl px-4 py-10">
-        <h1 className="text-xl font-semibold text-gray-900">{notFound ? 'Vendor not found' : 'Couldn’t load this vendor'}</h1>
-        <p className="mt-2 text-gray-600">{notFound ? 'It may not be approved yet, or it no longer exists.' : loadError.message}</p>
+        <h1 className="mb-4 text-xl font-semibold text-gray-900">Vendor profile</h1>
+        <LoadError error={result.error} onRetry={retry} what="this vendor" />
       </main>
     )
   }
-  if (!provider) return <main className="mx-auto max-w-3xl px-4 py-10 text-gray-500">Loading…</main>
 
+  // Any of these may be missing on older or half-finished profiles.
+  const { provider } = result
   const isOwner = Boolean(user) && provider.owner === user._id
-  const approved = provider.credential.status === 'approved'
-  const credential = CREDENTIAL_STYLES[provider.credential.status] || CREDENTIAL_STYLES.not_submitted
-  const packages = provider.packages.filter((p) => p.isActive)
-  const { location } = provider
-  const hasPoint = location.lat !== null && location.lon !== null
+  const status = (provider.credential && provider.credential.status) || 'not_submitted'
+  const approved = status === 'approved'
+  const credential = CREDENTIAL_STYLES[status] || CREDENTIAL_STYLES.not_submitted
+  const photos = (provider.photos || []).filter((photo) => photo && photo.url)
+  const packages = (provider.packages || []).filter((p) => p && p.isActive)
+  const location = provider.location || {}
+  const capacity = provider.capacity || {}
+  const hasPoint = typeof location.lat === 'number' && typeof location.lon === 'number'
+  const shifts = (availability && availability.shifts) || []
 
   return (
     <main className="mx-auto max-w-4xl px-4 py-10">
       {isOwner && (
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-md bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          <span>
-            This is how hosts see your profile.
-            {!approved && ' They can’t see it until an admin approves your documents.'}
-          </span>
-          <Link to="/vendor/profile/edit" className="font-medium underline">Edit profile</Link>
+        <div className="mb-6 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+            <span>{approved ? 'This is how hosts see your profile.' : 'This is how hosts will see your profile once it is approved.'}</span>
+            <Link to="/vendor/profile/edit" className="font-medium underline">Edit profile</Link>
+          </div>
+          <HiddenProfileBanner provider={provider} />
         </div>
+      )}
+      {user && user.role === 'admin' && (
+        <p className="mb-6 rounded-md bg-gray-50 px-4 py-3 text-sm text-gray-700">
+          Admin view.{' '}
+          <Link to={`/admin/review/${provider._id}`} className="font-medium text-emerald-700 underline">
+            Review this vendor{approved ? ' or revoke the approval' : ''}
+          </Link>
+        </p>
       )}
 
       <header className="flex flex-wrap items-start justify-between gap-4">
@@ -69,9 +99,9 @@ export default function ProviderProfilePage() {
         </span>
       </header>
 
-      {provider.photos.length > 0 && (
+      {photos.length > 0 && (
         <ul className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3" aria-label="Photos">
-          {provider.photos.map((photo, index) => (
+          {photos.map((photo, index) => (
             <li key={photo._id} className={index === 0 ? 'col-span-2 row-span-2' : ''}>
               <img src={photo.url} alt={`${provider.name}, photo ${index + 1}`} className="h-full w-full rounded-lg object-cover" />
             </li>
@@ -103,7 +133,7 @@ export default function ProviderProfilePage() {
                     </div>
                     {pkg.description && <p className="mt-1 text-sm text-gray-700">{pkg.description}</p>}
                     <p className="mt-1 text-sm text-gray-600">{packageGuestsLabel(pkg)}</p>
-                    {pkg.inclusions.length > 0 && (
+                    {(pkg.inclusions || []).length > 0 && (
                       <ul className="mt-2 flex flex-wrap gap-2">
                         {pkg.inclusions.map((item) => (
                           <li key={item} className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs text-gray-700">{item}</li>
@@ -124,8 +154,8 @@ export default function ProviderProfilePage() {
               <p className="mt-2 text-sm text-gray-500">Loading…</p>
             ) : (
               <>
-                {availability && <ul className="mt-2 flex flex-wrap gap-2 text-sm">
-                  {availability.shifts.map((shift) => (
+                {shifts.length > 0 && <ul className="mt-2 flex flex-wrap gap-2 text-sm">
+                  {shifts.map((shift) => (
                     <li key={shift.name} className={`rounded-md px-3 py-1 ${shift.isAvailable ? 'bg-emerald-50 text-emerald-800' : 'bg-gray-100 text-gray-500 line-through'}`}>
                       {SHIFT_LABELS[shift.name] || shift.name} {shift.startTime}–{shift.endTime}
                     </li>
@@ -150,7 +180,9 @@ export default function ProviderProfilePage() {
         <aside className="space-y-6">
           <section className="rounded-lg border border-gray-200 bg-white p-4">
             <h2 className="font-semibold text-gray-900">Contact</h2>
-            <p className="mt-2 text-sm"><a href={`mailto:${provider.email}`} className="text-emerald-700 hover:underline">{provider.email}</a></p>
+            {provider.email
+              ? <p className="mt-2 text-sm"><a href={`mailto:${provider.email}`} className="break-all text-emerald-700 hover:underline">{provider.email}</a></p>
+              : <p className="mt-2 text-sm text-gray-600">Not given</p>}
             {provider.phone && <p className="mt-1 text-sm"><a href={`tel:${provider.phone}`} className="text-emerald-700 hover:underline">{provider.phone}</a></p>}
           </section>
           <section className="rounded-lg border border-gray-200 bg-white p-4">
@@ -162,10 +194,10 @@ export default function ProviderProfilePage() {
               </a>
             )}
           </section>
-          {provider.capacity.maxGuests && (
+          {capacity.maxGuests > 0 && (
             <section className="rounded-lg border border-gray-200 bg-white p-4">
               <h2 className="font-semibold text-gray-900">Guests</h2>
-              <p className="mt-2 text-sm text-gray-700">{provider.capacity.minGuests}–{provider.capacity.maxGuests}</p>
+              <p className="mt-2 text-sm text-gray-700">{capacity.minGuests || 1}–{capacity.maxGuests}</p>
             </section>
           )}
         </aside>

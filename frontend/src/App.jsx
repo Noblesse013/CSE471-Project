@@ -26,6 +26,7 @@ import VendorDashboardPage from './pages/VendorDashboardPage.jsx'
 import NewProviderPage from './pages/NewProviderPage.jsx'
 import EditProviderPage from './pages/EditProviderPage.jsx'
 import ProviderProfilePage from './pages/ProviderProfilePage.jsx'
+import VendorsPage from './pages/VendorsPage.jsx'
 import MyPackagesPage from './pages/MyPackagesPage.jsx'
 import PackageEditorPage from './pages/PackageEditorPage.jsx'
 import BusinessDocumentsPage from './pages/BusinessDocumentsPage.jsx'
@@ -66,6 +67,7 @@ export default function App() {
             {/* Business documents (#19): private, the vendor's own. */}
             <Route path="/vendor/documents" element={<VendorOnly><BusinessDocumentsPage /></VendorOnly>} />
             <Route path="/vendor/availability" element={<VendorOnly><VendorAvailabilityPage /></VendorOnly>} />
+            <Route path="/vendors" element={<VendorsPage />} />
             <Route path="/providers/:id" element={<ProviderProfilePage />} />
             {/* Packages (#17): vendors manage their own. */}
             <Route path="/vendor/packages" element={<VendorOnly><MyPackagesPage /></VendorOnly>} />

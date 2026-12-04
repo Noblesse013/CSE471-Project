@@ -1,5 +1,6 @@
 import { Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/auth-context.js'
+import LoadError from '../components/LoadError.jsx'
 import ProviderForm from '../components/ProviderForm.jsx'
 import { api } from '../lib/api.js'
 import { useMyProvider } from '../lib/myProvider.js'
@@ -10,7 +11,7 @@ import { providerFormValues } from '../lib/providers.js'
 export default function NewProviderPage() {
   const { user } = useAuth()
   const navigate = useNavigate()
-  const { provider, missing, error } = useMyProvider()
+  const { provider, missing, error, reload } = useMyProvider()
 
   async function create(body) {
     await api('/api/providers', { method: 'POST', body })
@@ -18,7 +19,7 @@ export default function NewProviderPage() {
   }
 
   if (provider) return <Navigate to="/vendor/profile/edit" replace />
-  if (error) return <main className="mx-auto max-w-2xl px-4 py-10"><p role="alert" className="text-red-700">{error.message}</p></main>
+  if (error) return <main className="mx-auto max-w-2xl px-4 py-10"><LoadError error={error} onRetry={reload} what="your profile" /></main>
   if (!missing) return <main className="mx-auto max-w-2xl px-4 py-10 text-gray-500">Loading…</main>
 
   return (

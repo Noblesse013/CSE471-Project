@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import DocumentUploadBox from '../components/DocumentUploadBox.jsx'
+import LoadError from '../components/LoadError.jsx'
 import { api } from '../lib/api.js'
 import { formatDhaka } from '../lib/events.js'
 import { useMyProvider } from '../lib/myProvider.js'
@@ -10,7 +11,7 @@ import { CREDENTIAL_STYLES, DOCUMENT_TYPE_LABELS, REQUIRED_DOCUMENTS } from '../
 // sees the review status, and submits for review once every required document is there.
 // The files are private: only this vendor and admins can open them.
 export default function BusinessDocumentsPage() {
-  const { provider, setProvider, missing, error } = useMyProvider()
+  const { provider, setProvider, missing, error, reload } = useMyProvider()
   const [submitting, setSubmitting] = useState(false)
   const [message, setMessage] = useState(null) // { kind: 'error' | 'success', text }
 
@@ -37,7 +38,7 @@ export default function BusinessDocumentsPage() {
     return (
       <main className="mx-auto max-w-2xl px-4 py-10">
         {back}
-        <p role="alert" className="mt-4 text-red-700">{error.message}</p>
+        <div className="mt-4"><LoadError error={error} onRetry={reload} what="your profile" /></div>
       </main>
     )
   }

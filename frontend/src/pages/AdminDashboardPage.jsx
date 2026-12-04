@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth/auth-context.js'
+import LoadError from '../components/LoadError.jsx'
 import { api } from '../lib/api.js'
 import { formatDhaka } from '../lib/events.js'
 import { CATEGORY_LABELS, CREDENTIAL_STYLES } from '../lib/providers.js'
@@ -24,6 +25,7 @@ export default function AdminDashboardPage() {
   const [status, setStatus] = useState('pending')
   const [rows, setRows] = useState(null)
   const [error, setError] = useState(null)
+  const [version, setVersion] = useState(0)
   const notice = location.state && location.state.notice
 
   // A new filter shows "Loading…" until its list arrives.
@@ -41,7 +43,14 @@ export default function AdminDashboardPage() {
       (loadError) => active && setError(loadError),
     )
     return () => { active = false }
-  }, [type, status])
+  }, [type, status, version])
+
+  // Try again after a failed load (fetched fresh from the server, nothing is kept between visits).
+  function retry() {
+    setRows(null)
+    setError(null)
+    setVersion((v) => v + 1)
+  }
 
   return (
     <main className="mx-auto max-w-5xl px-4 py-12">
@@ -82,7 +91,7 @@ export default function AdminDashboardPage() {
           </div>
         </div>
 
-        {error && <p role="alert" className="mt-4 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">Couldn&apos;t load the queue: {error.message}</p>}
+        {error && <div className="mt-4"><LoadError error={error} onRetry={retry} what="the queue" /></div>}
         {!rows && !error && <p className="mt-4 text-gray-500">Loading…</p>}
         {rows && rows.length === 0 && (
           <p className="mt-4 rounded-xl border border-dashed border-gray-300 bg-white p-8 text-center text-gray-600">
