@@ -65,6 +65,18 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
                     Pickup from {post.pickupLocation.address} · {formatDhaka(post.pickupStart, TIME)} – {formatDhaka(post.pickupEnd, TIME)} BST
                   </p>
                 )}
+                {reservation.donor && (
+                  <p className="text-gray-600">
+                    Donor: <span className="font-medium text-gray-800">{reservation.donor.name}</span>
+                    {' · '}
+                    <a
+                      href={`mailto:${reservation.donor.email}?subject=${encodeURIComponent(`Pickup: ${post ? post.title : 'your food post'}`)}`}
+                      className="text-emerald-700 hover:underline"
+                    >
+                      {reservation.donor.email}
+                    </a>
+                  </p>
+                )}
                 <p className="text-xs text-gray-500">
                   Reserved {formatDhaka(reservation.createdAt, TIME)}
                   {!active && ` · ${reservation.status}${reservation.cancelledAt ? ` ${formatDhaka(reservation.cancelledAt, TIME)}` : ''}`}

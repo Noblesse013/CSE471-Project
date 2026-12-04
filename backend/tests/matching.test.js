@@ -262,3 +262,47 @@ describe("#27 who can see matches", () => {
     assert.deepEqual(body.skipped, []);
   });
 });
+
+describe("#27 matches on the dashboard (GET /api/food-requests/mine)", () => {
+  const mine = async () => {
+    const res = await api("GET", "/api/food-requests/mine", undefined, HOPE);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    return res.body.data;
+  };
+
+  test("each waiting request says how many posts match it and which is best, same order as /matches", async () => {
+    await listing({ title: "Chicken biryani" });
+    await listing({ title: "Beef tehari", pickupLocation: GULSHAN });
+    await listing({ title: "Veg khichuri", unit: "plate", quantity: 15 }); // wrong unit: not counted
+    const req = await request();
+
+    const [shown] = await mine();
+    assert.equal(shown.suggestions.count, 2);
+    assert.equal(shown.suggestions.best.title, "Chicken biryani");
+    assert.equal(shown.suggestions.best.title, titles(await matchesFor(req))[0]);
+    assert.equal(shown.suggestions.best.coversNeed, true);
+    assert.ok(shown.suggestions.best.distanceKm < 2);
+  });
+
+  test("no matching food: count 0 and no best", async () => {
+    await listing({ pickupLocation: GAZIPUR });
+    await request();
+    const [shown] = await mine();
+    assert.deepEqual(shown.suggestions, { count: 0, best: null });
+  });
+
+  test("requests that are closed or already have all their food get no suggestions", async () => {
+    await listing();
+    await request({ status: "cancelled" });
+    await request({ reservedQuantity: 20, status: "matched" });
+    const shown = await mine();
+    assert.equal(shown.length, 2);
+    for (const r of shown) assert.equal(r.suggestions, null);
+  });
+
+  test("another coordinator's requests are never listed", async () => {
+    await listing();
+    await request({ coordinator: STREET._id });
+    assert.deepEqual(await mine(), []);
+  });
+});

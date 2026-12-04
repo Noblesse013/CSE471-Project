@@ -53,8 +53,13 @@ export default function AuthProvider({ children }) {
 
   // Throws if the server didn't confirm. The user stays logged in locally, because the
   // session cookie still works, so the page can show the error and let them try again.
+  // A 401 means the session had already ended (e.g. logged out in another tab), so that counts as done.
   const logout = useCallback(async () => {
-    await api('/api/auth/logout', { method: 'POST' })
+    try {
+      await api('/api/auth/logout', { method: 'POST' })
+    } catch (error) {
+      if (error.status !== 401) throw error
+    }
     setUser(null)
   }, [])
 

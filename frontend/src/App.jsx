@@ -14,6 +14,7 @@ import HomePage from './pages/HomePage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import MyEventsPage from './pages/MyEventsPage.jsx'
 import MyFoodListingsPage from './pages/MyFoodListingsPage.jsx'
+import EditFoodListingPage from './pages/EditFoodListingPage.jsx'
 import NewEventPage from './pages/NewEventPage.jsx'
 import NewFoodListingPage from './pages/NewFoodListingPage.jsx'
 import NewFoodRequestPage from './pages/NewFoodRequestPage.jsx'
@@ -77,6 +78,7 @@ export default function App() {
             <Route path="/admin/review/:id" element={<RoleOnly role="admin"><AdminReviewPage /></RoleOnly>} />
             <Route path="/coordinator/proof" element={<RoleOnly role="coordinator"><CoordinatorProofPage /></RoleOnly>} />
             <Route path="/food/mine" element={<FoodPosterOnly><MyFoodListingsPage /></FoodPosterOnly>} />
+            <Route path="/food/:id/edit" element={<FoodPosterOnly><EditFoodListingPage /></FoodPosterOnly>} />
             {/* Food requests (#26): approved coordinators only. */}
             {/* An approved coordinator's dashboard IS their requests list (DashboardPage), so the old address redirects there. */}
             <Route path="/food/requests" element={<Navigate to="/dashboard/coordinator" replace />} />

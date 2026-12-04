@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { api } from '../lib/api.js'
 import { formatDhaka } from '../lib/events.js'
 import { formatQuantity, useFoodUnits } from '../lib/food.js'
@@ -12,6 +13,15 @@ const TIME = { dateStyle: 'medium', timeStyle: 'short' }
 export default function SuggestedFood({ requestId, renderAction, refreshKey = 0 }) {
   const { units } = useFoodUnits()
   const [state, setState] = useState({ loading: true, matches: [], skipped: [], maxDistanceKm: null, error: '' })
+  const { hash } = useLocation()
+  const sectionRef = useRef(null)
+
+  // The dashboard links here with #suggested-food: scroll to the suggestions once they've loaded.
+  useEffect(() => {
+    if (!state.loading && hash === '#suggested-food' && sectionRef.current) {
+      sectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }, [state.loading, hash])
 
   useEffect(() => {
     let active = true
@@ -25,7 +35,7 @@ export default function SuggestedFood({ requestId, renderAction, refreshKey = 0 
   }, [requestId, refreshKey])
 
   return (
-    <section className="rounded-xl border border-gray-200 bg-white shadow-sm">
+    <section id="suggested-food" ref={sectionRef} className="scroll-mt-20 rounded-xl border border-gray-200 bg-white shadow-sm">
       <div className="border-b border-gray-200 px-5 py-4">
         <h2 className="text-lg font-semibold text-gray-900">Suggested food</h2>
         <p className="mt-0.5 text-sm text-gray-600">

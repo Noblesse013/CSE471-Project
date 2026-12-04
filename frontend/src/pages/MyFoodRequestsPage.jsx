@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useAuth } from '../auth/auth-context.js'
 import { NoteBox } from '../components/ContextCard.jsx'
+import {
+  DashboardPage, FilterSelect, ListPanel, PanelEmpty, PanelNote, PRIMARY_BUTTON, Row, RowActions, RowList, StatTiles,
+} from '../components/Dashboard.jsx'
 import DietChips from '../components/DietChips.jsx'
-import PageHeading from '../components/PageHeading.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
 import { formatDhaka } from '../lib/events.js'
@@ -23,103 +26,121 @@ const FILTERS = [
   ...TILES.map((tile) => ({ value: tile.key, label: tile.label })),
 ]
 
-// /food/requests: an approved coordinator's food requests (#26).
+const COLUMNS = 'md:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1fr)_10rem_9rem_8rem]'
+const REFRESH_MS = 30000
+const suggestedLink = (request) => `/food/requests/${request._id}#suggested-food`
+
+// The approved coordinator's dashboard (/dashboard/coordinator): their food requests (#26).
 export default function MyFoodRequestsPage() {
+  const { user } = useAuth()
   const { units } = useFoodUnits()
   const [requests, setRequests] = useState(null)
   const [error, setError] = useState('')
   const [filter, setFilter] = useState('all')
 
+  const loadRequests = useCallback(() => api('/api/food-requests/mine').then(
+    ({ data }) => { setRequests(data); setError('') },
+    (loadError) => setError(loadError.message),
+  ), [])
+
+  // First load, then every REFRESH_MS while the page is visible, so newly posted food shows up.
   useEffect(() => {
-    let active = true
-    api('/api/food-requests/mine').then(
-      ({ data }) => active && setRequests(data),
-      (loadError) => active && setError(loadError.message),
-    )
-    return () => { active = false }
-  }, [])
+    loadRequests()
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') loadRequests()
+    }, REFRESH_MS)
+    const onVisible = () => { if (document.visibilityState === 'visible') loadRequests() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [loadRequests])
 
   const count = (statuses) => (requests || []).filter((r) => statuses.includes(r.status)).length
+  // #27 Requests that have food waiting for them right now, best match first.
+  const withFood = (requests || [])
+    .filter((r) => r.suggestions && r.suggestions.count > 0)
+    .sort((a, b) => b.suggestions.best.score - a.suggestions.best.score)
   const shown = (requests || []).filter((r) => filter === 'all' || TILES.find((t) => t.key === filter).statuses.includes(r.status))
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-10">
-      <PageHeading
-        eyebrow="Surplus food · Food requests"
-        title="My food requests"
-        subtitle="Ask for food for the people you serve, and follow each request. All times are Dhaka time (BST)."
-      >
-        <Link to="/food/requests/new" className="rounded-md bg-emerald-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-emerald-800">
-          Request food
-        </Link>
-      </PageHeading>
-
+    <DashboardPage
+      eyebrow="Coordinator dashboard"
+      title={`Hello, ${user.name}`}
+      subtitle="Ask for food for the people you serve, and follow each request. All times are Dhaka time (BST)."
+      actions={<Link to="/food/requests/new" className={PRIMARY_BUTTON}>Request food</Link>}
+    >
       {error && <div className="mt-6"><NoteBox tone="red" title="Couldn't load your requests">{error}</NoteBox></div>}
 
-      <dl className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
-        {TILES.map((tile) => (
-          <div key={tile.key} className="rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm">
-            <dt className="text-sm text-gray-600">{tile.label}</dt>
-            <dd className={`text-2xl font-semibold ${tile.tone}`}>{requests ? count(tile.statuses) : '–'}</dd>
-            <dd className="text-xs text-gray-500">{tile.hint}</dd>
-          </div>
-        ))}
-      </dl>
-
-      <section className="mt-8 rounded-xl border border-gray-200 bg-white shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 px-5 py-4">
-          <h2 className="text-lg font-semibold text-gray-900">
-            Requests {requests && <span className="ml-1 text-sm font-normal text-gray-500">{shown.length} shown</span>}
+      {withFood.length > 0 && (
+        <section aria-labelledby="food-available" className="mt-6 rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-4">
+          <h2 id="food-available" className="font-semibold text-emerald-950">
+            🍲 Food is available now for {withFood.length === 1 ? '1 of your requests' : `${withFood.length} of your requests`}
           </h2>
-          <label className="flex items-center gap-2 text-sm text-gray-700">
-            Show
-            <select
-              value={filter}
-              onChange={(event) => setFilter(event.target.value)}
-              className="rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm"
-            >
-              {FILTERS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </select>
-          </label>
-        </div>
+          <ul className="mt-2 space-y-1.5 text-sm text-emerald-900">
+            {withFood.slice(0, 3).map((r) => (
+              <li key={r._id} className="flex flex-wrap items-baseline gap-x-2">
+                <span>
+                  <strong>{r.suggestions.best.title}</strong>, {r.suggestions.best.distanceKm < 1 ? r.suggestions.best.distanceKm.toFixed(2) : r.suggestions.best.distanceKm.toFixed(1)} km away
+                  {r.suggestions.best.coversNeed && ', enough for all you need'}
+                  {' '}for your {formatQuantity(r.quantity, r.unit, units)} request
+                  {r.suggestions.count > 1 && ` (+${r.suggestions.count - 1} more)`}
+                </span>
+                <Link to={suggestedLink(r)} className="font-medium text-emerald-800 underline hover:text-emerald-950">See suggestions →</Link>
+              </li>
+            ))}
+          </ul>
+          {withFood.length > 3 && <p className="mt-1 text-xs text-emerald-800">…and {withFood.length - 3} more below.</p>}
+        </section>
+      )}
 
-        {!requests && !error && <p className="px-5 py-6 text-sm text-gray-500">Loading…</p>}
+      <StatTiles tiles={TILES.map((tile) => ({ ...tile, value: requests ? count(tile.statuses) : null }))} />
+
+      <ListPanel
+        title="My food requests"
+        shown={requests ? shown.length : null}
+        controls={<FilterSelect value={filter} onChange={setFilter} options={FILTERS} />}
+      >
+        {!requests && !error && <PanelNote>Loading…</PanelNote>}
         {requests && requests.length === 0 && (
-          <div className="px-5 py-10 text-center">
-            <p className="font-medium text-gray-900">No requests yet</p>
-            <p className="mt-1 text-sm text-gray-600">Request food and donors&apos; surplus that fits will be suggested to you.</p>
-          </div>
+          <PanelEmpty title="No requests yet">Request food and donors&apos; surplus that fits will be suggested to you.</PanelEmpty>
         )}
-        {requests && requests.length > 0 && shown.length === 0 && (
-          <p className="px-5 py-6 text-sm text-gray-500">No requests with this status.</p>
-        )}
+        {requests && requests.length > 0 && shown.length === 0 && <PanelNote>No requests with this status.</PanelNote>}
 
         {shown.length > 0 && (
-          <ul className="divide-y divide-gray-100">
-            <li className="hidden grid-cols-[8rem_minmax(0,1fr)_minmax(0,1fr)_10rem_9rem_7rem] gap-4 px-5 py-2 text-xs font-medium text-gray-500 md:grid">
-              <span>Amount</span><span>Dietary needs</span><span>Deliver to</span><span>Needed by</span><span>Status</span><span>Actions</span>
-            </li>
+          <RowList columns={COLUMNS} headings={['Amount', 'Dietary needs', 'Deliver to', 'Needed by', 'Status', 'Actions']}>
             {shown.map((request) => (
-              <li
-                key={request._id}
-                className="grid gap-2 px-5 py-4 text-sm md:grid-cols-[8rem_minmax(0,1fr)_minmax(0,1fr)_10rem_9rem_7rem] md:items-center md:gap-4"
-              >
-                <span className="font-semibold text-gray-900">{formatQuantity(request.quantity, request.unit, units)}</span>
+              <Row key={request._id} columns={COLUMNS}>
+                <span>
+                  <span className="block font-semibold text-gray-900">{formatQuantity(request.quantity, request.unit, units)}</span>
+                  {request.suggestions && (request.suggestions.count > 0 ? (
+                    <Link to={suggestedLink(request)} className="mt-1 inline-block rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800 hover:bg-emerald-200">
+                      🍲 {request.suggestions.count} food {request.suggestions.count === 1 ? 'match' : 'matches'}
+                    </Link>
+                  ) : (
+                    <span className="mt-1 block text-xs text-gray-500">No matching food yet</span>
+                  ))}
+                </span>
                 <DietChips tags={request.dietaryNeeds} />
                 <span className="truncate text-gray-700" title={request.location.address}>{request.location.address}</span>
                 <span className="text-gray-700">{formatDhaka(request.deadline, SHORT)}</span>
                 <span><StatusBadge status={request.status} styles={REQUEST_STATUS_STYLES} /></span>
-                <span className="flex gap-3 md:flex-col md:gap-1">
-                  <Link to={`/food/requests/${request._id}`} className="font-medium text-emerald-700 hover:underline">View details →</Link>
+                <RowActions>
+                  {request.suggestions && request.suggestions.count > 0 ? (
+                    <Link to={suggestedLink(request)} className="font-medium text-emerald-700 hover:underline">Reserve food →</Link>
+                  ) : (
+                    <Link to={`/food/requests/${request._id}`} className="font-medium text-emerald-700 hover:underline">View details →</Link>
+                  )}
                   {request.status === 'pending' && (
                     <Link to={`/food/requests/${request._id}/edit`} className="text-emerald-700 hover:underline">Edit</Link>
                   )}
-                </span>
-              </li>
+                </RowActions>
+              </Row>
             ))}
-          </ul>
+          </RowList>
         )}
-      </section>
-    </main>
+      </ListPanel>
+    </DashboardPage>
   )
 }

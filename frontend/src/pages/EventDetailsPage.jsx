@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import ConfirmDialog from '../components/ConfirmDialog.jsx'
+import EventLeftovers from '../components/EventLeftovers.jsx'
 import EventStatusActions from '../components/EventStatusActions.jsx'
 import InvitationPanel from '../components/InvitationPanel.jsx'
 import { DietarySummaryCard, MenuDiets } from '../components/DietarySection.jsx'
@@ -122,6 +123,8 @@ export default function EventDetailsPage() {
         <Detail label="Organizers">{event.organizers.join(', ')}</Detail>
         <Detail label="Created">{formatDhaka(event.createdAt, { dateStyle: 'medium', timeStyle: 'short' })}</Detail>
       </dl>
+
+      {event.status === 'completed' && <EventLeftovers eventId={event._id} />}
 
       <InvitationPanel
         event={event}

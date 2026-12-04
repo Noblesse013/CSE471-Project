@@ -1,6 +1,7 @@
-// #24 Post surplus food: create, list mine, view one, edit, cancel.
+// #24 Post surplus food: create, list mine, view one, edit, cancel, delete.
 const mongoose = require("mongoose");
 const FoodListing = require("../models/FoodListing");
+const Reservation = require("../models/Reservation");
 const Event = require("../models/Event");
 const { ApiError } = require("../utils/apiResponse");
 const { CONTINUOUS_UNITS, UNITS } = require("../utils/units");
@@ -240,7 +241,30 @@ async function listMyListings(req, res) {
   const status = readQueryEnum(req.query, "status", SHOWN_STATUSES);
   const now = new Date();
   const listings = await FoodListing.find({ donor: req.user._id }).sort({ createdAt: -1, _id: -1 });
-  const data = listings.map((l) => toPublic(l, now)).filter((l) => !status || l.status === status);
+  // Who is holding food from each post (active or picked up), with their name and email, so the
+  // donor knows who is coming and can get in touch. Cancelled reservations aren't listed.
+  const reservations = await Reservation.find({ listing: { $in: listings.map((l) => l._id) }, status: { $ne: "cancelled" } })
+    .sort({ createdAt: 1, _id: 1 })
+    .populate("coordinator", "name email coordinatorType")
+    .lean();
+  const byListing = new Map();
+  for (const r of reservations) {
+    const list = byListing.get(String(r.listing)) || [];
+    list.push({
+      _id: r._id,
+      quantity: r.quantity,
+      unit: r.unit,
+      status: r.status,
+      createdAt: r.createdAt,
+      coordinator: r.coordinator
+        ? { name: r.coordinator.name, email: r.coordinator.email, coordinatorType: r.coordinator.coordinatorType }
+        : null
+    });
+    byListing.set(String(r.listing), list);
+  }
+  const data = listings
+    .map((l) => ({ ...toPublic(l, now), reservations: byListing.get(String(l._id)) || [] }))
+    .filter((l) => !status || l.status === status);
   res.json({ success: true, count: data.length, data });
 }
 
@@ -286,4 +310,30 @@ async function cancelListing(req, res) {
   res.json({ success: true, data: toPublic(saved, now) });
 }
 
-module.exports = { createListing, listMyListings, getListing, updateListing, cancelListing, toPublic };
+// DELETE /api/food-listings/:id
+// Removes the post for good. Only the donor who posted it, and only if no coordinator ever reserved any
+// of it: a reservation (even a cancelled one) is part of a coordinator's history, so a post with one
+// can only be cancelled. Open, cancelled and expired posts can all be deleted.
+async function deleteListing(req, res) {
+  const listing = await findListing(req.params.id);
+  if (String(listing.donor) !== String(req.user._id)) {
+    throw new ApiError(403, "NOT_YOUR_LISTING", "Only the donor who posted this food can delete it.");
+  }
+  if (!nothingReserved(listing) || await Reservation.exists({ listing: listing._id })) {
+    throw new ApiError(409, "LISTING_HAS_RESERVATIONS", "A coordinator has reserved some of this food, so it can't be deleted. You can cancel it instead.");
+  }
+  // Deletes only if, at that exact moment, the post is unchanged and nothing is reserved, so a
+  // reservation arriving at the same time can't be left pointing at a deleted post.
+  const { deletedCount } = await FoodListing.deleteOne({
+    _id: listing._id,
+    __v: listing.__v,
+    quantity: listing.quantity,
+    remainingQuantity: listing.quantity
+  });
+  if (deletedCount !== 1) {
+    throw new ApiError(409, "LISTING_CHANGED", "This food post changed or was reserved a moment ago. Reload it and try again.");
+  }
+  res.json({ success: true, message: "Food post deleted.", data: { _id: listing._id } });
+}
+
+module.exports = { createListing, listMyListings, getListing, updateListing, cancelListing, deleteListing, toPublic };

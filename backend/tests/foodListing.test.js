@@ -6,6 +6,7 @@ const mongoose = require("mongoose");
 const { MongoMemoryServer } = require("mongodb-memory-server");
 
 const FoodListing = require("../models/FoodListing");
+const Reservation = require("../models/Reservation");
 const Event = require("../models/Event");
 const foodListingRoutes = require("../routes/api/foodListingRoutes");
 const { apiNotFound, apiErrorHandler } = require("../middleware/apiErrors");
@@ -96,7 +97,7 @@ after(async () => {
 });
 
 beforeEach(async () => {
-  await Promise.all([FoodListing.deleteMany({}), Event.deleteMany({})]);
+  await Promise.all([FoodListing.deleteMany({}), Event.deleteMany({}), Reservation.deleteMany({})]);
 });
 
 describe("#24 who can post", () => {
@@ -281,6 +282,58 @@ describe("#24 edit and cancel an unreserved post", () => {
     const view = await api("GET", `/api/food-listings/${id}`, undefined, DONOR);
     assert.equal(view.body.data.reservedQuantity, 2);
     assert.equal(view.body.data.remainingQuantity, 10);
+  });
+});
+
+describe("#24 delete a post", () => {
+  test("the donor can delete a post nobody reserved, and it is gone", async () => {
+    const created = await api("POST", "/api/food-listings", newListing(), DONOR);
+    const id = created.body.data._id;
+    const res = await api("DELETE", `/api/food-listings/${id}`, undefined, DONOR);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data._id, id);
+    assert.equal(await FoodListing.countDocuments({ _id: id }), 0);
+    assert.equal(code(await api("DELETE", `/api/food-listings/${id}`, undefined, DONOR)), "LISTING_NOT_FOUND");
+  });
+
+  test("cancelled and expired posts can be deleted too", async () => {
+    const cancelled = await api("POST", "/api/food-listings", newListing(), DONOR);
+    await api("POST", `/api/food-listings/${cancelled.body.data._id}/cancel`, {}, DONOR);
+    assert.equal((await api("DELETE", `/api/food-listings/${cancelled.body.data._id}`, undefined, DONOR)).status, 200);
+
+    const expired = await api("POST", "/api/food-listings", newListing({ title: "Old dal" }), DONOR);
+    await FoodListing.updateOne({ _id: expired.body.data._id }, { pickupEnd: new Date(Date.now() - HOUR) });
+    assert.equal((await api("DELETE", `/api/food-listings/${expired.body.data._id}`, undefined, DONOR)).status, 200);
+  });
+
+  test("only the donor who posted it can delete it; coordinators and vendors can't", async () => {
+    const created = await api("POST", "/api/food-listings", newListing(), DONOR);
+    const id = created.body.data._id;
+    assert.equal(code(await api("DELETE", `/api/food-listings/${id}`, undefined, OTHER_DONOR)), "NOT_YOUR_LISTING");
+    assert.equal((await api("DELETE", `/api/food-listings/${id}`, undefined, COORDINATOR)).status, 403);
+    assert.equal((await api("DELETE", `/api/food-listings/${id}`, undefined, VENDOR)).status, 403);
+    assert.equal((await api("DELETE", `/api/food-listings/${id}`, undefined)).status, 401);
+    assert.equal(code(await api("DELETE", "/api/food-listings/not-an-id", undefined, DONOR)), "INVALID_ID");
+    assert.equal(await FoodListing.countDocuments({ _id: id }), 1);
+  });
+
+  test("a post with food reserved now can't be deleted", async () => {
+    const created = await api("POST", "/api/food-listings", newListing(), DONOR);
+    const id = created.body.data._id;
+    await FoodListing.updateOne({ _id: id }, { $inc: { remainingQuantity: -2 }, $set: { status: "partially_reserved" } });
+    assert.equal(code(await api("DELETE", `/api/food-listings/${id}`, undefined, DONOR)), "LISTING_HAS_RESERVATIONS");
+    assert.equal(await FoodListing.countDocuments({ _id: id }), 1);
+  });
+
+  test("a post that was reserved once (reservation later cancelled) is kept for the coordinator's history", async () => {
+    const created = await api("POST", "/api/food-listings", newListing(), DONOR);
+    const id = created.body.data._id;
+    await Reservation.create({
+      listing: id, request: "64b0000000000000000000aa", coordinator: COORDINATOR._id,
+      quantity: 2, unit: "kg", requestQuantity: 2, status: "cancelled"
+    });
+    assert.equal(code(await api("DELETE", `/api/food-listings/${id}`, undefined, DONOR)), "LISTING_HAS_RESERVATIONS");
+    assert.equal(await FoodListing.countDocuments({ _id: id }), 1);
   });
 });
 

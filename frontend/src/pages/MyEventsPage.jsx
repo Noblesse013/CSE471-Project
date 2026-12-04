@@ -1,9 +1,41 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth/auth-context.js'
+import {
+  DashboardPage, FilterSelect, ListPanel, Notice, PanelEmpty, PanelError, PanelNote, PRIMARY_BUTTON, Row, RowActions, RowList,
+  SECONDARY_BUTTON, StatTiles,
+} from '../components/Dashboard.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
 import { EVENT_TYPE_LABELS, formatDhaka } from '../lib/events.js'
+
+// Each filter (and count tile) picks events by when they are or by status.
+const GROUPS = {
+  upcoming: (event) => event.when === 'upcoming',
+  past: (event) => event.when === 'past',
+  draft: (event) => event.status === 'draft',
+  completed: (event) => event.status === 'completed',
+  cancelled: (event) => event.status === 'cancelled',
+}
+
+const TILES = [
+  { key: 'upcoming', label: 'Upcoming', hint: 'Still to happen', tone: 'text-emerald-700' },
+  { key: 'draft', label: 'Drafts', hint: 'Not published yet', tone: 'text-amber-700' },
+  { key: 'completed', label: 'Completed', hint: 'Held and closed', tone: 'text-blue-700' },
+  { key: 'cancelled', label: 'Cancelled', hint: 'Called off', tone: 'text-gray-900' },
+]
+
+const FILTERS = [
+  { value: 'all', label: 'All events' },
+  { value: 'upcoming', label: 'Upcoming' },
+  { value: 'past', label: 'Past' },
+  { value: 'draft', label: 'Drafts' },
+  { value: 'completed', label: 'Completed' },
+  { value: 'cancelled', label: 'Cancelled' },
+]
+
+const COLUMNS = 'md:grid-cols-[minmax(0,1.3fr)_11rem_minmax(0,1fr)_6rem_8rem_7rem]'
+const SHORT = { dateStyle: 'medium', timeStyle: 'short' }
 
 // The host's dashboard (/dashboard/host): their own events, upcoming and past.
 export default function MyEventsPage() {
@@ -13,13 +45,18 @@ export default function MyEventsPage() {
   const [events, setEvents] = useState(null)
   const [loadError, setLoadError] = useState('')
   const [attempt, setAttempt] = useState(0)
+  const [filter, setFilter] = useState('all')
 
   useEffect(() => {
     let active = true
     Promise.all([api('/api/events?when=upcoming'), api('/api/events?when=past')]).then(
       ([upcoming, past]) => {
         if (!active) return
-        setEvents({ upcoming: upcoming.data, past: past.data })
+        // Upcoming first (soonest first, as the server sends them), then past ones.
+        setEvents([
+          ...upcoming.data.map((event) => ({ ...event, when: 'upcoming' })),
+          ...past.data.map((event) => ({ ...event, when: 'past' })),
+        ])
         setLoadError('')
       },
       (error) => active && setLoadError(error.message),
@@ -27,70 +64,61 @@ export default function MyEventsPage() {
     return () => { active = false }
   }, [attempt])
 
+  const count = (key) => (events || []).filter(GROUPS[key]).length
+  const shown = (events || []).filter((event) => filter === 'all' || GROUPS[filter](event))
+
   return (
-    <main className="mx-auto max-w-4xl px-4 py-10">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="text-sm text-gray-500">Event Host dashboard</p>
-          <h1 className="text-2xl font-semibold text-gray-900">Hello, {user.name}</h1>
-        </div>
-        <Link to="/events/new" className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800">
-          + Create event
-        </Link>
-      </header>
-
-      {notice && <p role="status" className="mt-6 rounded-md bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
-
-      {loadError && (
-        <div role="alert" className="mt-8 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">
-          Couldn&apos;t load your events: {loadError}
-          <button onClick={() => setAttempt((n) => n + 1)} className="ml-2 font-medium underline">Try again</button>
-        </div>
-      )}
-      {!events && !loadError && <p className="mt-8 text-gray-500">Loading your events…</p>}
-
-      {events && (
+    <DashboardPage
+      eyebrow="Event Host dashboard"
+      title={`Hello, ${user.name}`}
+      subtitle="Plan your events, send invitations and follow the replies. All times are Dhaka time (BST)."
+      actions={(
         <>
-          <EventList
-            title="Upcoming"
-            events={events.upcoming}
-            empty={<>No upcoming events. <Link to="/events/new" className="font-medium text-emerald-700 underline">Create your first event</Link>.</>}
-          />
-          <EventList title="Past" events={events.past} empty="Events appear here after their date has passed." />
+          {/* Leftovers shared from completed events (#24): who reserved them, edit or delete. */}
+          <Link to="/food/mine" className={SECONDARY_BUTTON}>My food posts</Link>
+          <Link to="/events/new" className={PRIMARY_BUTTON}>+ Create event</Link>
         </>
       )}
-    </main>
-  )
-}
+    >
+      <Notice>{notice}</Notice>
 
-function EventList({ title, events, empty }) {
-  return (
-    <section className="mt-10" aria-labelledby={`${title}-heading`}>
-      <h2 id={`${title}-heading`} className="text-lg font-semibold text-gray-900">
-        {title} <span className="text-sm font-normal text-gray-500">({events.length})</span>
-      </h2>
-      {events.length === 0 ? (
-        <p className="mt-3 text-sm text-gray-600">{empty}</p>
-      ) : (
-        <ul className="mt-3 divide-y divide-gray-200 rounded-lg border border-gray-200 bg-white">
-          {events.map((event) => (
-            <li key={event._id}>
-              <Link to={`/events/${event._id}`} className="block px-4 py-3 hover:bg-gray-50">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium text-gray-900">{event.title}</span>
-                  <StatusBadge status={event.status} />
-                </div>
-                <p className="mt-1 text-sm text-gray-600">
-                  {formatDhaka(event.eventDate, { dateStyle: 'medium', timeStyle: 'short' })}
-                  {' · '}{event.venue}, {event.division}
-                  {' · '}{event.guestCount} guests
-                  {' · '}{EVENT_TYPE_LABELS[event.eventType] || event.eventType}
-                </p>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
+      <StatTiles tiles={TILES.map((tile) => ({ ...tile, value: events ? count(tile.key) : null }))} />
+
+      <ListPanel
+        title="My events"
+        shown={events ? shown.length : null}
+        controls={<FilterSelect value={filter} onChange={setFilter} options={FILTERS} />}
+      >
+        {loadError && <PanelError what="your events" error={loadError} onRetry={() => setAttempt((n) => n + 1)} />}
+        {!events && !loadError && <PanelNote>Loading your events…</PanelNote>}
+        {events && events.length === 0 && (
+          <PanelEmpty title="No events yet">
+            <Link to="/events/new" className="font-medium text-emerald-700 underline">Create your first event</Link>.
+          </PanelEmpty>
+        )}
+        {events && events.length > 0 && shown.length === 0 && <PanelNote>No events here.</PanelNote>}
+
+        {shown.length > 0 && (
+          <RowList columns={COLUMNS} headings={['Event', 'Date', 'Venue', 'Guests', 'Status', 'Actions']}>
+            {shown.map((event) => (
+              <Row key={event._id} columns={COLUMNS}>
+                <span>
+                  <span className="block font-semibold text-gray-900">{event.title}</span>
+                  <span className="text-gray-600">{EVENT_TYPE_LABELS[event.eventType] || event.eventType}</span>
+                </span>
+                <span className="text-gray-700">{formatDhaka(event.eventDate, SHORT)}</span>
+                <span className="truncate text-gray-700" title={`${event.venue}, ${event.division}`}>{event.venue}, {event.division}</span>
+                <span className="text-gray-700">{event.guestCount}</span>
+                <span><StatusBadge status={event.status} /></span>
+                <RowActions>
+                  <Link to={`/events/${event._id}`} className="font-medium text-emerald-700 hover:underline">Open event →</Link>
+                  <Link to={`/events/${event._id}/guests`} className="text-emerald-700 hover:underline">Guest list</Link>
+                </RowActions>
+              </Row>
+            ))}
+          </RowList>
+        )}
+      </ListPanel>
+    </DashboardPage>
   )
 }

@@ -148,7 +148,34 @@ async function listMyRequests(req, res) {
   const status = readQueryEnum(req.query, "status", SHOWN_STATUSES);
   const now = new Date();
   const requests = await FoodRequest.find({ coordinator: req.user._id }).sort({ createdAt: -1, _id: -1 });
-  const data = requests.map((r) => toPublic(r, now)).filter((r) => !status || r.status === status);
+
+  // #27 on the dashboard: for each request still waiting for food, how many posts match it now and
+  // the best one, so the coordinator sees there is food without opening every request. Same rules
+  // and order as GET /:id/matches. Open posts are loaded once for all the requests.
+  const needsFood = (r) => FoodRequest.OPEN_STATUSES.includes(shownStatus(r, now)) && stillNeeded(r) > 0;
+  const listings = requests.some(needsFood)
+    ? await FoodListing.find({ status: { $in: FoodListing.ACTIVE_STATUSES }, remainingQuantity: { $gt: 0 }, pickupEnd: { $gt: now } })
+    : [];
+  const maxKm = maxDistanceKm();
+  const suggestionsFor = (r) => {
+    if (!needsFood(r)) return null;
+    const { matches } = rankMatches(listings, r, { now, maxKm, limit: Infinity });
+    const best = matches[0];
+    return {
+      count: matches.length,
+      best: best ? {
+        listingId: best.listing._id,
+        title: best.listing.title,
+        score: best.score,
+        distanceKm: best.distanceKm,
+        coversNeed: best.coversNeed
+      } : null
+    };
+  };
+
+  const data = requests
+    .map((r) => ({ ...toPublic(r, now), suggestions: suggestionsFor(r) }))
+    .filter((r) => !status || r.status === status);
   res.json({ success: true, count: data.length, data });
 }
 
