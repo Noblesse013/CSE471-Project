@@ -142,6 +142,16 @@ function parseEventFields(body, { partial }) {
   return Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
 }
 
+// The invitation's template and message, checked the same way for the editor and for AI
+// suggestions (#69, #73, #74). With required: false, a field that isn't sent stays undefined.
+function readInvitationText(body, { required }) {
+  const template = readEnum(body, "template", INVITATION_TEMPLATES, { required });
+  const message = readString(body, "message", { required, min: 10, max: 1000 });
+  const unknown = message && [...message.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).find((p) => !PLACEHOLDERS.includes(p));
+  if (unknown) fail(`Unknown placeholder {${unknown}}. You can use: ${PLACEHOLDERS.map((p) => `{${p}}`).join(", ")}.`);
+  return { template, message };
+}
+
 function assertEditable(event) {
   if (LOCKED_STATUSES.includes(event.status)) {
     throw new ApiError(409, "EVENT_LOCKED", `This event is ${event.status} and can no longer be changed.`);
@@ -374,14 +384,31 @@ async function getEvent(req, res) {
 
 // ---------- API 4 - PATCH /api/events/:id   (edit details, reschedule, change guests/budget/menu) ----------
 async function updateEvent(req, res) {
+  const { event, changes, foodPlanNeedsUpdate } = await editEvent(req.params.id, req.body);
+  if (changes.length === 0) {
+    return res.json({ success: true, message: "Nothing changed.", data: withSummary(event) });
+  }
+  res.json({
+    success: true,
+    message: `Event updated: ${changes.map((c) => c.field).join(", ")}.`,
+    foodPlanNeedsUpdate,
+    data: withSummary(event)
+  });
+}
+
+// Every edit of an event's details goes through here: the edit form (PATCH /api/events/:id) and
+// applying an AI suggestion (#69), so both follow exactly the same rules.
+// Returns { event, changes, foodPlanNeedsUpdate }; changes is empty if nothing changed (not saved).
+// `note` is added to the event's history entry (e.g. "Applied an AI suggestion").
+async function editEvent(eventId, body, { note } = {}) {
   // Optional "version": the event's __v when the edit form was opened. If the event was saved
   // since (another tab, another device), answer 409 instead of silently overwriting that change.
-  const { version, ...rest } = requireObjectBody(req.body);
+  const { version, ...rest } = requireObjectBody(body);
   const expectedVersion = readNumber({ version }, "version", { integer: true, min: 0 });
   const fields = parseEventFields(rest, { partial: true });
   if (Object.keys(fields).length === 0) fail("Send at least one field to update.");
 
-  const event = await findEvent(req.params.id);
+  const event = await findEvent(eventId);
   if (expectedVersion !== undefined && expectedVersion !== event.__v) {
     throw new ApiError(409, "EVENT_CHANGED", "This event was changed somewhere else. Reload it to see the latest version.");
   }
@@ -426,9 +453,7 @@ async function updateEvent(req, res) {
     event[field] = value;
   }
 
-  if (changes.length === 0) {
-    return res.json({ success: true, message: "Nothing changed.", data: withSummary(event) });
-  }
+  if (changes.length === 0) return { event, changes, foodPlanNeedsUpdate: false };
   // With no dishes before this edit there was no food plan to keep, so the
   // plan follows the current headcount instead of the one set at creation.
   if (before.menu.length === 0) {
@@ -436,14 +461,9 @@ async function updateEvent(req, res) {
     event.menu.forEach((item) => { item.plannedQuantity = quantityFor(item, headcount); });
     event.foodPlan = { headcount, updatedAt: new Date() };
   }
-  event.history.push({ type: "updated", changes });
+  event.history.push({ type: "updated", changes, ...(note ? { note } : {}) });
   const saved = await saveEvent(event);
-  res.json({
-    success: true,
-    message: `Event updated: ${changes.map((c) => c.field).join(", ")}.`,
-    foodPlanNeedsUpdate: buildFoodPlan(saved).needsUpdate,
-    data: withSummary(saved)
-  });
+  return { event: saved, changes, foodPlanNeedsUpdate: buildFoodPlan(saved).needsUpdate };
 }
 
 // ---------- DELETE /api/events/:id   body (optional): { reason } ----------
@@ -495,19 +515,36 @@ async function deleteEvent(req, res) {
 
 // ---------- API 5 - PUT /api/events/:id/invitation   body: { template, message, rsvpDeadline } ----------
 async function updateInvitation(req, res) {
-  const body = requireObjectBody(req.body);
+  const saved = await saveInvitation(req.params.id, req.body);
+  res.json({
+    success: true,
+    message: "Invitation saved.",
+    data: {
+      invitation: saved.invitation,
+      inviteToken: saved.inviteToken,
+      sharePath: `/invite/${saved.inviteToken}`,
+      preview: renderInvitation(saved, "Guest")
+    }
+  });
+}
+
+// Every invitation save goes through here: the invitation editor (PUT /api/events/:id/invitation)
+// and applying an AI suggestion (#69). Returns the saved event, with its inviteToken.
+// `version` (optional): the event's __v the change was based on; 409 EVENT_CHANGED if it moved on.
+async function saveInvitation(eventId, rawBody, { note, version } = {}) {
+  const body = requireObjectBody(rawBody);
   rejectUnknownFields(body, ["template", "message", "rsvpDeadline", "coverImage"]);
-  const template = readEnum(body, "template", INVITATION_TEMPLATES, { required: true });
-  const message = readString(body, "message", { required: true, min: 10, max: 1000 });
+  const { template, message } = readInvitationText(body, { required: true });
   const rsvpDeadline = readDate(body, "rsvpDeadline", { required: true, future: true });
   const coverImage = readString(body, "coverImage", { max: 2048 }) || null;
-  const unknown = [...message.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).find((p) => !PLACEHOLDERS.includes(p));
-  if (unknown) fail(`Unknown placeholder {${unknown}}. You can use: ${PLACEHOLDERS.map((p) => `{${p}}`).join(", ")}.`);
 
   // inviteToken is hidden by default (select: false). Load it, or every save would issue a new
   // link and the one guests already have would stop working.
-  const event = await Event.findById(req.params.id).select("+inviteToken");
+  const event = await Event.findById(eventId).select("+inviteToken");
   if (!event) throw new ApiError(404, "EVENT_NOT_FOUND", "Event not found.");
+  if (version !== undefined && version !== event.__v) {
+    throw new ApiError(409, "EVENT_CHANGED", "This event was changed somewhere else. Reload it to see the latest version.");
+  }
   assertEditable(event);
   if (rsvpDeadline >= event.eventDate) fail("rsvpDeadline must be before the event date.");
 
@@ -519,19 +556,10 @@ async function updateInvitation(req, res) {
     changes: [
       { field: "template", from: previous ? previous.template : null, to: template },
       { field: "rsvpDeadline", from: previous ? previous.rsvpDeadline : null, to: rsvpDeadline }
-    ]
+    ],
+    ...(note ? { note } : {})
   });
-  const saved = await saveEvent(event);
-  res.json({
-    success: true,
-    message: "Invitation saved.",
-    data: {
-      invitation: saved.invitation,
-      inviteToken: saved.inviteToken,
-      sharePath: `/invite/${saved.inviteToken}`,
-      preview: renderInvitation(saved, "Guest")
-    }
-  });
+  return saveEvent(event);
 }
 
 // ---------- POST /api/events/:id/invitation/cover   multipart/form-data, field "cover" ----------
@@ -760,6 +788,13 @@ module.exports = {
   getFoodPlan,
   applyFoodPlan,
   rejectFoodPlan,
+  // used by AI suggestions (#69), so applying one follows the same rules as a manual edit
+  editEvent,
+  saveInvitation,
+  parseEventFields,
+  readInvitationText,
+  withSummary,
+  renderInvitation,
   // used by the tests and the seed
   quantityFor,
   buildFoodPlan
