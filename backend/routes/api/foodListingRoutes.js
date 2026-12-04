@@ -12,6 +12,7 @@ router.get("/mine", requireFoodPoster, asyncHandler(listings.listMyListings));
 router.get("/:id", requireSignedIn, asyncHandler(listings.getListing));
 router.patch("/:id", requireFoodPoster, asyncHandler(listings.updateListing));
 router.post("/:id/cancel", requireFoodPoster, asyncHandler(listings.cancelListing));
+router.delete("/:id", requireFoodPoster, asyncHandler(listings.deleteListing));
 // #28 Approved coordinators reserve food for one of their requests.
 router.post("/:id/reserve", requireFoodRequester, asyncHandler(reservations.reserve));
 

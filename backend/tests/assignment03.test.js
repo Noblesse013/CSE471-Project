@@ -8,6 +8,9 @@ const { IDS, seedAssignment03 } = require("../scripts/seedAssignment03");
 const Pickup = require("../models/Pickup");
 const Delivery = require("../models/Delivery");
 const Collector = require("../models/Collector");
+const User = require("../models/User");
+const { COOKIE_NAME } = require("../middleware/session");
+const { hashPassword } = require("../utils/password");
 
 const realFetch = globalThis.fetch;
 let mongod;
@@ -19,11 +22,27 @@ const P = Object.fromEntries(Object.entries(IDS.pickups).map(([k, v]) => [k, Str
 const D = Object.fromEntries(Object.entries(IDS.deliveries).map(([k, v]) => [k, String(v)]));
 const MISSING_ID = "0123456789abcdef01234567";
 
-async function api(method, path, body, { raw } = {}) {
+// These routes are admin-only, so the tests log in as an admin (and as a host to check refusals).
+const PASSWORD = "a03-test-password";
+const sessions = {};
+async function loginAs(email) {
+  const res = await realFetch(`${base}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password: PASSWORD })
+  });
+  assert.equal(res.status, 200, `login as ${email}`);
+  return new RegExp(`${COOKIE_NAME}=([^;]*)`).exec(res.headers.get("set-cookie"))[1];
+}
+
+// `as`: "admin" (default), "host", or null for logged out.
+async function api(method, path, body, { raw, as = "admin" } = {}) {
   const hasBody = body !== undefined || raw !== undefined;
+  const headers = hasBody ? { "Content-Type": "application/json" } : {};
+  if (as) headers.Cookie = `${COOKIE_NAME}=${sessions[as]}`;
   const res = await realFetch(base + path, {
     method,
-    headers: hasBody ? { "Content-Type": "application/json" } : {},
+    headers,
     body: raw !== undefined ? raw : hasBody ? JSON.stringify(body) : undefined
   });
   const text = await res.text();
@@ -49,6 +68,14 @@ before(async () => {
   server = app.listen(0, "127.0.0.1");
   await once(server, "listening");
   base = `http://127.0.0.1:${server.address().port}`;
+
+  const passwordHash = await hashPassword(PASSWORD);
+  await User.create([
+    { name: "A03 Admin", email: "a03.admin@test.org", passwordHash, role: "admin", status: "active" },
+    { name: "A03 Host", email: "a03.host@test.org", passwordHash, role: "host", status: "active" }
+  ]);
+  sessions.admin = await loginAs("a03.admin@test.org");
+  sessions.host = await loginAs("a03.host@test.org");
 });
 
 after(async () => {
@@ -263,5 +290,44 @@ describe("Feature 2: deliveries", () => {
     assert.equal((await api("POST", `/api/deliveries/${D.D05}/disputes`, body)).status, 409);
     assert.equal((await api("POST", `/api/deliveries/${D.D06}/disputes`, { reason: "bad", description: "Several bags were damp." })).status, 400);
     assert.equal((await api("POST", `/api/deliveries/${D.D06}/disputes`, { reason: "spoiled", description: "short" })).status, 400);
+  });
+});
+
+describe("who can use the pickup and delivery API", () => {
+  const ROUTES = [
+    ["GET", "/api/pickups"],
+    ["GET", `/api/pickups/${MISSING_ID}`],
+    ["PATCH", `/api/pickups/${MISSING_ID}/assignment`, {}],
+    ["PATCH", `/api/pickups/${MISSING_ID}/status`, {}],
+    ["GET", "/api/collectors"],
+    ["GET", "/api/notifications/preview"],
+    ["GET", "/api/integrations/telegram/status"],
+    ["GET", "/api/deliveries"],
+    ["GET", `/api/deliveries/${MISSING_ID}`],
+    ["POST", `/api/deliveries/${MISSING_ID}/receipt`, {}],
+    ["POST", `/api/deliveries/${MISSING_ID}/disputes`, {}]
+  ];
+
+  test("logged out: 401 everywhere, so nobody can read collectors' phone numbers", async () => {
+    for (const [method, path, body] of ROUTES) {
+      assert.equal((await api(method, path, body, { as: null })).status, 401, `${method} ${path}`);
+    }
+  });
+
+  test("other roles: 403 everywhere", async () => {
+    for (const [method, path, body] of ROUTES) {
+      assert.equal((await api(method, path, body, { as: "host" })).status, 403, `${method} ${path}`);
+    }
+  });
+
+  test("an admin can use them", async () => {
+    const res = await api("GET", "/api/collectors");
+    assert.equal(res.status, 200);
+    assert.ok(res.body.data.length > 0);
+  });
+
+  test("the guard only covers these routes: the rest of /api still works for everyone allowed", async () => {
+    assert.equal((await api("GET", "/api/food-units", undefined, { as: null })).status, 200);
+    assert.equal((await api("GET", "/api/notifications", undefined, { as: "host" })).status, 200);
   });
 });

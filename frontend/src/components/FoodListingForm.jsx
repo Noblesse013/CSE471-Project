@@ -34,6 +34,23 @@ function emptyValues(eventId = '') {
   }
 }
 
+// An existing post as form values (for editing).
+function valuesFrom(listing) {
+  return {
+    title: listing.title,
+    description: listing.description || '',
+    quantity: String(listing.quantity),
+    unit: listing.unit,
+    dietaryTags: listing.dietaryTags || [],
+    address: listing.pickupLocation.address,
+    lat: String(listing.pickupLocation.lat),
+    lon: String(listing.pickupLocation.lon),
+    pickupStart: toDhakaInput(listing.pickupStart),
+    pickupEnd: toDhakaInput(listing.pickupEnd),
+    eventId: '',
+  }
+}
+
 // The same rules the backend checks, so most mistakes show before posting.
 function validate(values, units, requiresEvent) {
   const errors = {}
@@ -84,11 +101,15 @@ function toBody(values) {
 
 // The "post surplus food" form (#24). A host also picks which of their completed events the
 // food is left over from; the backend refuses any other event (#23).
-// onSubmit(body) saves and may throw an ApiError.
+// With `listing` it edits that post instead: filled in, no event choice (it can't change) and no
+// duplicate check. onSubmit(body) saves and may throw an ApiError.
 export default function FoodListingForm({
-  requiresEvent = false, hostEvents = null, hostEventsError = '', initialEventId = '', onSubmit, onCancel,
+  listing = null, requiresEvent: needsEvent = false, hostEvents = null, hostEventsError = '', initialEventId = '',
+  submitLabel = 'Post food', savingLabel = 'Posting…', onSubmit, onCancel,
 }) {
-  const [values, setValues] = useState(() => emptyValues(initialEventId))
+  const editing = Boolean(listing)
+  const requiresEvent = needsEvent && !editing
+  const [values, setValues] = useState(() => (editing ? valuesFrom(listing) : emptyValues(initialEventId)))
   const [errors, setErrors] = useState({})
   const [message, setMessage] = useState(null)
   const [saving, setSaving] = useState(false)
@@ -142,7 +163,7 @@ export default function FoodListingForm({
     setMessage(null)
     if (Object.keys(found).length) return
 
-    await save({ ...toBody(values), clientRequestId })
+    await save(editing ? toBody(values) : { ...toBody(values), clientRequestId })
   }
 
   async function postAnyway() {
@@ -234,7 +255,7 @@ export default function FoodListingForm({
         <div className="grid gap-5 sm:grid-cols-2">
           <FormField
             label="Pickup starts (Dhaka time)" name="pickupStart" type="datetime-local"
-            value={values.pickupStart} onChange={update} error={errors.pickupStart} min={earliest}
+            value={values.pickupStart} onChange={update} error={errors.pickupStart} min={editing ? undefined : earliest}
           />
           <FormField
             label="Pickup ends (Dhaka time)" name="pickupEnd" type="datetime-local"
@@ -279,7 +300,7 @@ export default function FoodListingForm({
             disabled={saving}
             className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {saving ? 'Posting…' : 'Post food'}
+            {saving ? savingLabel : submitLabel}
           </button>
         </div>
       </fieldset>

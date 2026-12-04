@@ -8,6 +8,8 @@ const { MongoMemoryServer } = require("mongodb-memory-server");
 const FoodListing = require("../models/FoodListing");
 const FoodRequest = require("../models/FoodRequest");
 const Reservation = require("../models/Reservation");
+const User = require("../models/User");
+const Notification = require("../models/Notification");
 const foodListingRoutes = require("../routes/api/foodListingRoutes");
 const foodRequestRoutes = require("../routes/api/foodRequestRoutes");
 const reservationRoutes = require("../routes/api/reservationRoutes");
@@ -327,5 +329,72 @@ describe("#28 what others see", () => {
     assert.deepEqual(matches.body.data.map((m) => m.listing.title), ["Rice"]);
     assert.match(matches.body.data[0].reasons[2], /^10 of 10 kg/);
     assert.equal(String(matches.body.data[0].listing._id), String(other._id));
+  });
+});
+
+describe("#28 the donor is told, and both sides can get in touch", () => {
+  beforeEach(async () => {
+    await Promise.all([User.deleteMany({}), Notification.deleteMany({})]);
+    await User.create([
+      { _id: HOPE._id, name: "Hope Orphanage", email: "hope@test.org", passwordHash: "x", role: "coordinator", coordinatorType: "orphanage", status: "active" },
+      { _id: DONOR._id, name: "Dhaka Food Donor", email: "donor@test.org", passwordHash: "x", role: "donor", status: "active" }
+    ]);
+  });
+  const donorAlerts = async () => (await Notification.find({ user: DONOR._id }).sort({ createdAt: 1, _id: 1 })).map((n) => n.message);
+
+  test("reserving puts a note under the donor's bell: who, how much, and what's left", async () => {
+    const post = await listing();
+    const req = await request(HOPE, { quantity: 20 });
+    assert.equal((await reserve(post, req, 20)).status, 201);
+    assert.deepEqual(await donorAlerts(), [
+      'Hope Orphanage reserved 20 kg of your "Chicken biryani". 10 kg left. See who on your dashboard.'
+    ]);
+  });
+
+  test("when all of it is reserved, and with counted units, the note says so", async () => {
+    const post = await listing({ title: "Khichuri", quantity: 15, unit: "plate", dietaryTags: [] });
+    const req = await request(HOPE, { quantity: 15, unit: "plate", dietaryNeeds: [] });
+    assert.equal((await reserve(post, req, 15)).status, 201);
+    assert.deepEqual(await donorAlerts(), ['Hope Orphanage reserved 15 plates of your "Khichuri". All of it is reserved now. See who on your dashboard.']);
+  });
+
+  test("cancelling tells the donor the food is back", async () => {
+    const post = await listing();
+    const req = await request(HOPE, { quantity: 20 });
+    const reserved = await reserve(post, req, 5);
+    await api("POST", `/api/reservations/${reserved.body.data.reservation._id}/cancel`, {}, HOPE);
+    const alerts = await donorAlerts();
+    assert.equal(alerts.length, 2);
+    assert.equal(alerts[1], 'Hope Orphanage cancelled their reservation of 5 kg of your "Chicken biryani". The food is back on your post for others to reserve.');
+  });
+
+  test("a refused reservation sends no note", async () => {
+    const post = await listing({ quantity: 10 });
+    const req = await request(HOPE, { quantity: 50 });
+    assert.equal(code(await reserve(post, req, 11)), "NOT_ENOUGH_FOOD");
+    assert.deepEqual(await donorAlerts(), []);
+  });
+
+  test("the donor's posts list who reserved, with their email; cancelled ones drop off", async () => {
+    const post = await listing();
+    const req = await request(HOPE, { quantity: 20 });
+    await reserve(post, req, 8);
+    const second = await reserve(post, req, 2);
+    await api("POST", `/api/reservations/${second.body.data.reservation._id}/cancel`, {}, HOPE);
+
+    const mine = await api("GET", "/api/food-listings/mine", undefined, DONOR);
+    assert.equal(mine.status, 200);
+    const [shown] = mine.body.data;
+    assert.equal(shown.reservations.length, 1);
+    assert.equal(shown.reservations[0].quantity, 8);
+    assert.deepEqual(shown.reservations[0].coordinator, { name: "Hope Orphanage", email: "hope@test.org", coordinatorType: "orphanage" });
+  });
+
+  test("the coordinator's reservations show the donor's name and email", async () => {
+    const post = await listing();
+    const req = await request(HOPE, { quantity: 20 });
+    await reserve(post, req, 8);
+    const mine = await api("GET", `/api/reservations/mine?requestId=${req._id}`, undefined, HOPE);
+    assert.deepEqual(mine.body.data[0].donor, { name: "Dhaka Food Donor", email: "donor@test.org" });
   });
 });

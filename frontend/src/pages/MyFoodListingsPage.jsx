@@ -1,88 +1,178 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useAuth } from '../auth/auth-context.js'
 import { NoteBox } from '../components/ContextCard.jsx'
+import {
+  DashboardPage, FilterSelect, ListPanel, Notice, PanelEmpty, PanelNote, PRIMARY_BUTTON, Row, RowActions, RowList, StatTiles,
+} from '../components/Dashboard.jsx'
 import DietChips from '../components/DietChips.jsx'
-import PageHeading from '../components/PageHeading.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
 import { formatDhaka } from '../lib/events.js'
 import { LISTING_STATUS_STYLES, formatQuantity, useFoodUnits } from '../lib/food.js'
 
 const TIME = { dateStyle: 'medium', timeStyle: 'short' }
+const REFRESH_MS = 20000
 
-// /food/mine: a donor's (or host's) surplus food posts, and how much coordinators reserved (#24, #28).
+// The count tiles along the top, like the coordinator's dashboard.
+const TILES = [
+  { key: 'open', label: 'Open', hint: 'Nothing reserved yet', statuses: ['open'], tone: 'text-emerald-700' },
+  { key: 'partly', label: 'Partly reserved', hint: 'Some food is still left', statuses: ['partially_reserved'], tone: 'text-amber-700' },
+  { key: 'reserved', label: 'Fully reserved', hint: 'All of it is taken', statuses: ['reserved'], tone: 'text-blue-700' },
+  { key: 'closed', label: 'Closed', hint: 'Cancelled or past pickup time', statuses: ['cancelled', 'expired'], tone: 'text-gray-900' },
+]
+
+const FILTERS = [
+  { value: 'all', label: 'All posts' },
+  ...TILES.map((tile) => ({ value: tile.key, label: tile.label })),
+]
+
+const COLUMNS = 'md:grid-cols-[minmax(0,1.2fr)_11rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_8rem_6rem]'
+
+// A donor's dashboard (/dashboard/donor), and /food/mine for hosts: their surplus food posts, and
+// how much coordinators reserved (#24, #28). Refreshes on its own so new reservations show up.
 export default function MyFoodListingsPage() {
+  const { user } = useAuth()
   const { units } = useFoodUnits()
   const [listings, setListings] = useState(null)
   const [error, setError] = useState('')
+  const [updatedAt, setUpdatedAt] = useState(null)
+  const [filter, setFilter] = useState('all')
+  const [deletingId, setDeletingId] = useState(null)
+  const [rowErrors, setRowErrors] = useState({})
+  const [notice, setNotice] = useState('')
 
+  // Deletes a post nobody has reserved (the server checks again, and refuses if anyone ever reserved it).
+  async function deletePost(post) {
+    if (!window.confirm(`Delete "${post.title}"? Coordinators will no longer see it. This can't be undone.`)) return
+    setDeletingId(post._id)
+    setRowErrors((current) => ({ ...current, [post._id]: undefined }))
+    setNotice('')
+    try {
+      await api(`/api/food-listings/${post._id}`, { method: 'DELETE' })
+      setListings((current) => current.filter((p) => p._id !== post._id))
+      setNotice(`"${post.title}" was deleted.`)
+    } catch (deleteError) {
+      setRowErrors((current) => ({ ...current, [post._id]: deleteError.message }))
+    } finally {
+      setDeletingId(null)
+    }
+  }
+
+  const loadListings = useCallback(() => api('/api/food-listings/mine').then(
+    ({ data }) => { setListings(data); setError(''); setUpdatedAt(new Date()) },
+    (loadError) => setError(loadError.message),
+  ), [])
+
+  // First load, then every REFRESH_MS while the page is visible (no need to poll a hidden tab).
   useEffect(() => {
-    let active = true
-    api('/api/food-listings/mine').then(
-      ({ data }) => active && setListings(data),
-      (loadError) => active && setError(loadError.message),
-    )
-    return () => { active = false }
-  }, [])
+    loadListings()
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') loadListings()
+    }, REFRESH_MS)
+    const onVisible = () => { if (document.visibilityState === 'visible') loadListings() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [loadListings])
+
+  const count = (statuses) => (listings || []).filter((post) => statuses.includes(post.status)).length
+  const shown = (listings || []).filter((post) => filter === 'all' || TILES.find((t) => t.key === filter).statuses.includes(post.status))
+  const isDonor = user.role === 'donor'
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-10">
-      <PageHeading
-        eyebrow="Surplus food · Food posts"
-        title="My food posts"
-        subtitle="See how much of your food coordinators have reserved. All times are Dhaka time (BST)."
-      >
-        <Link to="/food/new" className="rounded-md bg-emerald-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-emerald-800">
-          Post surplus food
-        </Link>
-      </PageHeading>
-
+    <DashboardPage
+      eyebrow={isDonor ? 'Food Donor dashboard' : 'Surplus food · Food posts'}
+      title={isDonor ? `Hello, ${user.name}` : 'My food posts'}
+      subtitle="See how much of your food coordinators have reserved. All times are Dhaka time (BST)."
+      actions={<Link to="/food/new" className={PRIMARY_BUTTON}>Post surplus food</Link>}
+    >
+      <Notice>{notice}</Notice>
       {error && <div className="mt-6"><NoteBox tone="red" title="Couldn't load your posts">{error}</NoteBox></div>}
-      {!listings && !error && <p className="mt-6 text-sm text-gray-500">Loading…</p>}
-      {listings && listings.length === 0 && (
-        <div className="mt-6 rounded-xl border border-gray-200 bg-white px-5 py-10 text-center shadow-sm">
-          <p className="font-medium text-gray-900">No food posts yet</p>
-          <p className="mt-1 text-sm text-gray-600">Post extra food and coordinators nearby can reserve it.</p>
-        </div>
-      )}
 
-      {listings && listings.length > 0 && (
-        <ul className="mt-6 grid gap-4 md:grid-cols-2">
-          {listings.map((post) => {
-            const percent = post.quantity > 0 ? Math.min(100, Math.round((post.reservedQuantity / post.quantity) * 100)) : 0
-            return (
-              <li key={post._id} className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <h2 className="font-semibold text-gray-900">{post.title}</h2>
-                  <StatusBadge status={post.status} styles={LISTING_STATUS_STYLES} />
-                </div>
-                <div className="mt-3">
-                  <div
-                    className="h-2 overflow-hidden rounded-full bg-gray-100"
-                    role="progressbar"
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={percent}
-                    aria-label={`Share of ${post.title} reserved`}
-                  >
-                    <div className="h-full bg-emerald-600" style={{ width: `${percent}%` }} />
-                  </div>
-                  <p className="mt-1 text-sm text-gray-700">
-                    <strong>{formatQuantity(post.reservedQuantity, post.unit, units)}</strong> of{' '}
-                    {formatQuantity(post.quantity, post.unit, units)} reserved
-                    {post.remainingQuantity > 0 && ` · ${formatQuantity(post.remainingQuantity, post.unit, units)} left`}
-                  </p>
-                </div>
-                <dl className="mt-3 space-y-1 text-sm text-gray-600">
-                  <div><dt className="sr-only">Pickup window</dt><dd>{formatDhaka(post.pickupStart, TIME)} – {formatDhaka(post.pickupEnd, TIME)}</dd></div>
-                  <div><dt className="sr-only">Pickup address</dt><dd>{post.pickupLocation.address}</dd></div>
-                </dl>
-                <div className="mt-3"><DietChips tags={post.dietaryTags} empty="No diet tags" /></div>
-              </li>
-            )
-          })}
-        </ul>
-      )}
-    </main>
+      <StatTiles tiles={TILES.map((tile) => ({ ...tile, value: listings ? count(tile.statuses) : null }))} />
+
+      <ListPanel
+        title="My food posts"
+        shown={listings ? shown.length : null}
+        controls={<FilterSelect value={filter} onChange={setFilter} options={FILTERS} />}
+      >
+        {!listings && !error && <PanelNote>Loading…</PanelNote>}
+        {listings && listings.length === 0 && (
+          <PanelEmpty title="No food posts yet">Post extra food and coordinators nearby can reserve it.</PanelEmpty>
+        )}
+        {listings && listings.length > 0 && shown.length === 0 && <PanelNote>No posts with this status.</PanelNote>}
+
+        {shown.length > 0 && (
+          <RowList columns={COLUMNS} headings={['Food', 'Reserved', 'Pickup time', 'Pickup at', 'Diet', 'Status', 'Actions']}>
+            {shown.map((post) => {
+              const percent = post.quantity > 0 ? Math.min(100, Math.round((post.reservedQuantity / post.quantity) * 100)) : 0
+              return (
+                <Row key={post._id} columns={COLUMNS}>
+                  <span>
+                    <span className="block font-semibold text-gray-900">{post.title}</span>
+                    <span className="text-gray-600">{formatQuantity(post.quantity, post.unit, units)} posted</span>
+                  </span>
+                  <span>
+                    <span
+                      className="block h-2 overflow-hidden rounded-full bg-gray-100"
+                      role="progressbar"
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={percent}
+                      aria-label={`Share of ${post.title} reserved`}
+                    >
+                      <span className="block h-full bg-emerald-600" style={{ width: `${percent}%` }} />
+                    </span>
+                    <span className="mt-1 block text-gray-700">
+                      <strong>{formatQuantity(post.reservedQuantity, post.unit, units)}</strong> reserved
+                      {post.remainingQuantity > 0 && <span className="text-gray-500"> · {formatQuantity(post.remainingQuantity, post.unit, units)} left</span>}
+                    </span>
+                    {/* Who is holding the food, so the donor knows who is coming and can get in touch. */}
+                    {(post.reservations || []).map((r) => r.coordinator && (
+                      <span key={r._id} className="mt-1 block text-xs text-gray-600">
+                        <span className="font-medium text-gray-800">{r.coordinator.name}</span>
+                        {' · '}{formatQuantity(r.quantity, r.unit, units)}
+                        {r.status === 'completed' && ' · picked up'}
+                        {' · '}<a href={`mailto:${r.coordinator.email}?subject=${encodeURIComponent(`Pickup: ${post.title}`)}`} className="text-emerald-700 hover:underline">{r.coordinator.email}</a>
+                      </span>
+                    ))}
+                  </span>
+                  <span className="text-gray-700">{formatDhaka(post.pickupStart, TIME)} – {formatDhaka(post.pickupEnd, TIME)}</span>
+                  <span className="truncate text-gray-700" title={post.pickupLocation.address}>{post.pickupLocation.address}</span>
+                  <DietChips tags={post.dietaryTags} empty="No diet tags" />
+                  <span><StatusBadge status={post.status} styles={LISTING_STATUS_STYLES} /></span>
+                  <RowActions>
+                    {post.status === 'open' && (
+                      <Link to={`/food/${post._id}/edit`} className="font-medium text-emerald-700 hover:underline">Edit</Link>
+                    )}
+                    {post.reservedQuantity === 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => deletePost(post)}
+                        disabled={deletingId === post._id}
+                        className="text-left text-red-700 hover:underline disabled:opacity-50"
+                      >
+                        {deletingId === post._id ? 'Deleting…' : 'Delete'}
+                      </button>
+                    ) : (
+                      <span className="text-xs text-gray-500" title="Food is reserved, so this post can't be deleted.">Reserved</span>
+                    )}
+                    {rowErrors[post._id] && <span role="alert" className="text-xs text-red-700">{rowErrors[post._id]}</span>}
+                  </RowActions>
+                </Row>
+              )
+            })}
+          </RowList>
+        )}
+      </ListPanel>
+
+      <p className="mt-3 text-xs text-gray-500">
+        {updatedAt && <>Updated {updatedAt.toLocaleTimeString('en-GB', { timeZone: 'Asia/Dhaka' })}, refreshes every {REFRESH_MS / 1000} seconds. </>}
+        <button type="button" onClick={loadListings} className="font-medium text-emerald-700 hover:underline">Refresh now</button>
+      </p>
+    </DashboardPage>
   )
 }

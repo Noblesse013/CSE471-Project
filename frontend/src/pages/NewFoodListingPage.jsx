@@ -48,18 +48,21 @@ export default function NewFoodListingPage() {
             >
               Post more food
             </button>
+            {/* A donor's dashboard IS their food posts, so they get one button; a host's dashboard is their events. */}
             <Link
-              to="/food/mine"
+              to={user.role === 'donor' ? '/dashboard/donor' : '/food/mine'}
               className="rounded-md border border-emerald-300 px-4 py-2 text-sm text-emerald-900 hover:bg-emerald-100"
             >
               See my food posts
             </Link>
-            <Link
-              to={`/dashboard/${user.role}`}
-              className="rounded-md border border-emerald-300 px-4 py-2 text-sm text-emerald-900 hover:bg-emerald-100"
-            >
-              Back to dashboard
-            </Link>
+            {user.role !== 'donor' && (
+              <Link
+                to={`/dashboard/${user.role}`}
+                className="rounded-md border border-emerald-300 px-4 py-2 text-sm text-emerald-900 hover:bg-emerald-100"
+              >
+                Back to dashboard
+              </Link>
+            )}
           </div>
         </div>
       </main>

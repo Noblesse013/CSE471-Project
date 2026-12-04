@@ -16,6 +16,8 @@ const mongoose = require("mongoose");
 const FoodListing = require("../models/FoodListing");
 const FoodRequest = require("../models/FoodRequest");
 const Reservation = require("../models/Reservation");
+const User = require("../models/User");
+const { notify } = require("../utils/notify");
 const { ApiError } = require("../utils/apiResponse");
 const { CONTINUOUS_UNITS } = require("../utils/units");
 const { SKIP_REASONS, checkMatch, convertQuantity, stillNeeded } = require("../utils/matching");
@@ -40,6 +42,32 @@ function toPublic(reservation) {
     createdAt: reservation.createdAt,
     updatedAt: reservation.updatedAt
   };
+}
+
+// ---------- telling the donor, and who to contact ----------
+
+// "20 kg", "1 plate", "15 plates", "25 meal boxes".
+function amountText(quantity, unit) {
+  if (CONTINUOUS_UNITS.includes(unit)) return `${quantity} ${unit}`;
+  const word = unit.replace("_", " ");
+  if (quantity === 1) return `1 ${word}`;
+  return `${quantity} ${/(x|ch|sh|s)$/.test(word) ? `${word}es` : `${word}s`}`;
+}
+
+// The name and email someone on the other side of a reservation can contact.
+function contactOf(user) {
+  return user ? { name: user.name, email: user.email } : null;
+}
+
+// Puts a note under the donor's bell. The reservation is already saved, so a failed notification
+// is only logged: it must never undo or block the reservation itself.
+async function tellDonor(donorId, coordinatorId, message) {
+  try {
+    const coordinator = await User.findById(coordinatorId).select("name").lean();
+    await notify(donorId, message(coordinator ? coordinator.name : "A coordinator"));
+  } catch (error) {
+    console.error("Couldn't notify the donor:", error.message);
+  }
 }
 
 // ---------- the single-step updates ----------
@@ -209,6 +237,12 @@ async function reserve(req, res) {
     throw error;
   }
 
+  const left = takenListing.remainingQuantity;
+  await tellDonor(listing.donor, req.user._id, (who) =>
+    `${who} reserved ${amountText(quantity, listing.unit)} of your "${listing.title}". `
+    + (left > 0 ? `${amountText(left, listing.unit)} left.` : "All of it is reserved now.")
+    + " See who on your dashboard.");
+
   res.status(201).json({
     success: true,
     data: {
@@ -241,6 +275,11 @@ async function cancelReservation(req, res) {
     returnToListing(reservation.listing, reservation.quantity),
     releaseOnRequest(reservation.request, reservation.requestQuantity)
   ]);
+  if (listing) {
+    await tellDonor(listing.donor, reservation.coordinator, (who) =>
+      `${who} cancelled their reservation of ${amountText(reservation.quantity, reservation.unit)} of your "${listing.title}". `
+      + "The food is back on your post for others to reserve.");
+  }
   res.json({
     success: true,
     data: {
@@ -264,9 +303,14 @@ async function listMyReservations(req, res) {
 
   const now = new Date();
   const reservations = await Reservation.find(filter).sort({ createdAt: -1, _id: -1 }).populate("listing");
+  // The donor's name and email, so the coordinator can arrange the pickup.
+  const donorIds = [...new Set(reservations.filter((r) => r.listing).map((r) => String(r.listing.donor)))];
+  const donors = new Map((await User.find({ _id: { $in: donorIds } }).select("name email").lean())
+    .map((u) => [String(u._id), u]));
   const data = reservations.map((r) => ({
     ...toPublic(r),
-    listing: r.listing ? listingToPublic(r.listing, now) : null
+    listing: r.listing ? listingToPublic(r.listing, now) : null,
+    donor: r.listing ? contactOf(donors.get(String(r.listing.donor))) : null
   }));
   res.json({ success: true, count: data.length, data });
 }
