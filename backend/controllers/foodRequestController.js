@@ -143,6 +143,9 @@ async function createRequest(req, res) {
   res.status(201).json({ success: true, data: toPublic(request, now) });
 }
 
+// How many matches per request the dashboard lists (the request's page lists them all).
+const DASHBOARD_MATCHES = 5;
+
 // GET /api/food-requests/mine?status=pending
 async function listMyRequests(req, res) {
   const status = readQueryEnum(req.query, "status", SHOWN_STATUSES);
@@ -170,6 +173,20 @@ async function listMyRequests(req, res) {
     const best = matches[0];
     return {
       count: matches.length,
+      // The best few, with what the dashboard's "Suggested food for you" panel shows for each.
+      top: matches.slice(0, DASHBOARD_MATCHES).map((m) => ({
+        listingId: m.listing._id,
+        title: m.listing.title,
+        score: m.score,
+        distanceKm: m.distanceKm,
+        availableQuantity: m.availableQuantity,
+        coversNeed: m.coversNeed,
+        pickupStart: m.listing.pickupStart,
+        pickupEnd: m.listing.pickupEnd,
+        address: m.listing.pickupLocation && m.listing.pickupLocation.address,
+        dietaryTags: m.listing.dietaryTags || [],
+        reasons: m.reasons
+      })),
       best: best ? {
         listingId: best.listing._id,
         title: best.listing.title,

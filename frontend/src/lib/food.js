@@ -105,3 +105,18 @@ export function convertQuantity(quantity, fromUnit, toUnit) {
   if (from.to !== to.to) return null
   return Math.round(((quantity * from.factor) / to.factor) * 1e6) / 1e6
 }
+
+// How long until something happens, for "ends in 45 min" warnings: "45 min", "1 h 20 min", "2 days".
+// `ms` must be more than 0 (callers show their own "over" message otherwise).
+export function timeLeftLabel(ms) {
+  const minutes = Math.max(1, Math.round(ms / 60000))
+  if (minutes < 60) return `${minutes} min`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`
+  const days = Math.round(hours / 24)
+  return days === 1 ? '1 day' : `${days} days`
+}
+
+// When the dashboards start warning: pickups ending within 2 hours, requests needed within a day.
+export const PICKUP_SOON_MS = 2 * 60 * 60 * 1000
+export const DEADLINE_SOON_MS = 24 * 60 * 60 * 1000
