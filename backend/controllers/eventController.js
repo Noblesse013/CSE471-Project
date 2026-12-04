@@ -497,7 +497,10 @@ async function updateInvitation(req, res) {
   const unknown = [...message.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).find((p) => !PLACEHOLDERS.includes(p));
   if (unknown) fail(`Unknown placeholder {${unknown}}. You can use: ${PLACEHOLDERS.map((p) => `{${p}}`).join(", ")}.`);
 
-  const event = await findEvent(req.params.id);
+  // inviteToken is hidden by default (select: false). Load it, or every save would issue a new
+  // link and the one guests already have would stop working.
+  const event = await Event.findById(req.params.id).select("+inviteToken");
+  if (!event) throw new ApiError(404, "EVENT_NOT_FOUND", "Event not found.");
   assertEditable(event);
   if (rsvpDeadline >= event.eventDate) fail("rsvpDeadline must be before the event date.");
 

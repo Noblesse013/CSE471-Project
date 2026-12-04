@@ -237,6 +237,16 @@ describe("Feature 1: events, invitations, RSVPs and food plan", () => {
     assert.match(after.body.data.sharePath, /^\/invite\/[A-Za-z0-9_-]{20,}$/);
     assert.equal((await api("GET", `/api/invitations/${after.body.data.sharePath.split("/").pop()}`, undefined, { cookie: null })).status, 200);
     assert.equal(after.body.data.inviteToken, undefined);
+
+    // Editing the invitation again (e.g. adding a cover) keeps the same link working.
+    const edited = await api("PUT", `/api/events/${E.E02}/invitation`, {
+      template: "modern", message: "Hi {guest}, see you at {title}!", rsvpDeadline: inDays(10), coverImage: "https://example.com/cover.png"
+    });
+    assert.equal(edited.status, 200);
+    assert.equal(edited.body.data.sharePath, saved.body.data.sharePath, "saving again does not change the link");
+    const guestView = await api("GET", `/api/invitations/${saved.body.data.sharePath.split("/").pop()}`, undefined, { cookie: null });
+    assert.equal(guestView.status, 200);
+    assert.equal(guestView.body.data.coverImage, "https://example.com/cover.png");
   });
 
   test("PUT /api/events/:id/invitation saves the template and renders a preview", async () => {
