@@ -5,6 +5,7 @@ const providerRoutes = require("./providerRoutes");
 const eventRoutes = require("./eventRoutes");
 const authRoutes = require("./authRoutes");
 const foodListingRoutes = require("./foodListingRoutes");
+const verificationRoutes = require("./verificationRoutes");
 const foodRequestRoutes = require("./foodRequestRoutes");
 const reservationRoutes = require("./reservationRoutes");
 const { listDietaryTags } = require("../../controllers/dietaryTagController");
@@ -20,6 +21,7 @@ router.use("/deliveries", deliveryRoutes);
 router.use(providerRoutes); // /providers, /admin/credentials, /locations, /search
 router.use("/events", eventRoutes);
 router.use("/food-listings", foodListingRoutes);
+router.use(verificationRoutes); // /coordinator/credential, /notifications (#20)
 router.use("/food-requests", foodRequestRoutes);
 router.use("/reservations", reservationRoutes);
 router.get("/dietary-tags", listDietaryTags); // the shared diet list, no login needed (#11)

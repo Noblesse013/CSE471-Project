@@ -32,6 +32,8 @@
 //   502 FILE_UNAVAILABLE       fetchPrivateFile could not get the file from Cloudinary
 //
 // Needs CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET in the environment.
+const { Readable } = require("node:stream");
+const { pipeline } = require("node:stream/promises");
 const multer = require("multer");
 const { v2: cloudinary } = require("cloudinary");
 const { ApiError } = require("./apiResponse");
@@ -163,6 +165,29 @@ async function fetchPrivateFile({ publicId, resourceType = "image", deliveryType
   return response;
 }
 
+// Sends a private file to the browser (after the route's own login check): vendor credential
+// documents (#19) and coordinator proofs (#20). `file` is the saved record: publicId, resourceType,
+// deliveryType, format, mimeType and fileName. The browser gets the bytes, never a link.
+async function sendPrivateFile(res, file) {
+  const upstream = await fetchPrivateFile(file);
+  const fileName = file.fileName || `document.${file.format || "file"}`;
+  res.set({
+    "Content-Type": file.mimeType || "application/octet-stream",
+    "Content-Disposition": `inline; filename="${fileName.replace(/[^\x20-\x7e]|"/g, "_")}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff"
+  });
+  const length = upstream.headers.get("content-length");
+  if (length) res.set("Content-Length", length);
+  try {
+    await pipeline(Readable.fromWeb(upstream.body), res);
+  } catch {
+    // The download broke off half way: the headers are sent, so just close the connection.
+    console.error("Private file download interrupted.");
+    res.destroy();
+  }
+}
+
 // Removes a file from Cloudinary. Returns false (and logs) instead of throwing when it fails,
 // because the caller has usually already removed it from the database.
 // Private files also need the deliveryType that uploadFile returned ("authenticated").
@@ -186,6 +211,7 @@ module.exports = {
   uploadFile,
   deleteFile,
   fetchPrivateFile,
+  sendPrivateFile,
   isUploadConfigured,
   detectType,
   IMAGE_TYPES,
