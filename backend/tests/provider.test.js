@@ -9,7 +9,6 @@ const Provider = require("../models/Provider");
 const User = require("../models/User");
 const Session = require("../models/Session");
 const { COOKIE_NAME } = require("../middleware/session");
-const { hashPassword } = require("../utils/password");
 const { helpers } = require("../controllers/providerController");
 const { clearLocationCache } = require("../controllers/providerSearchController");
 
@@ -23,16 +22,10 @@ const PR = str(IDS.providers);
 const PK = str(IDS.packages);
 const NT = str(IDS.notifications);
 const MISSING_ID = "0123456789abcdef01234567";
-const { randomBytes, createHash } = require("node:crypto");
-const token = randomBytes(32).toString("base64url");
-const providerToken = randomBytes(32).toString("base64url");
-const expiredToken = randomBytes(32).toString("base64url");
-process.env.AUTH_PRINCIPALS = JSON.stringify([
-  { tokenHash: createHash("sha256").update(token).digest("hex"), id: "Rafi", role: "admin", expiresAt: "2099-01-01" },
-  { tokenHash: createHash("sha256").update(providerToken).digest("hex"), id: "Provider", role: "provider", expiresAt: "2099-01-01" },
-  { tokenHash: createHash("sha256").update(expiredToken).digest("hex"), id: "Expired", role: "admin", expiresAt: "2000-01-01" }
-]);
-const ADMIN = { authorization: `Bearer ${token}` };
+const CoordinatorCredential = require("../models/CoordinatorCredential");
+const Notification = require("../models/Notification");
+const VerificationLog = require("../models/VerificationLog");
+const { createAdmin } = require("../scripts/createAdmin");
 
 // Calendar dates relative to today, matching the seed (Grand Hall blackout = +10, Shahi Dawat = +14).
 const day = (n) => helpers.addDays(helpers.todayString(), n);
@@ -87,13 +80,15 @@ async function registerVendor(role = "vendor") {
     email: `test.${role}.${vendorCount}@example.com`,
     password: "correct horse",
     confirmPassword: "correct horse",
-    role
+    role,
+    ...(role === "coordinator" ? { coordinatorType: "orphanage" } : {})
   });
   assert.equal(res.status, 201);
   return res.cookie;
 }
 
-const admin = (method, path, body) => api(method, path, body, { headers: ADMIN });
+// The admin is a real account made like `npm run create-admin` and logged in with a session cookie.
+const admin = (method, path, body, options = {}) => as("admin")(method, path, body, options);
 // Creates a provider as a brand-new vendor account. The result carries that vendor's `cookie`.
 async function newProvider(overrides = {}, cookie) {
   cookie = cookie || await registerVendor();
@@ -127,20 +122,72 @@ before(async () => {
     COOKIES[key] = await login(email);
     OWNER_COOKIE[String(id)] = COOKIES[key];
   }
-  await User.create({
-    _id: ADMIN_USER_ID, name: "Site Admin", email: "site.admin@example.com", role: "admin",
-    status: "active", passwordHash: await hashPassword("admin password")
-  });
+  await createAdmin({ name: "Site Admin", email: "site.admin@example.com", password: "admin password" });
+  ADMIN_USER.id = (await User.findOne({ email: "site.admin@example.com" }))._id;
   COOKIES.admin = await login("site.admin@example.com", "admin password");
   COOKIES.host = await registerVendor("host");
-  KEEP_USERS.push(ADMIN_USER_ID, (await User.findOne({ role: "host" }))._id);
+  KEEP_USERS.push(ADMIN_USER.id, (await User.findOne({ role: "host" }))._id);
 });
 
-const ADMIN_USER_ID = new mongoose.Types.ObjectId();
+// Cloudinary is never called: upload_stream and destroy are replaced in beforeEach and record
+// their calls in `cloud`. Downloads go through fetch, which blockNetwork() or a test replaces.
+const { v2: cloudinary } = require("cloudinary");
+const realUploader = { ...cloudinary.uploader };
+const CLOUD_KEYS = ["CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"];
+const savedCloudEnv = Object.fromEntries(CLOUD_KEYS.map((key) => [key, process.env[key]]));
+const cloud = { uploads: [], destroyed: [] };
+function stubCloudinary() {
+  cloud.uploads = [];
+  cloud.destroyed = [];
+  for (const key of CLOUD_KEYS) process.env[key] = "test";
+  cloudinary.uploader.upload_stream = (options, callback) => ({
+    end() {
+      cloud.uploads.push(options);
+      const prefix = options.folder.startsWith("utshob/credentials") ? "f" : "p";
+      const publicId = `${options.folder}/${prefix}${cloud.uploads.length}`;
+      setImmediate(() => callback(null, { secure_url: `https://res.cloudinary.com/demo/${publicId}`, public_id: publicId }));
+    }
+  });
+  cloudinary.uploader.destroy = async (publicId, options) => { cloud.destroyed.push({ publicId, options }); };
+}
+
+// Small files that start with each type's real first bytes.
+const fileOf = (head, size = 200) => Buffer.concat([Buffer.from(head), Buffer.alloc(size)]);
+const JPG = fileOf([0xff, 0xd8, 0xff, 0xe0]);
+const PNG = fileOf([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const PDF = fileOf([...Buffer.from("%PDF-1.7\n")]);
+const WEBP = fileOf([...Buffer.from("RIFF"), 0, 0, 0, 0, ...Buffer.from("WEBP")]);
+const GIF = fileOf([...Buffer.from("GIF89a")]);
+const EXE = fileOf([...Buffer.from("MZ"), 0x90, 0x00]); // a Windows program
+
+// Sends text fields and one file as multipart/form-data, as the browser's FormData does.
+async function sendForm(path, { fields = {}, field, bytes, type, name, cookie }) {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields)) if (value !== undefined) form.append(key, value);
+  if (bytes) form.append(field, new Blob([bytes], { type }), name);
+  const res = await realFetch(`${base}${path}`, {
+    method: "POST",
+    body: form,
+    headers: cookie ? { Cookie: `${COOKIE_NAME}=${cookie}` } : {}
+  });
+  return { status: res.status, body: await res.json() };
+}
+
+// Uploads a credential document as the provider's owner (or `cookie`; null = logged out).
+function uploadDocument(id, type, bytes, { cookie = OWNER_COOKIE[id] || COOKIES.GRAND_HALL, type: mime = "application/pdf", name = "document.pdf" } = {}) {
+  return sendForm(`/api/providers/${id}/documents`, { fields: { type }, field: "file", bytes, type: mime, name, cookie });
+}
+
+const ADMIN_USER = { id: null }; // set in before()
 const KEEP_USERS = Object.values(IDS.users);
 
 after(async () => {
   globalThis.fetch = realFetch;
+  Object.assign(cloudinary.uploader, realUploader);
+  for (const key of CLOUD_KEYS) {
+    if (savedCloudEnv[key] === undefined) delete process.env[key];
+    else process.env[key] = savedCloudEnv[key];
+  }
   if (server) server.close();
   await mongoose.disconnect();
   if (mongod) await mongod.stop();
@@ -148,11 +195,14 @@ after(async () => {
 
 beforeEach(async () => {
   blockNetwork();
+  stubCloudinary();
   clearLocationCache();
-  await Provider.deleteMany({});
+  await Promise.all([Provider.deleteMany({}), CoordinatorCredential.deleteMany({}), Notification.deleteMany({}), VerificationLog.deleteMany({})]);
   // Vendor accounts a test registered go too; the seeded ones, the admin and the host stay logged in.
   await User.deleteMany({ _id: { $nin: KEEP_USERS } });
   await seedProvider({ log: () => {} });
+  // The seed leaves existing accounts alone, so put the seeded vendors' statuses back (#20 changes them).
+  await Promise.all(buildSeedData().users.map((u) => User.updateOne({ _id: u._id }, { $set: { status: u.status } })));
 });
 
 describe("seed script", () => {
@@ -325,7 +375,8 @@ describe("vendor accounts and ownership (#16)", () => {
     const gh = `/api/providers/${PR.GRAND_HALL}`;
     const writes = [
       ["PUT", gh, { name: "Hijacked" }],
-      ["POST", `${gh}/documents`, { type: "other", url: "https://files.example.com/x.pdf" }],
+      ["POST", `${gh}/documents`, { type: "other" }],
+      ["POST", `${gh}/documents/submit`],
       ["POST", `${gh}/packages`, { name: "Hijack", pricingType: "flat", price: 1 }],
       ["PUT", `${gh}/packages/${PK.GH_GOLD}`, { price: 1 }],
       ["DELETE", `${gh}/packages/${PK.GH_GOLD}`],
@@ -403,52 +454,9 @@ describe("vendor accounts and ownership (#16)", () => {
 });
 
 describe("profile photos (#16)", () => {
-  const { v2: cloudinary } = require("cloudinary");
-  const realUploader = { ...cloudinary.uploader };
-  const KEYS = ["CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"];
-  const savedEnv = {};
-  const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200)]);
-  const GIF = Buffer.concat([Buffer.from("GIF89a"), Buffer.alloc(200)]);
-  let uploads;
-  let destroyed;
 
-  // Never calls Cloudinary: upload_stream and destroy are replaced and record their calls.
-  beforeEach(() => {
-    uploads = [];
-    destroyed = [];
-    for (const key of KEYS) {
-      savedEnv[key] = process.env[key];
-      process.env[key] = "test";
-    }
-    cloudinary.uploader.upload_stream = (options, callback) => ({
-      end() {
-        uploads.push(options);
-        const publicId = `${options.folder}/p${uploads.length}`;
-        setImmediate(() => callback(null, { secure_url: `https://res.cloudinary.com/demo/${publicId}.jpg`, public_id: publicId }));
-      }
-    });
-    cloudinary.uploader.destroy = async (publicId) => { destroyed.push(publicId); };
-  });
-
-  afterEach(() => {
-    Object.assign(cloudinary.uploader, realUploader);
-    for (const key of KEYS) {
-      if (savedEnv[key] === undefined) delete process.env[key];
-      else process.env[key] = savedEnv[key];
-    }
-  });
-
-  // Sends one file as multipart/form-data, as the browser's FormData does.
-  async function upload(id, bytes, { cookie = OWNER_COOKIE[id], field = "photo", type = "image/jpeg", name = "photo.jpg" } = {}) {
-    const form = new FormData();
-    if (bytes) form.append(field, new Blob([bytes], { type }), name);
-    const res = await realFetch(`${base}/api/providers/${id}/photos`, {
-      method: "POST",
-      body: form,
-      headers: cookie ? { Cookie: `${COOKIE_NAME}=${cookie}` } : {}
-    });
-    return { status: res.status, body: await res.json() };
-  }
+  const upload = (id, bytes, { cookie = OWNER_COOKIE[id], field = "photo", type = "image/jpeg", name = "photo.jpg" } = {}) =>
+    sendForm(`/api/providers/${id}/photos`, { field, bytes, type, name, cookie });
 
   test("the owner adds JPG photos (max 6) and they show on the public profile", async () => {
     const first = await upload(PR.GRAND_HALL, JPG);
@@ -456,13 +464,13 @@ describe("profile photos (#16)", () => {
     assert.equal(first.body.data.length, 1);
     assert.match(first.body.data[0].url, /^https:\/\/res\.cloudinary\.com\//);
     assert.ok(first.body.data[0].publicId && first.body.data[0]._id);
-    assert.equal(uploads[0].folder, `utshob/vendors/${PR.GRAND_HALL}`);
+    assert.equal(cloud.uploads[0].folder, `utshob/vendors/${PR.GRAND_HALL}`);
 
     for (let i = 2; i <= 6; i++) assert.equal((await upload(PR.GRAND_HALL, JPG)).status, 201);
     const seventh = await upload(PR.GRAND_HALL, JPG);
     assert.equal(seventh.status, 409);
     assert.equal(seventh.body.error.code, "TOO_MANY_PHOTOS");
-    assert.equal(uploads.length, 6, "a full profile never sends the 7th file to Cloudinary");
+    assert.equal(cloud.uploads.length, 6, "a full profile never sends the 7th file to Cloudinary");
 
     const pub = await api("GET", `/api/providers/${PR.GRAND_HALL}`);
     assert.equal(pub.body.data.photos.length, 6);
@@ -473,7 +481,8 @@ describe("profile photos (#16)", () => {
     const results = await Promise.all([upload(PR.GRAND_HALL, JPG), upload(PR.GRAND_HALL, JPG)]);
     assert.deepEqual(results.map((r) => r.status).sort(), [201, 409]);
     assert.equal((await Provider.findById(PR.GRAND_HALL)).photos.length, 6);
-    assert.equal(destroyed.length, 1, "the losing upload is removed from Cloudinary again");
+    // The loser is refused before uploading, or (if both got past the first check) its file is deleted.
+    assert.equal(cloud.destroyed.length, cloud.uploads.length - 6, "every upload that was not kept is removed from Cloudinary");
   });
 
   test("only the owner, and only JPG/PNG/WebP up to 2 MB", async () => {
@@ -493,7 +502,7 @@ describe("profile photos (#16)", () => {
     assert.equal(big.status, 413);
     assert.equal(big.body.error.code, "FILE_TOO_LARGE");
     assert.equal((await upload(PR.GRAND_HALL, JPG, { field: "image" })).body.error.code, "INVALID_UPLOAD");
-    assert.equal(uploads.length, 0);
+    assert.equal(cloud.uploads.length, 0);
     assert.equal((await Provider.findById(PR.GRAND_HALL)).photos.length, 0);
   });
 
@@ -513,7 +522,7 @@ describe("profile photos (#16)", () => {
     const ok = await ownerApi("DELETE", path);
     assert.equal(ok.status, 200);
     assert.deepEqual(ok.body.data, []);
-    assert.deepEqual(destroyed, [added.publicId]);
+    assert.deepEqual(cloud.destroyed.map((d) => d.publicId), [added.publicId]);
     const again = await ownerApi("DELETE", path);
     assert.equal(again.status, 404);
     assert.equal(again.body.error.code, "PHOTO_NOT_FOUND");
@@ -527,32 +536,185 @@ describe("profile photos (#16)", () => {
   });
 });
 
-describe("credential documents", () => {
-  const doc = { type: "trade_license", url: "https://files.example.com/new/license.pdf", fileName: "license.pdf" };
+describe("credential documents (#19)", () => {
+  const docs = (id) => `/api/providers/${id}/documents`;
+  const submit = (id, cookie = OWNER_COOKIE[id]) => api("POST", `${docs(id)}/submit`, undefined, { cookie });
+  // Answers Cloudinary's signed download with these bytes, and records the links it was asked for.
+  function serveFiles(bytes = PDF) {
+    const asked = [];
+    globalThis.fetch = async (url) => {
+      asked.push(String(url));
+      return new Response(bytes, { status: 200, headers: { "content-length": String(bytes.length) } });
+    };
+    return asked;
+  }
+  // Fails if anything in a response looks like a storage link or id.
+  function assertNoLinks(body) {
+    const text = JSON.stringify(body);
+    assert.ok(!/cloudinary|res\.cloudinary|files\.example\.com|"url"|"publicId"/.test(text), `leaked a link in ${text.slice(0, 200)}`);
+  }
 
-  test("submitting a document moves the credential to pending and notifies the provider", async () => {
+  test("the owner uploads the three required documents privately, then submits for review", async () => {
     const created = await newProvider();
     const id = created.body.data._id;
-    const res = await ownerApi("POST", `/api/providers/${id}/documents`, doc);
-    assert.equal(res.status, 201);
+    const userBefore = await User.findById(created.body.data.owner);
+
+    for (const type of ["trade_license", "tax_certificate"]) {
+      const res = await uploadDocument(id, type, PDF);
+      assert.equal(res.status, 201);
+      assertNoLinks(res.body);
+    }
+    assert.equal(cloud.uploads.length, 2);
+    assert.deepEqual(cloud.uploads[0], { folder: `utshob/credentials/${id}`, resource_type: "raw", overwrite: false, type: "authenticated" });
+
+    const early = await submit(id);
+    assert.equal(early.status, 409);
+    assert.equal(early.body.error.code, "MISSING_DOCUMENTS");
+    assert.match(early.body.error.message, /food_safety_license/);
+
+    const last = await uploadDocument(id, "food_safety_license", JPG, { name: "C:\\fakepath\\health.jpg", type: "image/jpeg" });
+    assert.equal(last.body.data.status, "not_submitted", "uploading alone does not submit");
+    assert.deepEqual(last.body.data.missingDocuments, []);
+    const health = last.body.data.documents.find((d) => d.type === "food_safety_license");
+    assert.equal(health.fileName, "health.jpg");
+    assert.equal(health.mimeType, "image/jpeg");
+    assert.equal(health.fileUrl, `/api/providers/${id}/documents/${health._id}/file`);
+
+    const res = await submit(id);
+    assert.equal(res.status, 200);
     assert.equal(res.body.data.status, "pending");
-    assert.equal(res.body.data.documents.length, 1);
+    assert.ok(res.body.data.submittedAt);
+    assertNoLinks(res.body);
+    assert.equal((await submit(id)).body.error.code, "CREDENTIAL_ALREADY_PENDING");
     const notes = await ownerApi("GET", `/api/providers/${id}/notifications`);
     assert.ok(notes.body.data.some((n) => n.title === "Documents submitted"));
+
+    const userAfter = await User.findById(created.body.data.owner);
+    assert.equal(userBefore.status, "pending");
+    assert.equal(userAfter.status, "pending", "submitting keeps the account pending; only an admin makes it active");
+    assertNoLinks((await api("GET", "/api/providers/me", undefined, { cookie: created.cookie })).body);
+    assertNoLinks((await admin("GET", `/api/admin/credentials/${id}`)).body);
   });
 
-  test("validates input, blocks duplicates and already-approved providers", async () => {
-    assert.equal((await ownerApi("POST", `/api/providers/${PR.ELYSIAN}/documents`, { ...doc, type: "selfie" })).status, 400);
-    assert.equal((await ownerApi("POST", `/api/providers/${PR.ELYSIAN}/documents`, { ...doc, url: "ftp://x" })).status, 400);
-    assert.equal((await ownerApi("POST", `/api/providers/${MISSING_ID}/documents`, doc)).status, 404);
+  test("only the owner uploads or submits: logged out 401, host and other vendor 403", async () => {
+    for (const cookie of [null, COOKIES.host, COOKIES.SPICE_GARDEN, COOKIES.admin]) {
+      const res = await uploadDocument(PR.ELYSIAN, "tax_certificate", PDF, { cookie });
+      assert.equal(res.status, cookie ? 403 : 401);
+      assert.equal((await submit(PR.ELYSIAN, cookie)).status, cookie ? 403 : 401);
+    }
+    assert.equal(cloud.uploads.length, 0);
+  });
 
-    const dup = await ownerApi("POST", `/api/providers/${PR.ELYSIAN}/documents`, { ...doc, url: "https://files.example.com/elysian/trade-license.pdf" });
-    assert.equal(dup.status, 409);
-    assert.equal(dup.body.error.code, "DOCUMENT_ALREADY_SUBMITTED");
+  test("checks the type from the file's content and the 4 MB limit on the server", async () => {
+    const send = (bytes, options) => uploadDocument(PR.ELYSIAN, "tax_certificate", bytes, options);
+    const exe = await send(EXE, { name: "tax.pdf", type: "application/pdf" });
+    assert.equal(exe.status, 400);
+    assert.equal(exe.body.error.code, "FILE_TYPE_NOT_ALLOWED", "a Windows program renamed .pdf is refused");
+    assert.equal((await send(WEBP, { name: "tax.webp", type: "image/webp" })).body.error.code, "FILE_TYPE_NOT_ALLOWED");
 
-    const approved = await ownerApi("POST", `/api/providers/${PR.GRAND_HALL}/documents`, doc);
-    assert.equal(approved.status, 409);
-    assert.equal(approved.body.error.code, "CREDENTIAL_ALREADY_APPROVED");
+    const tooBig = await send(Buffer.concat([PDF, Buffer.alloc(4 * 1024 * 1024)]));
+    assert.equal(tooBig.status, 413);
+    assert.equal(tooBig.body.error.code, "FILE_TOO_LARGE");
+    assert.equal((await send(Buffer.concat([PDF, Buffer.alloc(4 * 1024 * 1024 - PDF.length)]))).status, 201, "exactly 4 MB is fine");
+
+    assert.equal((await send(null)).body.error.code, "FILE_REQUIRED");
+    assert.equal((await uploadDocument(PR.ELYSIAN, "selfie", PDF)).status, 400);
+    assert.equal((await uploadDocument(PR.ELYSIAN, undefined, PDF)).status, 400);
+    assert.equal((await uploadDocument(MISSING_ID, "tax_certificate", PDF, { cookie: COOKIES.ELYSIAN })).status, 404);
+    assert.equal(cloud.uploads.length, 1);
+  });
+
+  test("replacing a document deletes the old file and keeps one per type", async () => {
+    const first = (await uploadDocument(PR.ELYSIAN, "tax_certificate", PDF)).body.data.documents.find((d) => d.type === "tax_certificate");
+    const oldPublicId = (await Provider.findById(PR.ELYSIAN)).credential.documents.id(first._id).publicId;
+    const replaced = await uploadDocument(PR.ELYSIAN, "tax_certificate", PNG, { name: "tax-v2.png", type: "image/png" });
+    assert.equal(replaced.status, 200);
+    assert.equal(replaced.body.message, "Document replaced.");
+    const taxDocs = replaced.body.data.documents.filter((d) => d.type === "tax_certificate");
+    assert.equal(taxDocs.length, 1);
+    assert.equal(taxDocs[0].fileName, "tax-v2.png");
+    assert.deepEqual(cloud.destroyed, [{ publicId: oldPublicId, options: { resource_type: "raw", type: "authenticated" } }]);
+  });
+
+  test("changing a document after approval goes back to pending, and so does the account (#20)", async () => {
+    const res = await uploadDocument(PR.GRAND_HALL, "trade_license", PDF);
+    assert.equal(res.status, 201);
+    assert.equal(res.body.data.status, "pending");
+    assert.equal(res.body.data.reviewedAt, null);
+    assert.equal(res.body.data.reviewedBy, null);
+    assert.equal((await User.findById(IDS.users.GRAND_HALL)).status, "pending", "User.status mirrors the credential; only an admin makes it active again");
+    const notes = await ownerApi("GET", `/api/providers/${PR.GRAND_HALL}/notifications?unread=true`);
+    assert.ok(notes.body.data.some((n) => n.title === "Documents changed"));
+    assert.equal((await admin("POST", `/api/admin/credentials/${PR.GRAND_HALL}/approve`)).status, 200, "it is back in the review queue");
+  });
+
+  test("files open only for the owner and admins, streamed through the API with no link", async () => {
+    const uploaded = (await uploadDocument(PR.ELYSIAN, "tax_certificate", PDF, { name: "tax.pdf" })).body.data.documents.find((d) => d.type === "tax_certificate");
+    const asked = serveFiles(PDF);
+    const open = (cookie) => realFetch(`${base}${uploaded.fileUrl}`, { headers: cookie ? { Cookie: `${COOKIE_NAME}=${cookie}` } : {} });
+
+    assert.equal((await open(null)).status, 401);
+    assert.equal((await open(COOKIES.host)).status, 403);
+    assert.equal((await open(COOKIES.GRAND_HALL)).status, 403, "another vendor");
+    assert.equal(asked.length, 0, "Cloudinary is only asked after the login check");
+
+    for (const who of ["ELYSIAN", "admin"]) {
+      const res = await open(COOKIES[who]);
+      assert.equal(res.status, 200, who);
+      assert.equal(res.headers.get("content-type"), "application/pdf");
+      assert.equal(res.headers.get("cache-control"), "private, no-store");
+      assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+      assert.match(res.headers.get("content-disposition"), /^inline; filename="tax\.pdf"/);
+      assert.ok(Buffer.from(await res.arrayBuffer()).equals(PDF));
+    }
+    assert.equal(asked.length, 2);
+    assert.match(asked[0], /^https:\/\/api\.cloudinary\.com\/v1_1\/test\/raw\/download\?.*type=authenticated/);
+    assert.match(asked[0], /signature=/);
+
+    // Older documents were only links: there is no private file to open.
+    const legacy = (await Provider.findById(PR.ELYSIAN)).credential.documents.find((d) => d.type === "trade_license");
+    const old = await as("ELYSIAN")("GET", `${docs(PR.ELYSIAN)}/${legacy._id}/file`);
+    assert.equal(old.status, 404);
+    assert.equal(old.body.error.code, "DOCUMENT_FILE_UNAVAILABLE");
+    assertNoLinks(old.body);
+    assert.equal((await as("ELYSIAN")("GET", `${docs(PR.ELYSIAN)}/${MISSING_ID}/file`)).body.error.code, "DOCUMENT_NOT_FOUND");
+    assert.equal((await as("ELYSIAN")("GET", `${docs(PR.ELYSIAN)}/abc/file`)).status, 400);
+
+    globalThis.fetch = async () => new Response("nope", { status: 404 });
+    const down = await open(COOKIES.ELYSIAN);
+    assert.equal(down.status, 502);
+    assert.equal((await down.json()).error.code, "FILE_UNAVAILABLE");
+  });
+
+  test("a rejected vendor replaces a document and resubmits; a failed save removes the new file", async () => {
+    await admin("POST", `/api/admin/credentials/${PR.ELYSIAN}/reject`, { reason: "The trade license photo is blurry." });
+    assert.equal((await submit(PR.ELYSIAN)).body.error.code, "MISSING_DOCUMENTS");
+    for (const type of ["trade_license", "tax_certificate", "food_safety_license"]) await uploadDocument(PR.ELYSIAN, type, PDF);
+    const res = await submit(PR.ELYSIAN);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.status, "pending");
+    assert.equal(res.body.data.rejectionReason, "");
+
+    // The admin approves while a replacement is being saved: the upload loses and its file is deleted.
+    const original = Provider.prototype.save;
+    let intercepted = false;
+    Provider.prototype.save = async function (...args) {
+      if (!intercepted) {
+        intercepted = true;
+        assert.equal((await admin("POST", `/api/admin/credentials/${PR.ELYSIAN}/approve`)).status, 200);
+      }
+      return original.apply(this, args);
+    };
+    try {
+      const before = cloud.uploads.length;
+      const raced = await uploadDocument(PR.ELYSIAN, "other", PDF);
+      assert.equal(raced.status, 409);
+      assert.equal(cloud.uploads.length, before + 1);
+      assert.equal(cloud.destroyed.at(-1).publicId, `utshob/credentials/${PR.ELYSIAN}/f${before + 1}`);
+      const saved = await Provider.findById(PR.ELYSIAN);
+      assert.equal(saved.credential.status, "approved");
+      assert.ok(!saved.credential.documents.some((d) => d.type === "other"));
+    } finally { Provider.prototype.save = original; }
   });
 });
 
@@ -787,11 +949,12 @@ describe("availability", () => {
   const blackout = (id, body) => ownerApi("POST", `/api/providers/${id}/availability/blackout-dates`, body);
   const shift = (id, name, body) => ownerApi("PUT", `/api/providers/${id}/availability/shifts/${name}`, body);
 
-  test("GET returns shifts, blackout dates and a day-by-day calendar", async () => {
-    const res = await avail(PR.GRAND_HALL, `?from=${day(5)}&to=${day(15)}`);
+  test("GET: the owner sees blackout dates with reasons and a day-by-day calendar", async () => {
+    const res = await ownerApi("GET", `/api/providers/${PR.GRAND_HALL}/availability?from=${day(5)}&to=${day(15)}`);
     assert.equal(res.status, 200);
     assert.equal(res.body.data.calendar.length, 11);
-    assert.equal(res.body.data.blackoutDates.length, 1);
+    assert.equal(res.body.data.today, day(0));
+    assert.deepEqual(res.body.data.blackoutDates.map((b) => [b.date, b.reason]), [[day(10), "Annual maintenance"]]);
     const blocked = res.body.data.calendar.find((d) => d.date === day(10));
     assert.equal(blocked.available, false);
     assert.equal(blocked.reason, "DATE_BLACKED_OUT");
@@ -806,14 +969,56 @@ describe("availability", () => {
     assert.equal((await avail(MISSING_ID)).status, 404);
   });
 
-  test("POST blackout date: adds once, rejects past and duplicate dates", async () => {
+  test("GET for hosts and visitors: free/busy and shift times only, never the private reason (#18)", async () => {
+    for (const call of [api, as("host"), as("SPICE_GARDEN")]) {
+      const res = await call("GET", `/api/providers/${PR.GRAND_HALL}/availability?from=${day(9)}&to=${day(11)}`);
+      assert.equal(res.status, 200);
+      assert.equal(res.body.data.blackoutDates, undefined);
+      assert.ok(!JSON.stringify(res.body).includes("Annual maintenance"), "no blackout reason");
+      assert.deepEqual(res.body.data.calendar.map((d) => Object.keys(d).sort()), [0, 1, 2].map(() => ["availableShifts", "available", "date"].sort()));
+      assert.deepEqual(res.body.data.calendar.map((d) => d.available), [true, false, true]);
+      assert.deepEqual(res.body.data.shifts.map((s) => s.name), ["morning", "afternoon", "evening"]);
+    }
+    // Not approved: hidden from everyone but the owner and admins.
+    const elysian = `/api/providers/${PR.ELYSIAN}/availability`;
+    assert.equal((await api("GET", elysian)).status, 404);
+    assert.equal((await as("host")("GET", elysian)).status, 404);
+    assert.equal((await as("ELYSIAN")("GET", elysian)).status, 200, "pending vendors still see and edit their own");
+    assert.equal((await as("admin")("GET", elysian)).body.data.blackoutDates.length, 0);
+  });
+
+  test("only the owner changes availability; a second vendor account gets 403", async () => {
+    const gh = `/api/providers/${PR.GRAND_HALL}/availability`;
+    for (const [method, path, body] of [
+      ["POST", `${gh}/blackout-dates`, { date: day(20) }],
+      ["DELETE", `${gh}/blackout-dates/${day(10)}`],
+      ["PUT", `${gh}/shifts/evening`, { isAvailable: false }]
+    ]) {
+      const res = await as("SPICE_GARDEN")(method, path, body);
+      assert.equal(res.status, 403, `${method} ${path}`);
+      assert.equal(res.body.error.code, "NOT_PROVIDER_OWNER");
+      assert.equal((await api(method, path, body)).status, 401);
+    }
+    const saved = await Provider.findById(PR.GRAND_HALL);
+    assert.deepEqual(saved.blackoutDates.map((b) => b.date), [day(10)]);
+    assert.equal(saved.shifts.find((s) => s.name === "evening").isAvailable, true);
+
+    // A pending vendor may edit their own.
+    assert.equal((await blackout(PR.ELYSIAN, { date: day(3) })).status, 201);
+  });
+
+  test("POST blackout date: adds once, rejects past dates, and a duplicate only updates the reason", async () => {
     const ok = await blackout(PR.SPICE_GARDEN, { date: day(30), reason: "Eid holiday" });
     assert.equal(ok.status, 201);
     assert.ok(ok.body.data.some((b) => b.date === day(30) && b.reason === "Eid holiday"));
 
-    const dup = await blackout(PR.SPICE_GARDEN, { date: day(30) });
-    assert.equal(dup.status, 409);
-    assert.equal(dup.body.error.code, "BLACKOUT_DATE_EXISTS");
+    const dup = await blackout(PR.SPICE_GARDEN, { date: day(30), reason: "Eid holidays (3 days)" });
+    assert.equal(dup.status, 200);
+    const stored = (await Provider.findById(PR.SPICE_GARDEN)).blackoutDates.filter((b) => b.date === day(30));
+    assert.deepEqual(stored.map((b) => b.reason), ["Eid holidays (3 days)"], "never added twice");
+
+    assert.equal((await blackout(PR.SPICE_GARDEN, { date: day(-1) })).status, 400, "yesterday");
+    assert.equal((await blackout(PR.SPICE_GARDEN, { date: day(0) })).status, 201, "today (in Dhaka) is allowed");
 
     assert.equal((await blackout(PR.SPICE_GARDEN, { date: "2000-01-01" })).status, 400);
     assert.equal((await blackout(PR.SPICE_GARDEN, { date: "30/12/2026" })).status, 400);
@@ -823,7 +1028,7 @@ describe("availability", () => {
 
   test("POST blackout date: simultaneous requests add the date only once", async () => {
     const results = await Promise.all([blackout(PR.SPICE_GARDEN, { date: day(40) }), blackout(PR.SPICE_GARDEN, { date: day(40) })]);
-    assert.deepEqual(results.map((r) => r.status).sort(), [201, 409]);
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 201]);
     const stored = (await Provider.findById(PR.SPICE_GARDEN)).blackoutDates.filter((b) => b.date === day(40));
     assert.equal(stored.length, 1);
   });
@@ -836,6 +1041,13 @@ describe("availability", () => {
     assert.equal(again.status, 404);
     assert.equal(again.body.error.code, "BLACKOUT_DATE_NOT_FOUND");
     assert.equal((await ownerApi("DELETE", `/api/providers/${PR.GRAND_HALL}/availability/blackout-dates/someday`)).status, 400);
+
+    // A past blackout stays: the past can't be changed.
+    await Provider.updateOne({ _id: PR.GRAND_HALL }, { $push: { blackoutDates: { date: day(-3), reason: "Old" } } });
+    const past = await ownerApi("DELETE", `/api/providers/${PR.GRAND_HALL}/availability/blackout-dates/${day(-3)}`);
+    assert.equal(past.status, 400);
+    assert.match(past.body.error.message, /past/);
+    assert.equal((await Provider.findById(PR.GRAND_HALL)).blackoutDates.length, 1);
   });
 
   test("PUT shift updates times and availability; blocks overlaps", async () => {
@@ -853,6 +1065,62 @@ describe("availability", () => {
     assert.equal((await shift(PR.GRAND_HALL, "afternoon", { isAvailable: "no" })).status, 400);
     assert.equal((await shift(PR.GRAND_HALL, "midnight", { isAvailable: false })).status, 404);
     assert.equal((await shift(MISSING_ID, "evening", { isAvailable: false })).status, 404);
+  });
+
+  test("PUT shift: the end must be after the start", async () => {
+    for (const [startTime, endTime] of [["14:00", "14:00"], ["16:00", "13:00"]]) {
+      const res = await shift(PR.GRAND_HALL, "afternoon", { startTime, endTime });
+      assert.equal(res.status, 400, `${startTime}-${endTime}`);
+      assert.match(res.body.error.message, /before endTime/);
+    }
+    assert.equal((await shift(PR.GRAND_HALL, "morning", { startTime: "07:00", endTime: "12:30" })).status, 200, "touching, not overlapping");
+    assert.equal((await shift(PR.GRAND_HALL, "morning", { endTime: "13:30" })).body.error.code, "SHIFT_OVERLAP");
+  });
+});
+
+describe("availability helpers (utils/availability.js, #18)", () => {
+  const { isAvailable, todayInDhaka, dhakaDateOf } = require("../utils/availability");
+  const provider = {
+    blackoutDates: [{ date: "2026-12-20", reason: "Wedding" }],
+    shifts: [
+      { name: "morning", startTime: "08:00", endTime: "12:00", isAvailable: false },
+      { name: "afternoon", startTime: "13:00", endTime: "17:00", isAvailable: true },
+      { name: "evening", startTime: "18:00", endTime: "23:00", isAvailable: true }
+    ]
+  };
+  const now = new Date("2026-12-10T06:00:00Z");
+
+  test("dates are Dhaka days: late at night is not shifted to the day before", () => {
+    // 01:30 on 5 December in Dhaka is still 4 December in UTC.
+    assert.equal(todayInDhaka(new Date("2026-12-04T19:30:00Z")), "2026-12-05");
+    assert.equal(todayInDhaka(new Date("2026-12-04T17:59:59Z")), "2026-12-04", "23:59 in Dhaka");
+    assert.equal(todayInDhaka(new Date("2026-12-04T18:00:00Z")), "2026-12-05", "midnight in Dhaka");
+    assert.equal(dhakaDateOf("2026-12-31T20:00:00Z"), "2027-01-01");
+    // So on a UTC server at 19:30 UTC, the Dhaka "today" can be picked and "yesterday" is the 4th.
+    const lateNight = new Date("2026-12-04T19:30:00Z");
+    assert.equal(isAvailable(provider, "2026-12-05", "evening", { now: lateNight }), true);
+    assert.equal(isAvailable(provider, "2026-12-04", "evening", { now: lateNight }), false, "already past in Dhaka");
+  });
+
+  test("isAvailable: true for a free day and shift, false when blocked, shift off, past or invalid", () => {
+    assert.equal(isAvailable(provider, "2026-12-15", undefined, { now }), true, "any shift");
+    assert.equal(isAvailable(provider, "2026-12-15", "evening", { now }), true);
+    assert.equal(isAvailable(provider, "2026-12-10", "evening", { now }), true, "today");
+    assert.equal(isAvailable(provider, "2026-12-15", "morning", { now }), false, "shift switched off");
+    assert.equal(isAvailable(provider, "2026-12-20", "evening", { now }), false, "blacked out");
+    assert.equal(isAvailable(provider, "2026-12-20", undefined, { now }), false);
+    assert.equal(isAvailable(provider, "2026-12-09", "evening", { now }), false, "past");
+    assert.equal(isAvailable(provider, "2026-02-30", undefined, { now }), false, "not a real date");
+    assert.equal(isAvailable(provider, "20/12/2026", undefined, { now }), false);
+    const allOff = { ...provider, shifts: provider.shifts.map((s) => ({ ...s, isAvailable: false })) };
+    assert.equal(isAvailable(allOff, "2026-12-15", undefined, { now }), false, "every shift off");
+  });
+
+  // MODULE 3: remove .skip once bookings exist and dayAvailability() counts them (utils/availability.js).
+  test.skip("a confirmed booking makes that day and shift busy", () => {
+    // const booking = { provider: id, date: "2026-12-15", shift: "evening", status: "confirmed" };
+    // assert.equal(isAvailable(providerWithBooking, "2026-12-15", "evening", { now }), false);
+    // assert.equal(isAvailable(providerWithBooking, "2026-12-15", "afternoon", { now }), true);
   });
 });
 
@@ -891,25 +1159,26 @@ describe("notifications", () => {
 });
 
 describe("admin credential review", () => {
-  test("every admin route requires authentication and a trusted administrator role", async () => {
-    for (const [method, path] of [
+  test("only a logged-in admin: logged out 401; vendor, host and coordinator 403; headers and old tokens ignored", async () => {
+    const coordinator = await registerVendor("coordinator");
+    for (const [method, path, body] of [
       ["GET", "/api/admin/credentials"],
       ["GET", `/api/admin/credentials/${PR.ELYSIAN}`],
-      ["POST", `/api/admin/credentials/${PR.ELYSIAN}/approve`],
-      ["POST", `/api/admin/credentials/${PR.ELYSIAN}/reject`]
+      ["POST", `/api/admin/credentials/${PR.ELYSIAN}/approve`, {}],
+      ["POST", `/api/admin/credentials/${PR.ELYSIAN}/reject`, { reason: "Documents do not match the owner." }]
     ]) {
-      const res = await api(method, path, undefined, { headers: { "x-user-role": "admin" } });
-      assert.equal(res.status, 401, `${method} ${path}`);
-      assert.equal(res.body.error.code, "AUTH_REQUIRED");
-      for (const invalid of ["invalid", expiredToken]) {
-        assert.equal((await api(method, path, undefined, { headers: { authorization: `Bearer ${invalid}` } })).status, 401);
+      const label = `${method} ${path}`;
+      const anonymous = await api(method, path, body, { headers: { "x-user-role": "admin", authorization: "Bearer not-a-real-token-at-all-0000000000000000000" } });
+      assert.equal(anonymous.status, 401, label);
+      assert.equal(anonymous.body.error.code, "AUTH_REQUIRED");
+      for (const cookie of [COOKIES.ELYSIAN, COOKIES.GRAND_HALL, COOKIES.host, coordinator]) {
+        const denied = await api(method, path, body, { cookie, headers: { "x-user-role": "admin" } });
+        assert.equal(denied.status, 403, label);
+        assert.equal(denied.body.error.code, "FORBIDDEN");
       }
-      const denied = await api(method, path, undefined, { headers: { authorization: `Bearer ${providerToken}`, "x-user-role": "admin" } });
-      assert.equal(denied.status, 403);
-      assert.equal(denied.body.error.code, "ADMIN_ONLY");
     }
-    assert.equal((await api("GET", "/api/admin/credentials")).status, 401);
     assert.equal((await Provider.findById(PR.ELYSIAN)).credential.status, "pending");
+    assert.equal(await VerificationLog.countDocuments(), 0);
   });
 
   test("GET lists the pending queue by default and filters by status", async () => {
@@ -932,10 +1201,10 @@ describe("admin credential review", () => {
   });
 
   test("approve: only pending credentials, once, and the provider is notified", async () => {
-    const res = await api("POST", `/api/admin/credentials/${PR.ELYSIAN}/approve`, { note: "All good" }, { headers: { ...ADMIN, "x-user-name": "Spoofed" } });
+    const res = await admin("POST", `/api/admin/credentials/${PR.ELYSIAN}/approve`, { note: "All good" }, { headers: { "x-user-name": "Spoofed" } });
     assert.equal(res.status, 200);
     assert.equal(res.body.data.credential.status, "approved");
-    assert.equal(res.body.data.credential.reviewedBy, "Rafi");
+    assert.equal(res.body.data.credential.reviewedBy, String(ADMIN_USER.id), "the admin's user id, not a typed name");
     const notes = await ownerApi("GET", `/api/providers/${PR.ELYSIAN}/notifications?unread=true`);
     assert.ok(notes.body.data.some((n) => n.title === "You are verified"));
 
@@ -957,8 +1226,11 @@ describe("admin credential review", () => {
     assert.equal(res.body.data.credential.rejectionReason, "The trade license photo is blurry.");
     assert.equal((await admin("POST", `/api/admin/credentials/${PR.ELYSIAN}/reject`, { reason: "The trade license photo is blurry." })).status, 409);
 
-    const resubmit = await ownerApi("POST", `/api/providers/${PR.ELYSIAN}/documents`, { type: "trade_license", url: "https://files.example.com/elysian/license-v2.pdf" });
-    assert.equal(resubmit.status, 201);
+    for (const type of ["trade_license", "tax_certificate", "food_safety_license"]) {
+      assert.ok([200, 201].includes((await uploadDocument(PR.ELYSIAN, type, PDF)).status));
+    }
+    const resubmit = await ownerApi("POST", `/api/providers/${PR.ELYSIAN}/documents/submit`);
+    assert.equal(resubmit.status, 200);
     assert.equal(resubmit.body.data.status, "pending");
     assert.equal(resubmit.body.data.rejectionReason, "");
   });
@@ -971,6 +1243,210 @@ describe("admin credential review", () => {
     assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
     const provider = await Provider.findById(PR.ELYSIAN);
     assert.equal(provider.notifications.filter((n) => n.type === "credential").length, 2, "submitted + one review");
+  });
+});
+
+describe("verification workflow (#20)", () => {
+  const queue = (query = "") => admin("GET", `/api/admin/credentials${query}`);
+  const decide = (id, decision, body) => admin("POST", `/api/admin/credentials/${id}/${decision}`, body);
+  const REASON = "The registration number does not match.";
+  const userOf = (email) => User.findOne({ email });
+  const uploadProof = (cookie, bytes = PDF, proofType = "orphanage_registration") =>
+    sendForm("/api/coordinator/credential", { fields: { proofType }, field: "file", bytes, type: "application/pdf", name: "registration.pdf", cookie });
+
+  // A new coordinator who uploaded their proof. Returns { cookie, user, id } (id = the queue id).
+  async function pendingCoordinator() {
+    const cookie = await registerVendor("coordinator");
+    const res = await uploadProof(cookie);
+    assert.equal(res.status, 201);
+    const user = await User.findOne({ role: "coordinator" }).sort({ createdAt: -1 });
+    return { cookie, user, id: res.body.data._id };
+  }
+
+  test("a coordinator uploads one private proof and joins the same queue as vendors", async () => {
+    const cookie = await registerVendor("coordinator");
+    const empty = await api("GET", "/api/coordinator/credential", undefined, { cookie });
+    assert.equal(empty.body.data.status, "not_submitted");
+
+    assert.equal((await uploadProof(cookie, EXE)).body.error.code, "FILE_TYPE_NOT_ALLOWED", "a renamed .exe is refused");
+    assert.equal((await uploadProof(cookie, PDF, "selfie")).status, 400);
+    assert.equal((await uploadProof(COOKIES.host)).status, 403, "hosts have nothing to upload here");
+    assert.equal((await uploadProof(null)).status, 401);
+
+    const res = await uploadProof(cookie);
+    assert.equal(res.status, 201);
+    assert.equal(res.body.data.status, "pending");
+    assert.equal(res.body.data.document.fileUrl, `/api/coordinator/credential/${res.body.data._id}/file`);
+    assert.ok(!/cloudinary|publicId|"url"/.test(JSON.stringify(res.body)), "no storage link is returned");
+    assert.equal(cloud.uploads.at(-1).type, "authenticated");
+
+    const all = await queue();
+    assert.deepEqual(all.body.data.map((r) => [r.kind, r.status]), [["vendor", "pending"], ["coordinator", "pending"]]);
+    const row = all.body.data[1];
+    assert.equal(row.id, res.body.data._id);
+    assert.equal(row.coordinatorType, "orphanage");
+    assert.equal((await queue("?type=coordinator")).body.count, 1);
+    assert.deepEqual((await queue("?type=vendor")).body.data.map((r) => r.name), ["Elysian"]);
+    assert.equal((await queue("?type=donor")).status, 400);
+
+    const detail = await admin("GET", `/api/admin/credentials/${row.id}`);
+    assert.equal(detail.status, 200);
+    assert.equal(detail.body.data.kind, "coordinator");
+    assert.equal(detail.body.data.user.coordinatorType, "orphanage");
+    assert.equal(detail.body.data.credential.proofType, "orphanage_registration");
+  });
+
+  test("the proof file opens only for its coordinator and admins", async () => {
+    const { cookie, id } = await pendingCoordinator();
+    const other = await registerVendor("coordinator");
+    globalThis.fetch = async () => new Response(PDF, { status: 200 });
+    const path = `/api/coordinator/credential/${id}/file`;
+    assert.equal((await api("GET", path)).status, 401);
+    for (const who of [other, COOKIES.host, COOKIES.ELYSIAN]) assert.equal((await api("GET", path, undefined, { cookie: who })).status, 403);
+    for (const who of [cookie, COOKIES.admin]) {
+      const res = await realFetch(`${base}${path}`, { headers: { Cookie: `${COOKIE_NAME}=${who}` } });
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get("content-type"), "application/pdf");
+      assert.equal(res.headers.get("cache-control"), "private, no-store");
+    }
+  });
+
+  test("approving a vendor changes both statuses, logs the admin's id and notifies the vendor", async () => {
+    const owner = await userOf("hello@elysian.example.com");
+    assert.equal(owner.status, "pending");
+    const res = await decide(PR.ELYSIAN, "approve", { note: "Looks right." });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.credential.status, "approved");
+    assert.equal(res.body.data.user.status, "active");
+    assert.equal((await Provider.findById(PR.ELYSIAN)).credential.status, "approved");
+    assert.equal((await User.findById(owner._id)).status, "active", "User.status mirrors the credential");
+
+    const logs = await VerificationLog.find({ targetUser: owner._id });
+    assert.equal(logs.length, 1);
+    assert.equal(String(logs[0].admin), String(ADMIN_USER.id));
+    assert.equal(logs[0].decision, "approved");
+    assert.equal(logs[0].reason, "Looks right.");
+    assert.equal(logs[0].previousStatus, "pending");
+    assert.ok(logs[0].decidedAt instanceof Date);
+    assert.equal(res.body.data.history[0].admin.name, "Site Admin");
+
+    const inbox = await as("ELYSIAN")("GET", "/api/notifications");
+    assert.equal(inbox.status, 200);
+    assert.equal(inbox.body.unreadCount, 1);
+    assert.equal(inbox.body.data[0].message, "You are approved.");
+  });
+
+  test("rejecting a coordinator needs a reason, changes both statuses, and resubmitting puts them back in the queue", async () => {
+    const { cookie, user, id } = await pendingCoordinator();
+    assert.equal((await decide(id, "reject", {})).status, 400);
+    assert.equal((await decide(id, "reject", { reason: "   " })).status, 400);
+
+    const res = await decide(id, "reject", { reason: REASON });
+    assert.equal(res.status, 200);
+    assert.equal((await CoordinatorCredential.findById(id)).status, "rejected");
+    assert.equal((await User.findById(user._id)).status, "rejected");
+    const inbox = await api("GET", "/api/notifications", undefined, { cookie });
+    assert.equal(inbox.body.data[0].message, `Rejected: ${REASON}`);
+    assert.equal((await queue("?type=coordinator")).body.count, 0);
+    const mine = await api("GET", "/api/coordinator/credential", undefined, { cookie });
+    assert.equal(mine.body.data.rejectionReason, REASON);
+
+    const again = await uploadProof(cookie, PDF, "organization_letter");
+    assert.equal(again.status, 200);
+    assert.equal(again.body.data.status, "pending");
+    assert.equal(again.body.data.rejectionReason, "");
+    assert.equal((await User.findById(user._id)).status, "pending");
+    assert.equal((await queue("?type=coordinator")).body.data[0].id, id, "back in the queue");
+    assert.equal(cloud.destroyed.length, 1, "the old file is deleted");
+
+    assert.equal((await decide(id, "approve")).status, 200);
+    assert.equal((await User.findById(user._id)).status, "active");
+    assert.deepEqual((await VerificationLog.find({ targetUser: user._id }).sort({ decidedAt: 1 })).map((l) => l.decision), ["rejected", "approved"]);
+  });
+
+  test("a rejected vendor who resubmits is pending again in both places", async () => {
+    await decide(PR.ELYSIAN, "reject", { reason: REASON });
+    const owner = await userOf("hello@elysian.example.com");
+    assert.equal(owner.status, "rejected");
+    for (const type of ["trade_license", "tax_certificate", "food_safety_license"]) await uploadDocument(PR.ELYSIAN, type, PDF);
+    assert.equal((await ownerApi("POST", `/api/providers/${PR.ELYSIAN}/documents/submit`)).status, 200);
+    assert.equal((await User.findById(owner._id)).status, "pending");
+    assert.deepEqual((await queue()).body.data.map((r) => r.name), ["Elysian"]);
+  });
+
+  test("an approved vendor who changes a document is pending in both places, never only one", async () => {
+    await uploadDocument(PR.GRAND_HALL, "trade_license", PDF);
+    assert.equal((await Provider.findById(PR.GRAND_HALL)).credential.status, "pending");
+    assert.equal((await userOf("bookings@grandhall.example.com")).status, "pending");
+  });
+
+  test("two admins deciding at once: one wins, one log entry, one notification", async () => {
+    const { user, id } = await pendingCoordinator();
+    const results = await Promise.all([decide(id, "approve"), decide(id, "reject", { reason: REASON })]);
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+    assert.equal(results.find((r) => r.status === 409).body.error.code, "CREDENTIAL_NOT_PENDING");
+    assert.equal(await VerificationLog.countDocuments({ targetUser: user._id }), 1);
+    assert.equal(await Notification.countDocuments({ user: user._id }), 1);
+    const winner = (await CoordinatorCredential.findById(id)).status;
+    assert.equal((await User.findById(user._id)).status, winner === "approved" ? "active" : "rejected");
+  });
+
+  test("an admin can't review their own account", async () => {
+    const created = await newProvider({ email: "self.review@example.com" });
+    const id = created.body.data._id;
+    for (const type of ["trade_license", "tax_certificate", "food_safety_license"]) await uploadDocument(id, type, PDF);
+    await api("POST", `/api/providers/${id}/documents/submit`, undefined, { cookie: created.cookie });
+    const owner = await User.findById(created.body.data.owner);
+    // The vendor account is promoted to admin (npm run create-admin with the same email).
+    await createAdmin({ name: owner.name, email: owner.email, password: "correct horse" });
+    const selfCookie = await login(owner.email, "correct horse");
+
+    const res = await api("POST", `/api/admin/credentials/${id}/approve`, {}, { cookie: selfCookie });
+    assert.equal(res.status, 403);
+    assert.equal(res.body.error.code, "SELF_REVIEW");
+    assert.equal((await Provider.findById(id)).credential.status, "pending");
+    assert.equal(await VerificationLog.countDocuments(), 0);
+  });
+
+  test("decideVerification: only admins, pending by default, and #21 can reject an approved account", async () => {
+    const { decideVerification } = require("../utils/verification");
+    const adminUser = await User.findById(ADMIN_USER.id);
+    const grandHall = await userOf("bookings@grandhall.example.com");
+    await assert.rejects(decideVerification(grandHall, "rejected", REASON, adminUser), { code: "CREDENTIAL_NOT_PENDING" });
+    await assert.rejects(decideVerification(grandHall, "rejected", REASON, grandHall), { code: "FORBIDDEN" });
+    await assert.rejects(decideVerification(adminUser, "approved", "", adminUser), { code: "SELF_REVIEW" });
+    await assert.rejects(decideVerification(await User.findOne({ role: "host" }), "approved", "", adminUser), { code: "NOT_REVIEWABLE" });
+
+    await decideVerification(grandHall, "rejected", "Health certificate expired.", adminUser, { from: ["pending", "approved"] });
+    assert.equal((await Provider.findById(PR.GRAND_HALL)).credential.status, "rejected");
+    assert.equal((await User.findById(grandHall._id)).status, "rejected");
+    assert.equal((await VerificationLog.findOne({ targetUser: grandHall._id })).previousStatus, "approved");
+    assert.equal((await api("GET", `/api/providers/${PR.GRAND_HALL}`)).status, 404, "hosts no longer see it");
+  });
+
+  test("notifications: each user sees and marks only their own", async () => {
+    const { notify } = require("../utils/notify");
+    const elysian = await userOf("hello@elysian.example.com");
+    const grandHall = await userOf("bookings@grandhall.example.com");
+    const mine = await notify(elysian._id, "  First  ");
+    await notify(elysian._id, "Second");
+    const theirs = await notify(grandHall._id, "Not yours");
+    assert.equal(mine.message, "First");
+
+    assert.equal((await api("GET", "/api/notifications")).status, 401);
+    const list = await as("ELYSIAN")("GET", "/api/notifications");
+    assert.deepEqual(list.body.data.map((n) => n.message), ["Second", "First"]);
+
+    const marked = await as("ELYSIAN")("PUT", "/api/notifications/read", { ids: [String(mine._id), String(theirs._id)] });
+    assert.equal(marked.status, 200);
+    assert.equal(marked.body.updated, 1, "someone else's id is ignored");
+    assert.equal(marked.body.unreadCount, 1);
+    assert.equal((await Notification.findById(theirs._id)).read, false);
+    assert.equal((await as("ELYSIAN")("GET", "/api/notifications?unread=true")).body.count, 1);
+    assert.equal((await as("ELYSIAN")("PUT", "/api/notifications/read", { all: true })).body.unreadCount, 0);
+    assert.equal((await as("ELYSIAN")("PUT", "/api/notifications/read", {})).status, 400);
+    assert.equal((await as("ELYSIAN")("PUT", "/api/notifications/read", { ids: ["nope"] })).status, 400);
+    await assert.rejects(notify(null, "x"));
   });
 });
 
@@ -1120,25 +1596,6 @@ describe("review regressions", () => {
       assert.equal(saved.notifications.at(-1).message.length, 1000);
       assert.equal(decision === "approve" ? saved.credential.reviewNote : saved.credential.rejectionReason, text);
     }
-  });
-
-  test("a review committed after a submission read prevents the stale submission", async () => {
-    const original = Provider.prototype.save;
-    let intercepted = false;
-    Provider.prototype.save = async function (...args) {
-      if (!intercepted) {
-        intercepted = true;
-        assert.equal((await admin("POST", `/api/admin/credentials/${PR.ELYSIAN}/approve`)).status, 200);
-      }
-      return original.apply(this, args);
-    };
-    try {
-      const result = await ownerApi("POST", `/api/providers/${PR.ELYSIAN}/documents`, { type: "other", url: "https://files.example.com/race.pdf" });
-      assert.equal(result.status, 409);
-      const saved = await Provider.findById(PR.ELYSIAN);
-      assert.equal(saved.credential.status, "approved");
-      assert.equal(saved.credential.documents.length, 2);
-    } finally { Provider.prototype.save = original; }
   });
 
   test("concurrent package creates and renames retain case-insensitive uniqueness", async () => {

@@ -2,6 +2,7 @@
 const mongoose = require("mongoose");
 const { UNITS } = require("../utils/units");
 const { DIETARY_TAGS } = require("../utils/dietaryTags");
+const { locationSchema } = require("../utils/location");
 
 // Stored statuses. "expired" is never stored: a post counts as expired as soon as its pickup
 // window ends (see isExpired), so it is always right without a background job.
@@ -12,15 +13,6 @@ const ACTIVE_STATUSES = ["open", "partially_reserved"];
 const SHOWN_STATUSES = [...LISTING_STATUSES, "expired"];
 
 const MAX_PICKUP_WINDOW_HOURS = 72;
-
-const locationSchema = new mongoose.Schema(
-  {
-    address: { type: String, required: true, trim: true, minlength: 5, maxlength: 300 },
-    lat: { type: Number, required: true, min: -90, max: 90 },
-    lon: { type: Number, required: true, min: -180, max: 180 }
-  },
-  { _id: false }
-);
 
 const foodListingSchema = new mongoose.Schema(
   {

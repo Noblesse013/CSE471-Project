@@ -55,3 +55,46 @@ export function useFoodUnits() {
   }, [])
   return state
 }
+
+// #26 Food requests. Must match backend/models/FoodRequest.js.
+export const MAX_REQUEST_DEADLINE_DAYS = 30
+
+// Status badges for food requests ("expired" is worked out by the backend from the deadline).
+export const REQUEST_STATUS_STYLES = {
+  pending: { label: 'Waiting for food', className: 'bg-amber-100 text-amber-800' },
+  matched: { label: 'Food reserved', className: 'bg-emerald-100 text-emerald-800' },
+  fulfilled: { label: 'Fulfilled', className: 'bg-blue-100 text-blue-800' },
+  cancelled: { label: 'Cancelled', className: 'bg-red-100 text-red-700' },
+  expired: { label: 'Expired', className: 'bg-gray-100 text-gray-700' },
+}
+
+// "meal_box" -> "meal box": the unit's label from the shared list when it's loaded.
+export function unitLabel(unit, units) {
+  const found = units && units.find((item) => item.unit === unit)
+  return found ? found.label : unit
+}
+
+// "12 kg", "30 meal box".
+export function formatQuantity(quantity, unit, units) {
+  return `${quantity} ${unitLabel(unit, units)}`
+}
+
+// Status badges for food posts (#24, #28). "expired" is worked out by the backend.
+export const LISTING_STATUS_STYLES = {
+  open: { label: 'Open', className: 'bg-emerald-100 text-emerald-800' },
+  partially_reserved: { label: 'Partly reserved', className: 'bg-amber-100 text-amber-800' },
+  reserved: { label: 'Fully reserved', className: 'bg-blue-100 text-blue-800' },
+  cancelled: { label: 'Cancelled', className: 'bg-red-100 text-red-700' },
+  expired: { label: 'Expired', className: 'bg-gray-100 text-gray-700' },
+}
+
+// Mirrors convertQuantity() in backend/utils/matching.js: 500 g -> 0.5 kg. null if they can't be compared.
+const BASE_UNITS = { g: { to: 'kg', factor: 0.001 }, ml: { to: 'litre', factor: 0.001 } }
+export function convertQuantity(quantity, fromUnit, toUnit) {
+  if (fromUnit === toUnit) return quantity
+  const base = (unit) => BASE_UNITS[unit] || { to: unit, factor: 1 }
+  const from = base(fromUnit)
+  const to = base(toUnit)
+  if (from.to !== to.to) return null
+  return Math.round(((quantity * from.factor) / to.factor) * 1e6) / 1e6
+}

@@ -3,7 +3,9 @@ import { useParams } from 'react-router-dom'
 import { api } from '../lib/api.js'
 import { useDietaryTags } from '../lib/dietaryTags.js'
 import DietaryTagPicker from '../components/DietaryTagPicker.jsx'
+import InvitationCard from '../components/InvitationCard.jsx'
 import { formatDhaka } from '../lib/events.js'
+import { useNow } from '../lib/useNow.js'
 
 export default function InvitationPage() {
   const { token } = useParams()
@@ -18,6 +20,7 @@ export default function InvitationPage() {
   const [sent, setSent] = useState(false)
   const [saving, setSaving] = useState(false)
   const diets = useDietaryTags()
+  const now = useNow()
 
   useEffect(() => {
     let active = true
@@ -52,16 +55,27 @@ export default function InvitationPage() {
 
   return (
     <main className="mx-auto max-w-xl px-4 py-10">
-      {invitation.coverImage && <img src={invitation.coverImage} alt="" className="mb-6 max-h-64 w-full rounded-xl object-cover" />}
-      <article className="rounded-xl border border-gray-200 bg-white p-6">
-        <h1 className="text-2xl font-semibold text-gray-900">{invitation.title}</h1>
-        <p className="mt-2 text-gray-600">{formatDhaka(invitation.eventDate)} · {invitation.venue}, {invitation.division}</p>
-        <p className="mt-5 whitespace-pre-wrap text-gray-800">{invitation.message}</p>
-      </article>
+      {/* The same card as the host's preview, in the chosen design (#12). */}
+      <InvitationCard
+        template={invitation.template}
+        title={invitation.title}
+        eventDate={invitation.eventDate}
+        venue={invitation.venue}
+        division={invitation.division}
+        message={invitation.message}
+        coverImage={invitation.coverImage}
+      />
 
       {invitation.status !== 'published' ? (
         <p className="mt-6 rounded-md bg-gray-100 px-4 py-3 text-gray-700">
-          {invitation.status === 'cancelled' ? 'This event was cancelled.' : 'This invitation is not open for RSVPs yet.'}
+          {invitation.status === 'cancelled' ? 'This event was cancelled.'
+            : invitation.status === 'completed' ? 'This event has already taken place.'
+            : 'This invitation is not open for RSVPs yet.'}
+        </p>
+      ) : new Date(invitation.rsvpDeadline).getTime() <= now && !sent ? (
+        // The server refuses late replies too; this just says so before the guest fills in the form.
+        <p className="mt-6 rounded-md bg-gray-100 px-4 py-3 text-gray-700">
+          Replies closed on {formatDhaka(invitation.rsvpDeadline)}. Please contact the host directly.
         </p>
       ) : sent ? (
         <p role="status" className="mt-6 rounded-md bg-emerald-50 px-4 py-3 text-emerald-800">
@@ -70,6 +84,10 @@ export default function InvitationPage() {
       ) : (
         <form onSubmit={submit} className="mt-6 space-y-4 rounded-xl border border-gray-200 bg-white p-6">
           <h2 className="text-lg font-semibold">Reply</h2>
+          <p className="text-sm text-gray-600">
+            Please reply by <strong>{formatDhaka(invitation.rsvpDeadline)}</strong>. Already replied? Send it again with the
+            same email or phone number to change your answer.
+          </p>
           <label className="block text-sm font-medium">Name<input required value={guestName} onChange={(e) => setGuestName(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2" /></label>
           <label className="block text-sm font-medium">Email or phone<input required value={contact} onChange={(e) => setContact(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2" /></label>
           <label className="block text-sm font-medium">Response<select value={response} onChange={(e) => setResponse(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2"><option value="yes">Yes</option><option value="maybe">Maybe</option><option value="no">No</option></select></label>

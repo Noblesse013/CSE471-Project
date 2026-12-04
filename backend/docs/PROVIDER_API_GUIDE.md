@@ -7,7 +7,7 @@
 **Feature:** Provider management (profiles, packages, capacity, availability, notifications), admin credential review, location search (OpenStreetMap Nominatim) and provider matching.
 **Local URL:** `http://localhost:<PORT>` (your `PORT` from `.env`)
 
-> **Authentication:** Admin credential routes require a verified bearer token configured by the server operator (see below). Use HTTPS when transmitting bearer tokens.
+> **Authentication:** everything uses the login session (`POST /api/auth/login`). Admin review routes need a logged-in **admin** account (created with `npm run create-admin`); there are no bearer tokens any more (#20).
 >
 > **Vendor accounts (#16):** every provider belongs to one vendor account (`owner`). Log in with `POST /api/auth/login` (see `AUTH_API_GUIDE.md`); the session cookie is sent automatically.
 > - **Change** routes (create, update, documents, packages, capacity, blackout dates, shifts, notifications): logged-in **vendor** only. Not logged in → **401** `AUTH_REQUIRED`; another role → **403** `FORBIDDEN`; a vendor who does not own `:id` → **403** `NOT_PROVIDER_OWNER`.
@@ -29,7 +29,7 @@ npm run seed:provider         # adds the 4 sample providers if they are missing
 npm start
 ```
 
-Configure `AUTH_PRINCIPALS` to enable administrator access. Set `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET` (cloudinary.com → Dashboard → API Keys) to enable photo uploads; without them uploads answer **503** `UPLOAD_UNAVAILABLE`. Location search calls the public Nominatim server and needs internet access when the server runs (but never during tests).
+Create an admin with `npm run create-admin` (see `scripts/createAdmin.js`) to use the review queue. Set `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET` (cloudinary.com → Dashboard → API Keys) to enable photo uploads; without them uploads answer **503** `UPLOAD_UNAVAILABLE`. Location search calls the public Nominatim server and needs internet access when the server runs (but never during tests).
 
 ## 2. Seeding and resetting
 
@@ -59,11 +59,18 @@ Package ids: Grand Hall Silver `a03b00000000000000000101`, Gold `…0102`; Spice
 backend/
 ├── models/Provider.js                         one model; packages, blackoutDates, shifts, notifications, credential embedded
 ├── controllers/providerController.js          profiles, documents, packages, capacity, availability, notifications
-├── controllers/providerAdminController.js     authenticated role check + credential review
+├── controllers/providerAdminController.js     admin review queue: vendors + coordinators (#20)
+├── controllers/coordinatorCredentialController.js  coordinator proof upload (#20)
+├── controllers/notificationInboxController.js the logged-in user's notifications (#20)
+├── models/CoordinatorCredential.js, VerificationLog.js, Notification.js   (#20)
+├── utils/verification.js                      decideVerification + markForReview: the ONLY status changes (#20)
+├── utils/notify.js                            notify(userId, message), shared in-app notifications (#20)
+├── routes/api/verificationRoutes.js           /coordinator/credential, /notifications (#20)
 ├── controllers/providerSearchController.js    Nominatim location search + provider matching
 ├── routes/api/providerRoutes.js               all URLs below
 ├── scripts/seedProvider.js                    idempotent seed with --reset
 ├── utils/upload.js                            shared Cloudinary upload helper (photos, documents, covers)
+├── utils/availability.js                      isAvailable + Dhaka dates: ALL availability logic (#18)
 ├── middleware/providerAccess.js               owner-only writes, approved-only public reads (#16)
 └── tests/provider.test.js                     logs in as the seeded vendors
 ```
@@ -123,13 +130,27 @@ Allowed fields: `name`, `description`, `email`, `phone`, `location` (merged, so 
 ```
 Sending `capacity`, `packages`, `shifts`, `blackoutDates`, `notifications`, `credential`, `photos`, `owner` or `category` returns **400** and names the right endpoint. Unknown fields and an empty body are **400**. **404** missing provider. **409** `PROVIDER_EMAIL_TAKEN`.
 
-#### `POST /api/providers/:id/documents` – submit a credential document
+### Business documents (#19, private)
+
+Documents are stored **privately** in Cloudinary (delivery type `authenticated`): their storage link does not work for anyone. The API never returns `url` or `publicId`. Each document is returned as:
 ```json
-{ "type": "trade_license", "url": "https://files.example.com/my-license.pdf", "fileName": "my-license.pdf" }
+{ "_id": "…", "type": "trade_license", "fileName": "license.pdf", "mimeType": "application/pdf", "bytes": 182044, "uploadedAt": "…", "fileUrl": "/api/providers/:id/documents/:documentId/file" }
 ```
-`type`: `trade_license`, `national_id`, `tax_certificate`, `food_safety_license`, `venue_permit`, `other`. `url` must be `http(s)://` (the file itself is stored elsewhere).
-Sets the credential to `pending` (also after a rejection, which clears the rejection reason) and adds a notification.
-**201** → the credential. **400** bad type/url. **404**. **409** `CREDENTIAL_ALREADY_APPROVED`, `DOCUMENT_ALREADY_SUBMITTED` (same URL).
+`fileUrl` is `null` for older documents that were only submitted as links (re-upload them). The credential also has `missingDocuments`: the required types not uploaded yet. Required: `trade_license`, `tax_certificate`, `food_safety_license`. Hosts and visitors only ever see `credential.status`.
+
+#### `POST /api/providers/:id/documents` – upload or replace one document (owner only)
+`multipart/form-data` with the field **`type`** (`trade_license`, `national_id`, `tax_certificate`, `food_safety_license`, `venue_permit`, `other`) and one file in the field **`file`**: PDF, JPG or PNG, decided from the file's bytes (a program renamed `.pdf` is refused), at most **4 MB** (checked on the server; Vercel refuses requests over about 4.5 MB).
+One document per type: uploading a type again **replaces** it and deletes the old file from Cloudinary.
+Status: if the credential is `approved`, changing a document sends it back to **`pending`** (re-review, with a notification). Otherwise the status does not change until "Submit for review". `User.status` is never changed here.
+**201** uploaded / **200** replaced → the credential. **400** `VALIDATION_ERROR` (type), `FILE_REQUIRED`, `FILE_TYPE_NOT_ALLOWED`, `INVALID_UPLOAD`. **409** `PROVIDER_CHANGED` (an admin reviewed it at the same moment; the new file is deleted). **413** `FILE_TOO_LARGE`. **502** `UPLOAD_FAILED`. **503** `UPLOAD_UNAVAILABLE`.
+
+#### `POST /api/providers/:id/documents/submit` – submit for review (owner only)
+No body. Needs all required documents. `not_submitted`/`rejected` → `pending`, `submittedAt` = now, the rejection reason is cleared, and the vendor gets a notification. `User.status` is not changed (only the admin's decision in #20 changes it).
+**200** → the credential. **409** `MISSING_DOCUMENTS`, `CREDENTIAL_ALREADY_PENDING`, `CREDENTIAL_ALREADY_APPROVED`.
+
+#### `GET /api/providers/:id/documents/:documentId/file` – open a document (owner vendor or admin)
+Streams the file from Cloudinary through the API (a signed download link that expires within a minute is used on the server and never sent or logged). Headers: the file's `Content-Type`, `Content-Disposition: inline`, `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`.
+Not logged in → **401**. Host, another vendor → **403** `NOT_PROVIDER_OWNER`. **400** bad id. **404** `DOCUMENT_NOT_FOUND`, `DOCUMENT_FILE_UNAVAILABLE` (an older link-only document). **502** `FILE_UNAVAILABLE`.
 
 ### Photos (owner only)
 
@@ -216,10 +237,15 @@ Either or both. **200**. **400** non-integers, `minGuests > maxGuests`, empty bo
 Possible `reasons`: `GUEST_COUNT_BELOW_MINIMUM`, `GUEST_COUNT_ABOVE_MAXIMUM`, `DATE_BLACKED_OUT`, `SHIFT_UNAVAILABLE`, `NO_SHIFT_AVAILABLE`.
 **400** past/invalid date, `guestCount` not a positive integer, unknown shift. **404**. **409** `CAPACITY_NOT_SET` (provider has no `maxGuests` yet).
 
-### Availability
+### Availability (#18)
+
+- **Dates** are `YYYY-MM-DD` days in **Dhaka time** (UTC+6). "Today" is today in Dhaka, not the server's time zone, so a day picked at 01:00 in Dhaka is never treated as the day before. Past days can't be blocked or unblocked.
+- **Shifts** (morning, afternoon, evening) repeat every day. A day is **busy** when it is blocked (a blackout date) or when the shift asked for, or every shift, is switched off.
+- **All availability logic** is in `utils/availability.js`: `isAvailable(provider, date, shift)` → `true`/`false` (past and invalid dates are `false`). The calendar, the capacity check and provider search use it, and Module 3 booking must too. Bookings will be added in `dayAvailability()` there, so booked days become busy everywhere at once.
+- **Who:** changes are for the owner vendor only (**401** logged out, **403** `NOT_PROVIDER_OWNER` for another vendor), pending vendors included. Hosts see the calendar of approved vendors only.
 
 #### `GET /api/providers/:id/availability?from=2026-12-01&to=2026-12-31`
-Defaults: `from` = today, `to` = 30 days. Max range 90 days.
+Defaults: `from` = today (Dhaka), `to` = 30 days. Max range 90 days. The **owner and admins** get the full data:
 ```json
 {
   "success": true,
@@ -227,6 +253,7 @@ Defaults: `from` = today, `to` = 30 days. Max range 90 days.
     "providerId": "a03b00000000000000000001",
     "from": "2026-12-01",
     "to": "2026-12-31",
+    "today": "2026-12-01",
     "shifts": [{ "name": "morning", "startTime": "08:00", "endTime": "12:00", "isAvailable": true }],
     "blackoutDates": [{ "date": "2026-12-16", "reason": "Annual maintenance" }],
     "calendar": [
@@ -236,17 +263,23 @@ Defaults: `from` = today, `to` = 30 days. Max range 90 days.
   }
 }
 ```
-**400** invalid dates, `to` before `from`, range > 90 days. **404**.
+**Hosts and visitors** get free/busy only, with no blackout dates or reasons:
+```json
+{ "providerId": "…", "from": "2026-12-01", "to": "2026-12-31", "today": "2026-12-01",
+  "shifts": [{ "name": "morning", "startTime": "08:00", "endTime": "12:00", "isAvailable": true }],
+  "calendar": [{ "date": "2026-12-16", "available": false, "availableShifts": [] }] }
+```
+**400** invalid dates, `to` before `from`, range > 90 days. **404** missing, or not approved (except for the owner and admins).
 
 #### `POST /api/providers/:id/availability/blackout-dates`
 ```json
 { "date": "2026-12-25", "reason": "Private event" }
 ```
-**201** → all blackout dates, sorted. **400** missing/invalid/past date. **404**. **409** `BLACKOUT_DATE_EXISTS`. Two identical requests at the same time add the date only once.
+Blocks the day. **201** → all blackout dates, sorted. If the day is already blocked, only its reason is updated: **200**, and the day is never in the list twice (also when two requests arrive at once). **400** missing/invalid/past date. **404**.
 
 #### `DELETE /api/providers/:id/availability/blackout-dates/:date`
 `DELETE /api/providers/a03b00000000000000000001/availability/blackout-dates/2026-12-25`
-**200** → remaining blackout dates. **400** bad date format. **404** `BLACKOUT_DATE_NOT_FOUND`.
+Unblocks the day. **200** → remaining blackout dates. **400** bad date format or a past day. **404** `BLACKOUT_DATE_NOT_FOUND`.
 
 #### `PUT /api/providers/:id/availability/shifts/:shift`
 ```json
@@ -273,33 +306,62 @@ Newest first. **400** bad `unread`. **404**.
 Send exactly one of `notificationIds` or `all: true`. `read` defaults to `true`.
 **200** → `{ success, message, updated, unreadCount, data }`. **400** neither/both, invalid ids, non-boolean `read`. **404** `NOTIFICATION_NOT_FOUND` (id not owned by this provider).
 
-### Admin credential review
+### Admin review queue (#20)
 
-Every admin route requires **`Authorization: Bearer <token>`**. Missing, unknown or expired tokens return **401** `AUTH_REQUIRED`; authenticated non-admin principals receive **403** `ADMIN_ONLY`. Both `x-user-role` and `x-user-name` are ignored. The server-configured principal `id` is stored as `reviewedBy`.
+All four routes need a **logged-in admin** (session cookie from `POST /api/auth/login`; admins are made with `npm run create-admin`). Logged out → **401** `AUTH_REQUIRED`; vendor, host, donor or coordinator → **403** `FORBIDDEN`. Headers such as `x-user-role` are ignored. The queue holds **vendors and coordinators** together.
 
-The trusted principal registry is the server environment variable `AUTH_PRINCIPALS`, a JSON array of `{ "tokenHash": "<64 lowercase hex characters>", "id": "<reviewer identity, 1–100 characters>", "role": "admin", "expiresAt": "<ISO timestamp>" }`. Supported roles are `admin` and `provider`. An absent registry denies all tokens; malformed configuration returns **503** `AUTH_UNAVAILABLE`. Keep this configuration under operator control, never populate it from request data.
+**Statuses never disagree.** The main status is `Provider.credential.status` (vendors) or the coordinator's credential `status`; `User.status` mirrors it: `approved` → `active`, `rejected` → `rejected`, anything in review → `pending`. Only `utils/verification.js` changes them:
+- `decideVerification(targetUser, decision, reason, adminUser, { from })` approves or rejects (both statuses), writes a `VerificationLog` entry (admin **user id**, decision, reason, previous status, time) and notifies the person ("You are approved." / "Rejected: <reason>"). By default only `pending` can be decided; #21 passes `{ from: ["pending", "approved"] }` to reject an approved account.
+- `markForReview(userId)` sets `User.status` to `pending` when someone (re)submits. Nobody can make themselves `active`.
 
-Provision each token offline using `crypto.randomBytes(32).toString("base64url")` in Node, store its SHA-256 hex digest as `tokenHash`, and securely deliver the original token to its principal. Set an explicit expiry. Remove an entry to revoke it or replace its hash to rotate it. Tokens are opaque credentials, not self-asserted role claims; there is no public issuance endpoint. Never commit actual tokens. Postman uses the local `adminToken` variable.
-
-#### `GET /api/admin/credentials?status=pending`
-`status`: `pending` (default), `approved`, `rejected`, `not_submitted` or `all`. Oldest submission first.
+#### `GET /api/admin/credentials?status=pending&type=all`
+`status`: `pending` (default), `approved`, `rejected`, `not_submitted` (vendors only) or `all`. `type`: `all` (default), `vendor` or `coordinator`. Oldest submission first.
 ```json
-{ "success": true, "count": 1, "data": [ { "providerId": "a03b00000000000000000004", "name": "Elysian", "category": "event_planner", "email": "hello@elysian.example.com", "status": "pending", "documentsCount": 2, "submittedAt": "...", "reviewedAt": null } ] }
+{ "success": true, "count": 2, "data": [
+  { "id": "a03b00000000000000000004", "kind": "vendor", "providerId": "a03b00000000000000000004", "name": "Elysian", "email": "hello@elysian.example.com", "category": "event_planner", "user": { "_id": "…", "name": "Elysian Owner", "email": "…", "status": "pending" }, "status": "pending", "documentsCount": 2, "submittedAt": "...", "reviewedAt": null },
+  { "id": "665f…", "kind": "coordinator", "name": "Hope Orphanage", "email": "…", "coordinatorType": "orphanage", "user": { "…": "…" }, "status": "pending", "documentsCount": 1, "submittedAt": "...", "reviewedAt": null }
+] }
 ```
-**400** bad status.
+Use `id` in the routes below. **400** bad `status` or `type`.
 
-#### `GET /api/admin/credentials/:providerId`
-**200** → `{ provider: { _id, name, category, email, phone, location, isActive }, credential: { status, documents, submittedAt, reviewedAt, reviewedBy, reviewNote, rejectionReason } }`. **400**, **404**.
+#### `GET /api/admin/credentials/:id`
+`:id` is a provider id (vendor) or a coordinator credential id. **200** →
+- vendor: `{ id, kind: "vendor", user, provider: { _id, name, category, email, phone, description, location, isActive, createdAt }, credential: { status, documents, missingDocuments, submittedAt, reviewedAt, reviewedBy, reviewNote, rejectionReason }, history }`
+- coordinator: `{ id, kind: "coordinator", user, credential: { _id, status, proofType, document: { fileName, mimeType, bytes, uploadedAt, fileUrl }, submittedAt, reviewedAt, reviewNote, rejectionReason }, history }`
 
-#### `POST /api/admin/credentials/:providerId/approve`
-Optional body `{ "note": "All documents verified." }`.
-**200** → same shape as above, status `approved`; the provider is notified. **404**. **409** `CREDENTIAL_NOT_PENDING` (already approved/rejected, or nothing submitted). If two admins review at the same moment only one succeeds.
+`history` lists earlier decisions, newest first: `{ decision, reason, previousStatus, decidedAt, admin: { _id, name } }`. Documents have no storage links; open them with their `fileUrl` while logged in as an admin. **400**, **404**.
 
-#### `POST /api/admin/credentials/:providerId/reject`
+#### `POST /api/admin/credentials/:id/approve`
+Optional body `{ "note": "All documents verified." }`. **200** → same shape as above; both statuses become approved/active, the decision is logged and the person is notified. `reviewedBy` is the admin's user id. **403** `SELF_REVIEW` (an admin reviewing their own account). **404**. **409** `CREDENTIAL_NOT_PENDING` (already decided; if two admins decide at the same moment only one succeeds), `NOTHING_TO_REVIEW`, `NOT_REVIEWABLE`.
+
+#### `POST /api/admin/credentials/:id/reject`
 ```json
 { "reason": "The trade license photo is blurry." }
 ```
-`reason` is required, 10–1000 characters. **200**, **400**, **404**, **409** `CREDENTIAL_NOT_PENDING`. The provider can upload new documents, which puts it back in the pending queue.
+`reason` is required, 10–1000 characters, and is shown to the person. **200**, **400**, **403**, **404**, **409** as above. A vendor who uploads corrected documents and submits (or a coordinator who uploads a new proof) is `pending` again and back in the queue.
+
+### Coordinator proof (#20)
+
+Coordinators (orphanage or outreach) upload **one** proof document: the orphanage's registration or a letter from the organization. It is stored privately like vendor documents (PDF/JPG/PNG checked from the bytes, max 4 MB, no link ever returned). Only coordinators can upload (**401** logged out, **403** other roles).
+
+#### `GET /api/coordinator/credential`
+The coordinator's own proof: `{ _id, status, proofType, document, submittedAt, reviewedAt, reviewNote, rejectionReason }`. Before uploading: `status: "not_submitted"`, `document: null`.
+
+#### `POST /api/coordinator/credential`
+`multipart/form-data` with `proofType` (`orphanage_registration` or `organization_letter`) and the file in `file`. Uploading sends it to the admin queue: the proof and the account become `pending`. Uploading again replaces the file (the old one is deleted) and sends it back to review, also after an approval or a rejection. **201** first upload, **200** replaced. **400** `VALIDATION_ERROR`, `FILE_TYPE_NOT_ALLOWED`, `FILE_REQUIRED`. **409** `CREDENTIAL_CHANGED` (an admin decided at the same moment; try again). **413**, **502**, **503** as for uploads.
+
+#### `GET /api/coordinator/credential/:id/file`
+Streams the file to the coordinator it belongs to or to an admin. **401** logged out, **403** anyone else, **404**.
+
+### In-app notifications (#20)
+
+`utils/notify.js` → `notify(userId, message)` creates one notification for a user. Reuse it anywhere (e.g. #14).
+
+#### `GET /api/notifications?unread=true`
+The logged-in user's own notifications, newest first, at most 50: `{ success, count, unreadCount, data: [ { _id, user, message, read, createdAt } ] }`. **401** logged out.
+
+#### `PUT /api/notifications/read`
+`{ "ids": ["…"] }` or `{ "all": true }`. Marks the user's own notifications read (ids of other people's are ignored). **200** → `{ updated, unreadCount }`. **400** neither/both or bad ids.
 
 ### Location search
 
@@ -372,9 +434,9 @@ Only providers with an **approved** credential and `isActive: true` are ever ret
 | 400 | `VALIDATION_ERROR` | Missing/invalid body, params or query |
 | 400 | `INVALID_ID` | Malformed provider/package/notification id |
 | 400 | `MALFORMED_JSON` | Body is not valid JSON |
-| 401 | `AUTH_REQUIRED` | Missing, invalid or expired bearer token |
-| 403 | `ADMIN_ONLY` | Authenticated principal is not an administrator |
-| 503 | `AUTH_UNAVAILABLE` | Malformed authentication configuration |
+| 401 | `AUTH_REQUIRED` | Not logged in |
+| 403 | `FORBIDDEN` | Logged in with a role that may not do this (e.g. a vendor on an admin route) |
+| 403 | `SELF_REVIEW` | An admin tried to review their own account |
 | 409 | `PROVIDER_CHANGED` | Concurrent modification; reload and retry |
 | 404 | `PROVIDER_NOT_FOUND`, `PACKAGE_NOT_FOUND`, `BLACKOUT_DATE_NOT_FOUND`, `SHIFT_NOT_FOUND`, `NOTIFICATION_NOT_FOUND` | Not found |
 | 404 | `ROUTE_NOT_FOUND` | Unknown `/api` URL |
@@ -383,11 +445,15 @@ Only providers with an **approved** credential and `isActive: true` are ever ret
 | 409 | `PACKAGE_EXCEEDS_CAPACITY` | Package guest range above provider capacity |
 | 409 | `CAPACITY_BELOW_PACKAGE` | New max capacity below an active package |
 | 409 | `CAPACITY_NOT_SET` | Capacity check before `maxGuests` is set |
-| 409 | `BLACKOUT_DATE_EXISTS` | Date already blacked out |
 | 409 | `SHIFT_OVERLAP` | Shift times overlap another shift |
-| 409 | `CREDENTIAL_ALREADY_APPROVED` | Uploading documents after approval |
-| 409 | `DOCUMENT_ALREADY_SUBMITTED` | Same document URL uploaded twice |
-| 409 | `CREDENTIAL_NOT_PENDING` | Approve/reject a credential that is not pending |
+| 409 | `CREDENTIAL_ALREADY_APPROVED`, `CREDENTIAL_ALREADY_PENDING` | Submitting for review when already approved or waiting |
+| 409 | `MISSING_DOCUMENTS` | Submitting before all required documents are uploaded |
+| 404 | `DOCUMENT_NOT_FOUND`, `DOCUMENT_FILE_UNAVAILABLE` | No such document, or an older link-only document |
+| 400/413 | `FILE_REQUIRED`, `FILE_TYPE_NOT_ALLOWED`, `INVALID_UPLOAD` / `FILE_TOO_LARGE` | Upload problems |
+| 502/503 | `UPLOAD_FAILED`, `FILE_UNAVAILABLE` / `UPLOAD_UNAVAILABLE` | Cloudinary failed / keys not set |
+| 409 | `CREDENTIAL_NOT_PENDING` | Approve/reject a credential that is not pending (or another admin decided first) |
+| 409 | `NOTHING_TO_REVIEW`, `NOT_REVIEWABLE` | No documents sent yet / not a vendor or coordinator account |
+| 409 | `CREDENTIAL_CHANGED` | A coordinator's new proof and an admin decision at the same moment |
 | 502 | `GEOCODER_UNAVAILABLE`, `GEOCODER_ERROR` | Nominatim unreachable or returned an error |
 | 500 | `INTERNAL_ERROR` | Unexpected server error |
 
@@ -398,9 +464,9 @@ npm test                                                    # every test file (e
 node --test --test-concurrency=1 tests/provider.test.js    # only this feature
 ```
 
-`tests/provider.test.js` uses `node:test`, a temporary `mongodb-memory-server` database and real HTTP calls to the app. Before each test it clears only the `providers` collection and reruns the seed. Server-side `fetch` is replaced with a stub that throws, so the tests can never reach Nominatim or any other site; location tests install their own fake Nominatim responses.
+`tests/provider.test.js` uses `node:test`, a temporary `mongodb-memory-server` database and real HTTP calls to the app. Before each test it clears the `providers`, coordinator credential, notification and verification log collections and reruns the seed. The admin is a real account made with `createAdmin()` and logged in with a session. Server-side `fetch` is replaced with a stub that throws, so the tests can never reach Nominatim or any other site; location tests install their own fake Nominatim responses.
 
-Covered: seed idempotency and reset; every endpoint's success, 400, 404 and 409 paths; bearer authentication and administrator role enforcement; credential state transitions (pending → approved/rejected → resubmit); simultaneous approve/reject and simultaneous blackout-date adds; capacity/package consistency; shift overlap; Nominatim request shape, caching and failures; matching by date, shift, guests, budget, category, area and outside-catering rules.
+Covered: seed idempotency and reset; every endpoint's success, 400, 404 and 409 paths; admin-only review (401/403, self-review blocked); vendors and coordinators in one queue; User.status always matching the credential; the decision log (admin id); notifications; credential state transitions (pending → approved/rejected → resubmit); simultaneous approve/reject and simultaneous blackout-date adds; capacity/package consistency; shift overlap; Nominatim request shape, caching and failures; matching by date, shift, guests, budget, category, area and outside-catering rules.
 
 
 <!-- /coderabbit-ai-generated:v1 -->

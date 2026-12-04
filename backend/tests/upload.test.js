@@ -2,7 +2,7 @@ const { test, beforeEach, afterEach, describe } = require("node:test");
 const assert = require("node:assert/strict");
 const { v2: cloudinary } = require("cloudinary");
 
-const { uploadFile, deleteFile, detectType, isUploadConfigured, IMAGE_TYPES, DOCUMENT_TYPES, DEFAULT_MAX_BYTES } = require("../utils/upload");
+const { uploadFile, deleteFile, fetchPrivateFile, detectType, isUploadConfigured, IMAGE_TYPES, DOCUMENT_TYPES, DEFAULT_MAX_BYTES } = require("../utils/upload");
 
 // Tiny files that start with each type's real first bytes.
 const pad = (head, size = 64) => Buffer.concat([Buffer.from(head), Buffer.alloc(Math.max(0, size - head.length))]);
@@ -120,6 +120,62 @@ describe("uploadFile", () => {
     process.env.CLOUDINARY_API_SECRET = "secret";
     failUpload = true;
     await rejectsWith(uploadFile({ buffer: FILES.jpg }, { folder: "f" }), 502, "UPLOAD_FAILED");
+  });
+});
+
+describe("private files (#19)", () => {
+  const realFetch = globalThis.fetch;
+  const realError = console.error;
+  let logged;
+  beforeEach(() => {
+    logged = [];
+    console.error = (...args) => logged.push(args.join(" "));
+  });
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    console.error = realError;
+  });
+
+  test("privateFile stores the file as authenticated and returns no link", async () => {
+    const result = await uploadFile({ buffer: FILES.pdf }, { folder: "utshob/credentials/1", allowedTypes: DOCUMENT_TYPES, privateFile: true });
+    assert.deepEqual(uploads[0].options, { folder: "utshob/credentials/1", resource_type: "raw", overwrite: false, type: "authenticated" });
+    assert.equal(result.url, "");
+    assert.equal(result.deliveryType, "authenticated");
+    assert.equal(result.resourceType, "raw");
+  });
+
+  test("fetchPrivateFile downloads through a signed link that expires within a minute", async () => {
+    const asked = [];
+    globalThis.fetch = async (url) => {
+      asked.push(new URL(url));
+      return new Response("file bytes", { status: 200 });
+    };
+    const res = await fetchPrivateFile({ publicId: "utshob/credentials/1/f1", resourceType: "raw", deliveryType: "authenticated" });
+    assert.equal(await res.text(), "file bytes");
+    const url = asked[0];
+    assert.equal(url.hostname, "api.cloudinary.com");
+    assert.equal(url.pathname, "/v1_1/test-cloudinary_cloud_name/raw/download");
+    assert.equal(url.searchParams.get("type"), "authenticated");
+    assert.ok(url.searchParams.get("signature"));
+    const expires = Number(url.searchParams.get("expires_at"));
+    assert.ok(expires > Date.now() / 1000 && expires <= Date.now() / 1000 + 61);
+  });
+
+  test("fetchPrivateFile: 502 when Cloudinary fails, 503 without keys, and never logs the link", async () => {
+    globalThis.fetch = async () => new Response("no", { status: 404 });
+    await rejectsWith(fetchPrivateFile({ publicId: "utshob/credentials/1/f1" }), 502, "FILE_UNAVAILABLE");
+    globalThis.fetch = async () => { throw new Error("offline"); };
+    await rejectsWith(fetchPrivateFile({ publicId: "utshob/credentials/1/f1" }), 502, "FILE_UNAVAILABLE");
+    assert.equal(logged.length, 2);
+    assert.ok(logged.every((line) => !/https?:|signature|utshob\/credentials/.test(line)), logged.join(" | "));
+
+    delete process.env.CLOUDINARY_CLOUD_NAME;
+    await rejectsWith(fetchPrivateFile({ publicId: "x" }), 503, "UPLOAD_UNAVAILABLE");
+  });
+
+  test("deleteFile passes the delivery type for private files", async () => {
+    await deleteFile("utshob/credentials/1/f1", "raw", "authenticated");
+    assert.deepEqual(destroyed, [{ publicId: "utshob/credentials/1/f1", options: { resource_type: "raw", type: "authenticated" } }]);
   });
 });
 

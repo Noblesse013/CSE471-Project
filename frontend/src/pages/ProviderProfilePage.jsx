@@ -1,8 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../auth/auth-context.js'
+import MonthCalendar from '../components/MonthCalendar.jsx'
 import { api } from '../lib/api.js'
 import { CATEGORY_LABELS, CREDENTIAL_STYLES, SHIFT_LABELS, mapUrl, packageGuestsLabel, packagePriceLabel } from '../lib/providers.js'
+import { addMonths, todayInDhaka, useMonthAvailability } from '../lib/availability.js'
+import { formatTaka } from '../lib/events.js'
+import { CATEGORY_LABELS, CREDENTIAL_STYLES, SHIFT_LABELS, mapUrl } from '../lib/providers.js'
 
 // /providers/:id, the public vendor profile. Anyone can open approved vendors; an unapproved one
 // is visible only to its owner and admins (the API answers 404 for everyone else).
@@ -10,19 +14,17 @@ export default function ProviderProfilePage() {
   const { id } = useParams()
   const { user } = useAuth()
   const [provider, setProvider] = useState(null)
-  const [availability, setAvailability] = useState(null)
   const [loadError, setLoadError] = useState(null)
+  // Availability (#18): one month at a time, free/busy only. The profile still shows if it fails.
+  const thisMonth = todayInDhaka().slice(0, 7)
+  const [month, setMonth] = useState(thisMonth)
+  const { data: availability, loading: availabilityLoading, error: availabilityError } = useMonthAvailability(id, month)
 
   useEffect(() => {
     let active = true
     api(`/api/providers/${id}`).then(
       ({ data }) => active && setProvider(data),
       (error) => active && setLoadError(error),
-    )
-    // The next 30 days. The profile still shows if this fails.
-    api(`/api/providers/${id}/availability`).then(
-      ({ data }) => active && setAvailability(data),
-      () => active && setAvailability(null),
     )
     return () => { active = false }
   }, [id])
@@ -116,30 +118,30 @@ export default function ProviderProfilePage() {
 
           <section>
             <h2 className="text-lg font-semibold text-gray-900">Availability</h2>
-            {!availability ? (
+            {availabilityError ? (
               <p className="mt-2 text-sm text-gray-600">Availability isn&apos;t available right now.</p>
+            ) : !availability && availabilityLoading && month === thisMonth ? (
+              <p className="mt-2 text-sm text-gray-500">Loading…</p>
             ) : (
               <>
-                <ul className="mt-2 flex flex-wrap gap-2 text-sm">
+                {availability && <ul className="mt-2 flex flex-wrap gap-2 text-sm">
                   {availability.shifts.map((shift) => (
                     <li key={shift.name} className={`rounded-md px-3 py-1 ${shift.isAvailable ? 'bg-emerald-50 text-emerald-800' : 'bg-gray-100 text-gray-500 line-through'}`}>
                       {SHIFT_LABELS[shift.name] || shift.name} {shift.startTime}–{shift.endTime}
                     </li>
                   ))}
-                </ul>
-                <p className="mt-3 text-sm text-gray-600">Next 30 days (green = open, grey = closed):</p>
-                <ul className="mt-2 grid grid-cols-7 gap-1 sm:grid-cols-10" aria-label="Next 30 days">
-                  {availability.calendar.map((day) => (
-                    <li
-                      key={day.date}
-                      title={`${day.date}: ${day.available ? day.availableShifts.map((s) => SHIFT_LABELS[s] || s).join(', ') : 'closed'}`}
-                      className={`rounded px-1 py-1 text-center text-xs ${day.available ? 'bg-emerald-100 text-emerald-900' : 'bg-gray-200 text-gray-500'}`}
-                    >
-                      {Number(day.date.slice(8))}
-                      <span className="sr-only">{day.available ? ' open' : ' closed'}</span>
-                    </li>
-                  ))}
-                </ul>
+                </ul>}
+                <div className="mt-4 max-w-md rounded-lg border border-gray-200 bg-white p-4">
+                  <MonthCalendar
+                    month={month}
+                    onMonthChange={setMonth}
+                    minMonth={thisMonth}
+                    maxMonth={addMonths(thisMonth, 12)}
+                    calendar={availability && availability.calendar}
+                    today={availability ? availability.today : todayInDhaka()}
+                    loading={availabilityLoading}
+                  />
+                </div>
               </>
             )}
           </section>

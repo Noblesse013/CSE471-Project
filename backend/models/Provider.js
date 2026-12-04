@@ -9,6 +9,11 @@ const PRICING_TYPES = ["per_guest", "flat"];
 const SHIFT_NAMES = ["morning", "afternoon", "evening"];
 const CREDENTIAL_STATUSES = ["not_submitted", "pending", "approved", "rejected"];
 const DOCUMENT_TYPES = ["trade_license", "national_id", "tax_certificate", "food_safety_license", "venue_permit", "other"];
+// Every vendor needs these three before they can submit for review (#19).
+const REQUIRED_DOCUMENT_TYPES = ["trade_license", "tax_certificate", "food_safety_license"];
+// Credential files: PDF, JPG or PNG, at most 4 MB (Vercel refuses requests over about 4.5 MB).
+const CREDENTIAL_FILE_TYPES = ["application/pdf", "image/jpeg", "image/png"];
+const MAX_DOCUMENT_BYTES = 4 * 1024 * 1024;
 const NOTIFICATION_TYPES = ["credential", "package", "availability", "system"];
 const MAX_NOTIFICATIONS = 100;
 const MAX_PHOTOS = 6;
@@ -83,10 +88,20 @@ const notificationSchema = new mongoose.Schema({
   createdAt: { type: Date, required: true, default: Date.now }
 });
 
+// One business document. Since #19 the file is stored privately in Cloudinary ("authenticated"):
+// publicId and the fields after it locate it there. They and `url` are never sent to the browser;
+// the owner and admins open the file through GET /api/providers/:id/documents/:documentId/file.
+// `url` is only set on older documents that were submitted as links.
 const documentSchema = new mongoose.Schema({
   type: { type: String, enum: DOCUMENT_TYPES, required: true },
-  url: { type: String, required: true, trim: true, maxlength: 2000 },
+  url: { type: String, trim: true, maxlength: 2000, default: "" },
   fileName: { type: String, trim: true, maxlength: 200, default: "" },
+  publicId: { type: String, trim: true, maxlength: 300, default: "" },
+  resourceType: { type: String, enum: ["image", "raw"], default: "image" },
+  deliveryType: { type: String, enum: ["upload", "authenticated"], default: "authenticated" },
+  format: { type: String, trim: true, maxlength: 20, default: "" },
+  mimeType: { type: String, enum: [...CREDENTIAL_FILE_TYPES, ""], default: "" },
+  bytes: { type: Number, min: 0, default: 0 },
   uploadedAt: { type: Date, required: true, default: Date.now }
 });
 
@@ -154,6 +169,9 @@ Object.assign(module.exports, {
   SHIFT_NAMES,
   CREDENTIAL_STATUSES,
   DOCUMENT_TYPES,
+  REQUIRED_DOCUMENT_TYPES,
+  CREDENTIAL_FILE_TYPES,
+  MAX_DOCUMENT_BYTES,
   NOTIFICATION_TYPES,
   MAX_NOTIFICATIONS,
   MAX_PHOTOS,

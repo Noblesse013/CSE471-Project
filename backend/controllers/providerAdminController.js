@@ -1,28 +1,33 @@
+// The admin review queue (#20): vendors and coordinators waiting for verification, one list.
+// Routes need a logged-in admin (requireRole("admin") in routes/api/providerRoutes.js).
+// Every approve/reject goes through utils/verification.js (decideVerification), which keeps
+// User.status in step, logs the decision and notifies the person.
 const Provider = require("../models/Provider");
+const CoordinatorCredential = require("../models/CoordinatorCredential");
+const User = require("../models/User");
+const VerificationLog = require("../models/VerificationLog");
 const { ApiError } = require("../utils/apiResponse");
+const { decideVerification } = require("../utils/verification");
 const { helpers } = require("./providerController");
+const { coordinatorCredentialView } = require("./coordinatorCredentialController");
 
-const { bad, requireBody, optionalString, requireObjectId, findProvider } = helpers;
-const { CREDENTIAL_STATUSES, MAX_NOTIFICATIONS } = Provider;
+const { bad, requireBody, optionalString, requireObjectId, credentialView } = helpers;
+const { CREDENTIAL_STATUSES } = Provider;
+const TYPES = ["all", "vendor", "coordinator"];
 
-// Authentication middleware establishes this principal from server configuration.
-function requireAdmin(req, res, next) {
-  if (!req.principal) return next(new ApiError(401, "AUTH_REQUIRED", "A valid bearer token is required."));
-  if (req.principal.role !== "admin") return next(new ApiError(403, "ADMIN_ONLY", "Administrator access required."));
-  next();
-}
+const userSummary = (user) => (user ? { _id: user._id, name: user.name, email: user.email, status: user.status } : null);
 
-function reviewerName(req) {
-  return req.principal.id;
-}
-
-function credentialSummary(provider) {
+// One row of the queue. `id` is what the detail, approve and reject routes take.
+function vendorRow(provider, owner) {
   const { credential } = provider;
   return {
+    id: provider._id,
+    kind: "vendor",
     providerId: provider._id,
+    user: userSummary(owner),
     name: provider.name,
-    category: provider.category,
     email: provider.email,
+    category: provider.category,
     status: credential.status,
     documentsCount: credential.documents.length,
     submittedAt: credential.submittedAt,
@@ -30,87 +35,116 @@ function credentialSummary(provider) {
   };
 }
 
-function credentialDetail(provider) {
+function coordinatorRow(credential, user) {
   return {
-    provider: {
-      _id: provider._id,
-      name: provider.name,
-      category: provider.category,
-      email: provider.email,
-      phone: provider.phone,
-      location: provider.location,
-      isActive: provider.isActive
-    },
-    credential: provider.credential
+    id: credential._id,
+    kind: "coordinator",
+    user: userSummary(user),
+    name: user ? user.name : "",
+    email: user ? user.email : "",
+    coordinatorType: user ? user.coordinatorType : null,
+    status: credential.status,
+    documentsCount: 1,
+    submittedAt: credential.submittedAt,
+    reviewedAt: credential.reviewedAt
   };
 }
 
-// GET /api/admin/credentials?status=pending   (status=all lists every provider)
+// The decisions made about this account, newest first, with the admin's name.
+async function history(userId) {
+  const logs = await VerificationLog.find({ targetUser: userId }).sort({ decidedAt: -1 }).populate("admin", "name email");
+  return logs.map((log) => ({
+    _id: log._id,
+    decision: log.decision,
+    reason: log.reason,
+    previousStatus: log.previousStatus,
+    decidedAt: log.decidedAt,
+    admin: log.admin ? { _id: log.admin._id, name: log.admin.name } : null
+  }));
+}
+
+// :providerId is a Provider id (vendor) or a CoordinatorCredential id (coordinator), as in the queue.
+async function findTarget(id) {
+  requireObjectId(id, "id");
+  const provider = await Provider.findById(id);
+  if (provider) return { kind: "vendor", record: provider, user: await User.findById(provider.owner) };
+  const credential = await CoordinatorCredential.findById(id);
+  if (credential) return { kind: "coordinator", record: credential, user: await User.findById(credential.user) };
+  throw new ApiError(404, "PROVIDER_NOT_FOUND", "No vendor or coordinator with this id.");
+}
+
+async function detail({ kind, record, user }) {
+  const common = { id: record._id, kind, user: user ? user.toPublic() : null, history: user ? await history(user._id) : [] };
+  if (kind === "coordinator") return { ...common, credential: coordinatorCredentialView(record) };
+  return {
+    ...common,
+    provider: {
+      _id: record._id,
+      name: record.name,
+      category: record.category,
+      email: record.email,
+      phone: record.phone,
+      description: record.description,
+      location: record.location,
+      isActive: record.isActive,
+      createdAt: record.createdAt
+    },
+    // Documents without their storage fields; admins open files through fileUrl (#19).
+    credential: credentialView(record)
+  };
+}
+
+// GET /api/admin/credentials?status=pending&type=all   (status=all lists everyone; type=vendor|coordinator)
 async function listCredentials(req, res) {
   const status = req.query.status ?? "pending";
+  const type = req.query.type ?? "all";
   if (status !== "all" && !CREDENTIAL_STATUSES.includes(status)) {
     throw bad(`status must be one of: all, ${CREDENTIAL_STATUSES.join(", ")}.`);
   }
-  const filter = status === "all" ? {} : { "credential.status": status };
-  // Oldest submissions first, so the review queue is first-come, first-served.
-  const providers = await Provider.find(filter).sort({ "credential.submittedAt": 1, name: 1 });
-  const data = providers.map(credentialSummary);
-  res.json({ success: true, count: data.length, data });
-}
+  if (!TYPES.includes(type)) throw bad(`type must be one of: ${TYPES.join(", ")}.`);
 
-// GET /api/admin/credentials/:providerId
-async function getCredential(req, res) {
-  const provider = await findProvider(req.params.providerId);
-  res.json({ success: true, data: credentialDetail(provider) });
-}
-
-// Only a pending credential can be reviewed. The status check and the update happen in one
-// database operation, so two admins clicking at the same time cannot both review it.
-async function review(req, decision, extra, title, message) {
-  requireObjectId(req.params.providerId, "provider id");
-  const now = new Date();
-  const set = {
-    "credential.status": decision,
-    "credential.reviewedAt": now,
-    "credential.reviewedBy": reviewerName(req),
-    ...extra
-  };
-  const provider = await Provider.findOneAndUpdate(
-    { _id: req.params.providerId, "credential.status": "pending" },
-    {
-      $set: set,
-      $inc: { __v: 1 },
-      $push: { notifications: { $each: [{ type: "credential", title, message: message.slice(0, 1000), read: false, createdAt: now }], $slice: -MAX_NOTIFICATIONS } }
-    },
-    { new: true, runValidators: true }
-  );
-  if (!provider) {
-    const existing = await findProvider(req.params.providerId); // 404 if missing
-    throw new ApiError(
-      409,
-      "CREDENTIAL_NOT_PENDING",
-      `Only pending credentials can be reviewed. This one is ${existing.credential.status}.`
-    );
+  const rows = [];
+  if (type !== "coordinator") {
+    const providers = await Provider.find(status === "all" ? {} : { "credential.status": status });
+    const owners = await User.find({ _id: { $in: providers.map((p) => p.owner) } });
+    const byId = new Map(owners.map((u) => [String(u._id), u]));
+    rows.push(...providers.map((p) => vendorRow(p, byId.get(String(p.owner)))));
   }
-  return provider;
+  if (type !== "vendor" && status !== "not_submitted") {
+    const credentials = await CoordinatorCredential.find(status === "all" ? {} : { status });
+    const users = await User.find({ _id: { $in: credentials.map((c) => c.user) } });
+    const byId = new Map(users.map((u) => [String(u._id), u]));
+    rows.push(...credentials.map((c) => coordinatorRow(c, byId.get(String(c.user)))));
+  }
+  // Oldest submissions first, so the queue is first come, first served. Never submitted go last.
+  const time = (row) => (row.submittedAt ? new Date(row.submittedAt).getTime() : Infinity);
+  rows.sort((a, b) => time(a) - time(b) || a.name.localeCompare(b.name));
+  res.json({ success: true, count: rows.length, data: rows });
+}
+
+// GET /api/admin/credentials/:providerId   profile, documents (fileUrl) and decision history
+async function getCredential(req, res) {
+  res.json({ success: true, data: await detail(await findTarget(req.params.providerId)) });
+}
+
+async function decide(req, decision, reason) {
+  const target = await findTarget(req.params.providerId);
+  if (!target.user) throw new ApiError(409, "NOT_REVIEWABLE", "The account for this profile no longer exists.");
+  const { record } = await decideVerification(target.user, decision, reason, req.user);
+  return detail({ ...target, record, user: await User.findById(target.user._id) });
 }
 
 // POST /api/admin/credentials/:providerId/approve   body (optional): { note }
 async function approveCredential(req, res) {
   const body = req.body === undefined ? {} : requireBody(req);
   const note = optionalString(body, "note", { max: 1000 }) ?? "";
-  const provider = await review(req, "approved", { "credential.reviewNote": note, "credential.rejectionReason": "" },
-    "You are verified", note ? `Your documents were approved. Note: ${note}` : "Your documents were approved.");
-  res.json({ success: true, message: "Credential approved.", data: credentialDetail(provider) });
+  res.json({ success: true, message: "Credential approved.", data: await decide(req, "approved", note) });
 }
 
-// POST /api/admin/credentials/:providerId/reject   body: { reason }
+// POST /api/admin/credentials/:providerId/reject   body: { reason } (10 to 1000 characters)
 async function rejectCredential(req, res) {
-  const body = requireBody(req);
-  const reason = optionalString(body, "reason", { required: true, min: 10, max: 1000 });
-  const provider = await review(req, "rejected", { "credential.rejectionReason": reason, "credential.reviewNote": "" },
-    "Documents rejected", `Reason: ${reason} Please upload corrected documents.`);
-  res.json({ success: true, message: "Credential rejected.", data: credentialDetail(provider) });
+  const reason = optionalString(requireBody(req), "reason", { required: true, min: 10, max: 1000 });
+  res.json({ success: true, message: "Credential rejected.", data: await decide(req, "rejected", reason) });
 }
 
-module.exports = { requireAdmin, listCredentials, getCredential, approveCredential, rejectCredential };
+module.exports = { listCredentials, getCredential, approveCredential, rejectCredential };

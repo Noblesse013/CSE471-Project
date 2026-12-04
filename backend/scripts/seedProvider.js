@@ -4,6 +4,7 @@ const mongoose = require("mongoose");
 const Provider = require("../models/Provider");
 const User = require("../models/User");
 const { hashPassword } = require("../utils/password");
+const { addDays, todayInDhaka } = require("../utils/availability");
 
 // Every seeded vendor logs in with this password (same variable as `npm run seed`).
 const SEED_PASSWORD = process.env.SEED_USER_PASSWORD || "password123";
@@ -37,10 +38,9 @@ const IDS = {
 };
 
 // "YYYY-MM-DD", `days` from now in local time.
+// A day counted from today in Dhaka time, like every availability date (utils/availability.js, #18).
 function dateFromNow(now, days) {
-  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return addDays(todayInDhaka(now), days);
 }
 
 function buildSeedData(now = new Date(), passwordHash = "") {

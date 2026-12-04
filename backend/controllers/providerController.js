@@ -2,7 +2,16 @@ const mongoose = require("mongoose");
 const Provider = require("../models/Provider");
 const { ApiError } = require("../utils/apiResponse");
 const { canSeeEverything } = require("../middleware/providerAccess");
-const { uploadFile, deleteFile, IMAGE_TYPES } = require("../utils/upload");
+const { uploadFile, deleteFile, sendPrivateFile, IMAGE_TYPES } = require("../utils/upload");
+const { markForReview } = require("../utils/verification");
+const {
+  dayAvailability,
+  publicDay,
+  isValidDateString,
+  todayInDhaka: todayString,
+  addDays,
+  daysBetween
+} = require("../utils/availability");
 
 const {
   CATEGORIES,
@@ -11,6 +20,9 @@ const {
   SHIFT_NAMES,
   CREDENTIAL_STATUSES,
   DOCUMENT_TYPES,
+  REQUIRED_DOCUMENT_TYPES,
+  CREDENTIAL_FILE_TYPES,
+  MAX_DOCUMENT_BYTES,
   MAX_NOTIFICATIONS,
   MAX_PHOTOS,
   MAX_PACKAGE_PRICE,
@@ -75,30 +87,7 @@ function requireObjectId(value, field = "id") {
   return value;
 }
 
-// ---------- dates: calendar days are stored and compared as "YYYY-MM-DD" strings ----------
-
-function isValidDateString(value) {
-  if (typeof value !== "string" || !DATE_PATTERN.test(value)) return false;
-  const [y, m, d] = value.split("-").map(Number);
-  const date = new Date(Date.UTC(y, m - 1, d));
-  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
-}
-
-// Today in the server's local time zone, so "today" matches the calendar the provider sees.
-function todayString(now = new Date()) {
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
-
-function addDays(dateString, days) {
-  const [y, m, d] = dateString.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
-}
-
-function daysBetween(from, to) {
-  const toUtc = (s) => Date.UTC(...s.split("-").map((n, i) => (i === 1 ? Number(n) - 1 : Number(n))));
-  return Math.round((toUtc(to) - toUtc(from)) / 86400000);
-}
+// ---------- dates: "YYYY-MM-DD" in Dhaka time; the helpers are in utils/availability.js (#18) ----------
 
 function requireDate(value, field, { allowPast = false } = {}) {
   if (value === undefined || value === null || value === "") throw bad(`${field} is required (YYYY-MM-DD).`);
@@ -118,9 +107,37 @@ async function findProvider(id) {
   return provider;
 }
 
+// A credential document as the owner and admins see it (#19). The storage fields (url, publicId...)
+// are never sent: the file is opened through fileUrl, an API route with a login check.
+function documentView(provider, doc) {
+  return {
+    _id: doc._id,
+    type: doc.type,
+    fileName: doc.fileName,
+    mimeType: doc.mimeType,
+    bytes: doc.bytes,
+    uploadedAt: doc.uploadedAt,
+    fileUrl: doc.publicId ? `/api/providers/${provider._id}/documents/${doc._id}/file` : null
+  };
+}
+
+const missingDocuments = (provider) =>
+  REQUIRED_DOCUMENT_TYPES.filter((type) => !provider.credential.documents.some((d) => d.type === type));
+
+// The credential with safe documents and the required types still missing.
+function credentialView(provider) {
+  const data = provider.credential.toObject ? provider.credential.toObject() : { ...provider.credential };
+  return {
+    ...data,
+    documents: provider.credential.documents.map((doc) => documentView(provider, doc)),
+    missingDocuments: missingDocuments(provider)
+  };
+}
+
 // Notifications have their own endpoint, so they are left out of profile responses.
 function profileView(provider) {
   const data = provider.toObject({ versionKey: false });
+  data.credential = credentialView(provider);
   delete data.notifications;
   data.unreadNotifications = provider.notifications.filter((n) => !n.read).length;
   return data;
@@ -155,21 +172,6 @@ function rethrowDuplicateEmail(error) {
 
 const profileExists = () =>
   new ApiError(409, "PROFILE_EXISTS", "You already have a vendor profile. Edit it instead of creating a new one.");
-
-// Which shifts are open on a date, and why not if none are.
-function dayAvailability(provider, date, shiftName) {
-  const blackout = provider.blackoutDates.find((b) => b.date === date);
-  const openShifts = provider.shifts.filter((s) => s.isAvailable).map((s) => s.name);
-  if (blackout) return { available: false, reason: "DATE_BLACKED_OUT", note: blackout.reason, availableShifts: [] };
-  if (shiftName) {
-    return openShifts.includes(shiftName)
-      ? { available: true, availableShifts: [shiftName] }
-      : { available: false, reason: "SHIFT_UNAVAILABLE", availableShifts: openShifts };
-  }
-  return openShifts.length
-    ? { available: true, availableShifts: openShifts }
-    : { available: false, reason: "NO_SHIFT_AVAILABLE", availableShifts: [] };
-}
 
 // ---------- input parsers for profile fields ----------
 
@@ -349,41 +351,113 @@ async function updateProvider(req, res) {
   res.json({ success: true, message: "Provider updated.", data: profileView(provider) });
 }
 
-// POST /api/providers/:id/documents   body: { type, url, fileName }
-async function submitDocument(req, res) {
-  const body = requireBody(req);
-  if (!DOCUMENT_TYPES.includes(body.type)) throw bad(`type must be one of: ${DOCUMENT_TYPES.join(", ")}.`);
-  const url = optionalString(body, "url", { required: true, max: 2000 });
-  if (!/^https?:\/\/\S+$/i.test(url)) throw bad("url must start with http:// or https://.");
-  const fileName = optionalString(body, "fileName", { max: 200 }) ?? "";
+// "C:\fakepath\license.pdf" -> "license.pdf", without control characters, at most 200 characters.
+function cleanFileName(name, fallback) {
+  const base = String(name || "").split(/[\\/]/).pop().replace(/[\u0000-\u001f\u007f]/g, "").trim();
+  return (base || fallback).slice(0, 200);
+}
 
-  const provider = await findProvider(req.params.id);
-  if (provider.credential.status === "approved") {
-    throw new ApiError(409, "CREDENTIAL_ALREADY_APPROVED", "This provider is already verified. No new documents are needed.");
-  }
-  if (provider.credential.documents.some((d) => d.url === url)) {
-    throw new ApiError(409, "DOCUMENT_ALREADY_SUBMITTED", "This document was already submitted.");
-  }
-
-  const now = new Date();
-  const wasRejected = provider.credential.status === "rejected";
-  // Preserve first submissions/resubmissions, but reject a review racing this read.
-  provider.$where = { "credential.status": provider.credential.status };
-  provider.credential.documents.push({ type: body.type, url, fileName, uploadedAt: now });
+// Puts a credential back into the admin's queue.
+function markPending(provider, now) {
   provider.credential.status = "pending";
   provider.credential.submittedAt = now;
   provider.credential.reviewedAt = null;
   provider.credential.reviewedBy = null;
+  provider.credential.reviewNote = "";
   provider.credential.rejectionReason = "";
+}
+
+// POST /api/providers/:id/documents   multipart/form-data: "type" + one file in "file" (owner only)
+// PDF, JPG or PNG (checked from the file's bytes), at most 4 MB, stored privately in Cloudinary.
+// One document per type: uploading a type again replaces it and deletes the old file.
+// Changing a document of an approved provider sends it back to review: the credential and the
+// account (User.status, #20) both become pending. Otherwise nothing changes until the vendor presses
+// "Submit for review". A vendor can never make themselves approved.
+async function submitDocument(req, res) {
+  const type = isPlainObject(req.body) ? req.body.type : undefined;
+  if (!DOCUMENT_TYPES.includes(type)) throw bad(`type must be one of: ${DOCUMENT_TYPES.join(", ")}.`);
+  const provider = await findProvider(req.params.id);
+
+  const stored = await uploadFile(req.file, {
+    folder: `utshob/credentials/${provider._id}`,
+    allowedTypes: CREDENTIAL_FILE_TYPES,
+    maxBytes: MAX_DOCUMENT_BYTES,
+    privateFile: true
+  });
+  const now = new Date();
+  const status = provider.credential.status;
+  const old = provider.credential.documents.find((d) => d.type === type);
+  const oldFile = old && old.publicId ? { publicId: old.publicId, resourceType: old.resourceType, deliveryType: old.deliveryType } : null;
+
+  // Saves only if no admin reviewed the credential since it was read (otherwise 409).
+  provider.$where = { "credential.status": status };
+  if (old) old.deleteOne();
+  provider.credential.documents.push({
+    type,
+    fileName: cleanFileName(req.file.originalname, type),
+    publicId: stored.publicId,
+    resourceType: stored.resourceType,
+    deliveryType: stored.deliveryType,
+    format: stored.format,
+    mimeType: stored.type,
+    bytes: stored.bytes,
+    uploadedAt: now
+  });
+  if (status === "approved") {
+    markPending(provider, now);
+    notify(provider, "credential", "Documents changed", "You changed a document, so an admin will review your documents again.");
+  }
+  try {
+    await provider.save();
+  } catch (error) {
+    await deleteFile(stored.publicId, stored.resourceType, stored.deliveryType); // nothing points to it
+    throw error;
+  }
+  if (status === "approved") await markForReview(provider.owner);
+  if (oldFile) await deleteFile(oldFile.publicId, oldFile.resourceType, oldFile.deliveryType);
+
+  res.status(old ? 200 : 201).json({
+    success: true,
+    message: old ? "Document replaced." : "Document uploaded.",
+    data: credentialView(provider)
+  });
+}
+
+// POST /api/providers/:id/documents/submit   (owner only) needs every required document.
+// not_submitted or rejected -> pending, submittedAt = now, and User.status -> pending too (#20), so a
+// rejected vendor shows in the admin queue again. Only the admin's decision makes anyone active.
+async function submitForReview(req, res) {
+  const provider = await findProvider(req.params.id);
+  const { status } = provider.credential;
+  if (status === "pending") throw new ApiError(409, "CREDENTIAL_ALREADY_PENDING", "Your documents are already waiting for review.");
+  if (status === "approved") throw new ApiError(409, "CREDENTIAL_ALREADY_APPROVED", "You are already verified.");
+  const missing = missingDocuments(provider);
+  if (missing.length) throw new ApiError(409, "MISSING_DOCUMENTS", `Upload these documents first: ${missing.join(", ")}.`);
+
+  provider.$where = { "credential.status": status };
+  markPending(provider, new Date());
   notify(
     provider,
     "credential",
-    wasRejected ? "Documents resubmitted" : "Documents submitted",
+    status === "rejected" ? "Documents resubmitted" : "Documents submitted",
     "Your documents are waiting for admin review."
   );
   await provider.save();
+  await markForReview(provider.owner);
+  res.json({ success: true, message: "Documents submitted for review.", data: credentialView(provider) });
+}
 
-  res.status(201).json({ success: true, message: "Document submitted for review.", data: provider.credential });
+// GET /api/providers/:id/documents/:documentId/file   (owner vendor or admin only, see routes)
+// Streams the private file from Cloudinary. No file link is ever sent or logged.
+async function getDocumentFile(req, res) {
+  requireObjectId(req.params.documentId, "document id");
+  const provider = await findProvider(req.params.id);
+  const doc = provider.credential.documents.id(req.params.documentId);
+  if (!doc) throw new ApiError(404, "DOCUMENT_NOT_FOUND", "Document not found.");
+  if (!doc.publicId) {
+    throw new ApiError(404, "DOCUMENT_FILE_UNAVAILABLE", "This document was sent as a link before file uploads existed. Upload the file again.");
+  }
+  await sendPrivateFile(res, { ...doc.toObject(), fileName: doc.fileName || `${doc.type}.${doc.format || "file"}` });
 }
 
 // ================= Photos =================
@@ -615,7 +689,9 @@ async function checkCapacity(req, res) {
 
 // ================= Availability =================
 
-// GET /api/providers/:id/availability?from=2026-12-01&to=2026-12-31
+// GET /api/providers/:id/availability?from=2026-12-01&to=2026-12-31   (default: 30 days from today in Dhaka)
+// The owner and admins get everything, including blackout dates and their private reasons.
+// Hosts and visitors (approved providers only, see routes) get free/busy per day and the shift times.
 async function getAvailability(req, res) {
   const today = todayString();
   const from = req.query.from === undefined ? today : requireDate(req.query.from, "from", { allowPast: true });
@@ -624,18 +700,24 @@ async function getAvailability(req, res) {
   if (daysBetween(from, to) + 1 > MAX_CALENDAR_DAYS) throw bad(`The range can be at most ${MAX_CALENDAR_DAYS} days.`);
 
   const provider = await findProvider(req.params.id);
+  const full = canSeeEverything(req.user, provider);
   const calendar = [];
   for (let date = from; date <= to; date = addDays(date, 1)) {
     const day = dayAvailability(provider, date);
-    calendar.push({ date, available: day.available, reason: day.reason ?? null, availableShifts: day.availableShifts });
+    calendar.push(full ? { ...publicDay(date, day), reason: day.reason ?? null } : publicDay(date, day));
   }
 
+  if (!full) {
+    const shifts = provider.shifts.map(({ name, startTime, endTime, isAvailable }) => ({ name, startTime, endTime, isAvailable }));
+    return res.json({ success: true, data: { providerId: provider._id, from, to, today: todayString(), shifts, calendar } });
+  }
   res.json({
     success: true,
     data: {
       providerId: provider._id,
       from,
       to,
+      today: todayString(),
       shifts: provider.shifts,
       blackoutDates: provider.blackoutDates.filter((b) => b.date >= from && b.date <= to).sort((a, b) => a.date.localeCompare(b.date)),
       calendar
@@ -643,35 +725,45 @@ async function getAvailability(req, res) {
   });
 }
 
-// POST /api/providers/:id/availability/blackout-dates   body: { date, reason }
+// POST /api/providers/:id/availability/blackout-dates   body: { date, reason }   (owner only)
+// Marks a day busy. Blocking a day that is already blocked only updates its reason, so a day is
+// never in the list twice: 201 when added, 200 when it was already there. Past days are refused.
 async function addBlackoutDate(req, res) {
   const body = requireBody(req);
   const date = requireDate(body.date, "date");
   const reason = optionalString(body, "reason", { max: 200 }) ?? "";
   requireObjectId(req.params.id, "provider id");
 
-  // Atomic: two identical requests cannot both add the same date.
-  const provider = await Provider.findOneAndUpdate(
-    { _id: req.params.id, "blackoutDates.date": { $ne: date } },
-    { $push: { blackoutDates: { date, reason } }, $inc: { __v: 1 } },
-    { new: true, runValidators: true }
+  const options = { new: true, runValidators: true };
+  const updateExisting = () => Provider.findOneAndUpdate(
+    { _id: req.params.id, "blackoutDates.date": date },
+    { $set: { "blackoutDates.$.reason": reason }, $inc: { __v: 1 } },
+    options
   );
+  // Each step is atomic, so two clicks at once still leave the day in the list once.
+  let provider = await updateExisting();
+  let added = false;
   if (!provider) {
-    await findProvider(req.params.id); // 404 if the provider does not exist
-    throw new ApiError(409, "BLACKOUT_DATE_EXISTS", `${date} is already blacked out.`);
+    provider = await Provider.findOneAndUpdate(
+      { _id: req.params.id, "blackoutDates.date": { $ne: date } },
+      { $push: { blackoutDates: { date, reason } }, $inc: { __v: 1 } },
+      options
+    );
+    added = Boolean(provider);
+    if (!provider) provider = await updateExisting(); // another request added it a moment ago
   }
+  if (!provider) await findProvider(req.params.id); // 404 if the provider does not exist
 
-  res.status(201).json({
+  res.status(added ? 201 : 200).json({
     success: true,
-    message: "Blackout date added.",
+    message: added ? "Blackout date added." : "This day was already blocked; its reason was updated.",
     data: provider.blackoutDates.slice().sort((a, b) => a.date.localeCompare(b.date))
   });
 }
 
-// DELETE /api/providers/:id/availability/blackout-dates/:date
+// DELETE /api/providers/:id/availability/blackout-dates/:date   (owner only; not for past days)
 async function removeBlackoutDate(req, res) {
-  const { date } = req.params;
-  if (!isValidDateString(date)) throw bad("date must be a real date in YYYY-MM-DD format.");
+  const date = requireDate(req.params.date, "date");
   const provider = await findProvider(req.params.id);
   const index = provider.blackoutDates.findIndex((b) => b.date === date);
   if (index === -1) throw new ApiError(404, "BLACKOUT_DATE_NOT_FOUND", `${date} is not a blackout date.`);
@@ -681,7 +773,8 @@ async function removeBlackoutDate(req, res) {
   res.json({ success: true, message: "Blackout date removed.", data: provider.blackoutDates });
 }
 
-// PUT /api/providers/:id/availability/shifts/:shift   body: { startTime, endTime, isAvailable }
+// PUT /api/providers/:id/availability/shifts/:shift   body: { startTime, endTime, isAvailable }   (owner only)
+// Shift times repeat every day. The end must be after the start, and shifts must not overlap.
 async function updateShift(req, res) {
   const body = requireBody(req);
   const { shift: shiftName } = req.params;
@@ -801,6 +894,8 @@ module.exports = {
   getMyProvider,
   updateProvider: withRevisionRetry(updateProvider),
   submitDocument: withRevisionRetry(submitDocument, false),
+  submitForReview: withRevisionRetry(submitForReview, false),
+  getDocumentFile,
   addPhoto,
   removePhoto,
   listPackages,
@@ -830,6 +925,8 @@ module.exports = {
     findProvider,
     profileView,
     publicView,
+    credentialView,
+    cleanFileName,
     notify,
     dayAvailability,
     escapeRegex

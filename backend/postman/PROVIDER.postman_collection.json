@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "UTSHOB A03 - Providers",
-    "description": "Provider management, admin credential review, location search and provider matching. Run `npm run seed:provider:reset` first, start the server (`npm start`, port 1544), then send requests 01 -> 24 in order.",
+    "description": "Provider management, admin credential review, location search and provider matching. Run `npm run seed:provider:reset` first, start the server (`npm start`, port 1544), then send requests 01 -> 33 in order. Admin requests need an admin account (`npm run create-admin`) in the adminEmail / adminPassword variables.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -389,7 +389,8 @@
               "value": "{{availabilityTo}}"
             }
           ]
-        }
+        },
+        "description": "Hosts and visitors: free/busy per day and shift times only (approved vendors). Logged in as the owner or an admin: also blackout dates with their reasons. Dates are Dhaka days. (#18)"
       }
     },
     {
@@ -423,7 +424,8 @@
               "language": "json"
             }
           }
-        }
+        },
+        "description": "Owner only. 201 when added; 200 when the day was already blocked (only the reason changes). Past days are refused. (#18)"
       }
     },
     {
@@ -444,7 +446,8 @@
             "blackout-dates",
             "{{blackoutDate}}"
           ]
-        }
+        },
+        "description": "Owner only. Past days can't be unblocked. (#18)"
       }
     },
     {
@@ -479,7 +482,8 @@
               "language": "json"
             }
           }
-        }
+        },
+        "description": "Owner only. endTime must be after startTime; shifts must not overlap. (#18)"
       }
     },
     {
@@ -535,17 +539,45 @@
       }
     },
     {
-      "name": "19 Admin - list credentials",
+      "name": "19 Log in as admin",
       "request": {
-        "method": "GET",
+        "method": "POST",
         "header": [
           {
-            "key": "Authorization",
-            "value": "Bearer {{adminToken}}"
+            "key": "Content-Type",
+            "value": "application/json"
           }
         ],
         "url": {
-          "raw": "{{baseUrl}}/api/admin/credentials?status=pending",
+          "raw": "{{baseUrl}}/api/auth/login",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "auth",
+            "login"
+          ]
+        },
+        "description": "Admins are made with `npm run create-admin`. Put that email and password in the collection variables adminEmail / adminPassword (never commit them). Postman keeps the session cookie for the admin requests that follow.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "20 Admin - list credentials",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/credentials?status=pending&type=all",
           "host": [
             "{{baseUrl}}"
           ],
@@ -558,21 +590,21 @@
             {
               "key": "status",
               "value": "pending"
+            },
+            {
+              "key": "type",
+              "value": "all"
             }
           ]
-        }
+        },
+        "description": "Vendors and coordinators waiting for review (#20). type=vendor|coordinator|all. Use each row's id in the next requests."
       }
     },
     {
-      "name": "20 Admin - get credential",
+      "name": "21 Admin - get credential",
       "request": {
         "method": "GET",
-        "header": [
-          {
-            "key": "Authorization",
-            "value": "Bearer {{adminToken}}"
-          }
-        ],
+        "header": [],
         "url": {
           "raw": "{{baseUrl}}/api/admin/credentials/{{elysianId}}",
           "host": [
@@ -588,17 +620,13 @@
       }
     },
     {
-      "name": "21 Admin - approve credential",
+      "name": "22 Admin - approve credential",
       "request": {
         "method": "POST",
         "header": [
           {
             "key": "Content-Type",
             "value": "application/json"
-          },
-          {
-            "key": "Authorization",
-            "value": "Bearer {{adminToken}}"
           }
         ],
         "url": {
@@ -627,17 +655,13 @@
       }
     },
     {
-      "name": "22 Admin - reject credential",
+      "name": "23 Admin - reject credential",
       "request": {
         "method": "POST",
         "header": [
           {
             "key": "Content-Type",
             "value": "application/json"
-          },
-          {
-            "key": "Authorization",
-            "value": "Bearer {{adminToken}}"
           }
         ],
         "url": {
@@ -665,7 +689,7 @@
       }
     },
     {
-      "name": "23 Location search (Nominatim)",
+      "name": "24 Location search (Nominatim)",
       "request": {
         "method": "GET",
         "header": [],
@@ -693,7 +717,7 @@
       }
     },
     {
-      "name": "24 Search matching providers",
+      "name": "25 Search matching providers",
       "request": {
         "method": "GET",
         "header": [],
@@ -725,6 +749,264 @@
               "value": "true"
             }
           ]
+        }
+      }
+    },
+    {
+      "name": "26 Coordinator - register (logs in)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/auth/register",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "auth",
+            "register"
+          ]
+        },
+        "description": "A new orphanage coordinator. Saves its email for the login request below.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Hope Orphanage\",\n  \"email\": \"hope{{$timestamp}}@example.com\",\n  \"password\": \"coordinator pass 123\",\n  \"confirmPassword\": \"coordinator pass 123\",\n  \"role\": \"coordinator\",\n  \"coordinatorType\": \"orphanage\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const json = pm.response.json();",
+              "if (json.success) pm.collectionVariables.set(\"coordinatorEmail\", json.data.user.email);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "27 Coordinator - upload proof",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/coordinator/credential",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "coordinator",
+            "credential"
+          ]
+        },
+        "description": "multipart/form-data: proofType (orphanage_registration or organization_letter) + a PDF/JPG/PNG up to 4 MB in `file`. Choose the file in the Body tab. Saves the queue id into {{coordinatorCredentialId}}.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "proofType",
+              "value": "orphanage_registration",
+              "type": "text"
+            },
+            {
+              "key": "file",
+              "type": "file",
+              "src": []
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const json = pm.response.json();",
+              "if (json.success) pm.collectionVariables.set(\"coordinatorCredentialId\", json.data._id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "28 Coordinator - my proof and status",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/coordinator/credential",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "coordinator",
+            "credential"
+          ]
+        }
+      }
+    },
+    {
+      "name": "29 Log in as admin (again)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/auth/login",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "auth",
+            "login"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "30 Admin - approve coordinator",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/credentials/{{coordinatorCredentialId}}/approve",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "admin",
+            "credentials",
+            "{{coordinatorCredentialId}}",
+            "approve"
+          ]
+        },
+        "description": "Both the coordinator's proof and their account become approved/active; the decision is logged and the coordinator is notified.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"note\": \"Registration certificate checked.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "31 Coordinator - log in",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/auth/login",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "auth",
+            "login"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{coordinatorEmail}}\",\n  \"password\": \"coordinator pass 123\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "32 My notifications (bell)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/notifications",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "notifications"
+          ]
+        },
+        "description": "The logged-in user's own notifications, newest first, with unreadCount."
+      }
+    },
+    {
+      "name": "33 Mark all my notifications read",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/notifications/read",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "notifications",
+            "read"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"all\": true\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
         }
       }
     }
@@ -779,9 +1061,20 @@
       "value": "2026-11-30"
     },
     {
-      "key": "adminToken",
-      "value": "",
-      "type": "string"
+      "key": "adminEmail",
+      "value": ""
+    },
+    {
+      "key": "adminPassword",
+      "value": ""
+    },
+    {
+      "key": "coordinatorEmail",
+      "value": ""
+    },
+    {
+      "key": "coordinatorCredentialId",
+      "value": ""
     }
   ]
 }

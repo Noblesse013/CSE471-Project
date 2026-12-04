@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import ConfirmDialog from '../components/ConfirmDialog.jsx'
+import EventStatusActions from '../components/EventStatusActions.jsx'
+import InvitationPanel from '../components/InvitationPanel.jsx'
 import { DietarySummaryCard, MenuDiets } from '../components/DietarySection.jsx'
+import MenuBudget from '../components/MenuBudget.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
 import { useDietaryTags } from '../lib/dietaryTags.js'
@@ -15,12 +18,19 @@ export default function EventDetailsPage() {
   const [loadError, setLoadError] = useState(null)
   const [notice, setNotice] = useState(location.state && location.state.notice)
   const [foodPlan, setFoodPlan] = useState(null)
+  // The invitation link only comes with GET /api/events/:id (owner only), so it's kept apart from
+  // `event`, which other actions replace with their own responses.
+  const [sharePath, setSharePath] = useState(null)
   const diets = useDietaryTags()
 
   useEffect(() => {
     let active = true
     api(`/api/events/${id}`).then(
-      ({ data }) => active && setEvent(data),
+      ({ data }) => {
+        if (!active) return
+        setEvent(data)
+        setSharePath(data.sharePath || null)
+      },
       (error) => active && setLoadError(error),
     )
     return () => { active = false }
@@ -80,6 +90,7 @@ export default function EventDetailsPage() {
           <p className="mt-1 text-gray-600">{EVENT_TYPE_LABELS[event.eventType] || event.eventType}</p>
         </div>
         <div className="flex flex-wrap gap-3">
+          <EventStatusActions event={event} onChanged={(updated, message) => { setEvent(updated); setNotice(message) }} />
           {event.status === 'completed' && (
             <Link
               to={`/food/new?eventId=${id}`}
@@ -112,8 +123,20 @@ export default function EventDetailsPage() {
         <Detail label="Created">{formatDhaka(event.createdAt, { dateStyle: 'medium', timeStyle: 'short' })}</Detail>
       </dl>
 
+      <InvitationPanel
+        event={event}
+        sharePath={sharePath}
+        locked={locked}
+        onLinkChanged={(path, message) => { setSharePath(path); setNotice(message) }}
+      />
+
       <section className="mt-8" aria-labelledby="rsvp-heading">
-        <h2 id="rsvp-heading" className="text-lg font-semibold text-gray-900">Replies</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="rsvp-heading" className="text-lg font-semibold text-gray-900">Replies</h2>
+          <Link to={`/events/${id}/guests`} className="text-sm font-medium text-emerald-700 hover:underline">
+            Guest list ({rsvp.replies}) →
+          </Link>
+        </div>
         <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Count label="Coming" value={rsvp.attending} />
           <Count label="Maybe" value={rsvp.maybe} />
@@ -136,6 +159,12 @@ export default function EventDetailsPage() {
           </div>
         </section>
       )}
+
+      <MenuBudget
+        event={event}
+        locked={locked}
+        onSaved={(updated, message) => { setEvent(updated); setNotice(message) }}
+      />
 
       <DietarySummaryCard summary={event.dietarySummary} hasMenu={event.menu.length > 0} />
       <MenuDiets
