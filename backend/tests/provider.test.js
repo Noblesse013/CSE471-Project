@@ -136,11 +136,65 @@ before(async () => {
   KEEP_USERS.push(ADMIN_USER_ID, (await User.findOne({ role: "host" }))._id);
 });
 
+// Cloudinary is never called: upload_stream and destroy are replaced in beforeEach and record
+// their calls in `cloud`. Downloads go through fetch, which blockNetwork() or a test replaces.
+const { v2: cloudinary } = require("cloudinary");
+const realUploader = { ...cloudinary.uploader };
+const CLOUD_KEYS = ["CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"];
+const savedCloudEnv = Object.fromEntries(CLOUD_KEYS.map((key) => [key, process.env[key]]));
+const cloud = { uploads: [], destroyed: [] };
+function stubCloudinary() {
+  cloud.uploads = [];
+  cloud.destroyed = [];
+  for (const key of CLOUD_KEYS) process.env[key] = "test";
+  cloudinary.uploader.upload_stream = (options, callback) => ({
+    end() {
+      cloud.uploads.push(options);
+      const prefix = options.folder.startsWith("utshob/credentials") ? "f" : "p";
+      const publicId = `${options.folder}/${prefix}${cloud.uploads.length}`;
+      setImmediate(() => callback(null, { secure_url: `https://res.cloudinary.com/demo/${publicId}`, public_id: publicId }));
+    }
+  });
+  cloudinary.uploader.destroy = async (publicId, options) => { cloud.destroyed.push({ publicId, options }); };
+}
+
+// Small files that start with each type's real first bytes.
+const fileOf = (head, size = 200) => Buffer.concat([Buffer.from(head), Buffer.alloc(size)]);
+const JPG = fileOf([0xff, 0xd8, 0xff, 0xe0]);
+const PNG = fileOf([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const PDF = fileOf([...Buffer.from("%PDF-1.7\n")]);
+const WEBP = fileOf([...Buffer.from("RIFF"), 0, 0, 0, 0, ...Buffer.from("WEBP")]);
+const GIF = fileOf([...Buffer.from("GIF89a")]);
+const EXE = fileOf([...Buffer.from("MZ"), 0x90, 0x00]); // a Windows program
+
+// Sends text fields and one file as multipart/form-data, as the browser's FormData does.
+async function sendForm(path, { fields = {}, field, bytes, type, name, cookie }) {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields)) if (value !== undefined) form.append(key, value);
+  if (bytes) form.append(field, new Blob([bytes], { type }), name);
+  const res = await realFetch(`${base}${path}`, {
+    method: "POST",
+    body: form,
+    headers: cookie ? { Cookie: `${COOKIE_NAME}=${cookie}` } : {}
+  });
+  return { status: res.status, body: await res.json() };
+}
+
+// Uploads a credential document as the provider's owner (or `cookie`; null = logged out).
+function uploadDocument(id, type, bytes, { cookie = OWNER_COOKIE[id] || COOKIES.GRAND_HALL, type: mime = "application/pdf", name = "document.pdf" } = {}) {
+  return sendForm(`/api/providers/${id}/documents`, { fields: { type }, field: "file", bytes, type: mime, name, cookie });
+}
+
 const ADMIN_USER_ID = new mongoose.Types.ObjectId();
 const KEEP_USERS = Object.values(IDS.users);
 
 after(async () => {
   globalThis.fetch = realFetch;
+  Object.assign(cloudinary.uploader, realUploader);
+  for (const key of CLOUD_KEYS) {
+    if (savedCloudEnv[key] === undefined) delete process.env[key];
+    else process.env[key] = savedCloudEnv[key];
+  }
   if (server) server.close();
   await mongoose.disconnect();
   if (mongod) await mongod.stop();
@@ -148,6 +202,7 @@ after(async () => {
 
 beforeEach(async () => {
   blockNetwork();
+  stubCloudinary();
   clearLocationCache();
   await Provider.deleteMany({});
   // Vendor accounts a test registered go too; the seeded ones, the admin and the host stay logged in.
@@ -325,7 +380,8 @@ describe("vendor accounts and ownership (#16)", () => {
     const gh = `/api/providers/${PR.GRAND_HALL}`;
     const writes = [
       ["PUT", gh, { name: "Hijacked" }],
-      ["POST", `${gh}/documents`, { type: "other", url: "https://files.example.com/x.pdf" }],
+      ["POST", `${gh}/documents`, { type: "other" }],
+      ["POST", `${gh}/documents/submit`],
       ["POST", `${gh}/packages`, { name: "Hijack", pricingType: "flat", price: 1 }],
       ["PUT", `${gh}/packages/${PK.GH_GOLD}`, { price: 1 }],
       ["DELETE", `${gh}/packages/${PK.GH_GOLD}`],
@@ -403,52 +459,9 @@ describe("vendor accounts and ownership (#16)", () => {
 });
 
 describe("profile photos (#16)", () => {
-  const { v2: cloudinary } = require("cloudinary");
-  const realUploader = { ...cloudinary.uploader };
-  const KEYS = ["CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"];
-  const savedEnv = {};
-  const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200)]);
-  const GIF = Buffer.concat([Buffer.from("GIF89a"), Buffer.alloc(200)]);
-  let uploads;
-  let destroyed;
 
-  // Never calls Cloudinary: upload_stream and destroy are replaced and record their calls.
-  beforeEach(() => {
-    uploads = [];
-    destroyed = [];
-    for (const key of KEYS) {
-      savedEnv[key] = process.env[key];
-      process.env[key] = "test";
-    }
-    cloudinary.uploader.upload_stream = (options, callback) => ({
-      end() {
-        uploads.push(options);
-        const publicId = `${options.folder}/p${uploads.length}`;
-        setImmediate(() => callback(null, { secure_url: `https://res.cloudinary.com/demo/${publicId}.jpg`, public_id: publicId }));
-      }
-    });
-    cloudinary.uploader.destroy = async (publicId) => { destroyed.push(publicId); };
-  });
-
-  afterEach(() => {
-    Object.assign(cloudinary.uploader, realUploader);
-    for (const key of KEYS) {
-      if (savedEnv[key] === undefined) delete process.env[key];
-      else process.env[key] = savedEnv[key];
-    }
-  });
-
-  // Sends one file as multipart/form-data, as the browser's FormData does.
-  async function upload(id, bytes, { cookie = OWNER_COOKIE[id], field = "photo", type = "image/jpeg", name = "photo.jpg" } = {}) {
-    const form = new FormData();
-    if (bytes) form.append(field, new Blob([bytes], { type }), name);
-    const res = await realFetch(`${base}/api/providers/${id}/photos`, {
-      method: "POST",
-      body: form,
-      headers: cookie ? { Cookie: `${COOKIE_NAME}=${cookie}` } : {}
-    });
-    return { status: res.status, body: await res.json() };
-  }
+  const upload = (id, bytes, { cookie = OWNER_COOKIE[id], field = "photo", type = "image/jpeg", name = "photo.jpg" } = {}) =>
+    sendForm(`/api/providers/${id}/photos`, { field, bytes, type, name, cookie });
 
   test("the owner adds JPG photos (max 6) and they show on the public profile", async () => {
     const first = await upload(PR.GRAND_HALL, JPG);
@@ -456,13 +469,13 @@ describe("profile photos (#16)", () => {
     assert.equal(first.body.data.length, 1);
     assert.match(first.body.data[0].url, /^https:\/\/res\.cloudinary\.com\//);
     assert.ok(first.body.data[0].publicId && first.body.data[0]._id);
-    assert.equal(uploads[0].folder, `utshob/vendors/${PR.GRAND_HALL}`);
+    assert.equal(cloud.uploads[0].folder, `utshob/vendors/${PR.GRAND_HALL}`);
 
     for (let i = 2; i <= 6; i++) assert.equal((await upload(PR.GRAND_HALL, JPG)).status, 201);
     const seventh = await upload(PR.GRAND_HALL, JPG);
     assert.equal(seventh.status, 409);
     assert.equal(seventh.body.error.code, "TOO_MANY_PHOTOS");
-    assert.equal(uploads.length, 6, "a full profile never sends the 7th file to Cloudinary");
+    assert.equal(cloud.uploads.length, 6, "a full profile never sends the 7th file to Cloudinary");
 
     const pub = await api("GET", `/api/providers/${PR.GRAND_HALL}`);
     assert.equal(pub.body.data.photos.length, 6);
@@ -473,7 +486,8 @@ describe("profile photos (#16)", () => {
     const results = await Promise.all([upload(PR.GRAND_HALL, JPG), upload(PR.GRAND_HALL, JPG)]);
     assert.deepEqual(results.map((r) => r.status).sort(), [201, 409]);
     assert.equal((await Provider.findById(PR.GRAND_HALL)).photos.length, 6);
-    assert.equal(destroyed.length, 1, "the losing upload is removed from Cloudinary again");
+    // The loser is refused before uploading, or (if both got past the first check) its file is deleted.
+    assert.equal(cloud.destroyed.length, cloud.uploads.length - 6, "every upload that was not kept is removed from Cloudinary");
   });
 
   test("only the owner, and only JPG/PNG/WebP up to 2 MB", async () => {
@@ -493,7 +507,7 @@ describe("profile photos (#16)", () => {
     assert.equal(big.status, 413);
     assert.equal(big.body.error.code, "FILE_TOO_LARGE");
     assert.equal((await upload(PR.GRAND_HALL, JPG, { field: "image" })).body.error.code, "INVALID_UPLOAD");
-    assert.equal(uploads.length, 0);
+    assert.equal(cloud.uploads.length, 0);
     assert.equal((await Provider.findById(PR.GRAND_HALL)).photos.length, 0);
   });
 
@@ -513,7 +527,7 @@ describe("profile photos (#16)", () => {
     const ok = await ownerApi("DELETE", path);
     assert.equal(ok.status, 200);
     assert.deepEqual(ok.body.data, []);
-    assert.deepEqual(destroyed, [added.publicId]);
+    assert.deepEqual(cloud.destroyed.map((d) => d.publicId), [added.publicId]);
     const again = await ownerApi("DELETE", path);
     assert.equal(again.status, 404);
     assert.equal(again.body.error.code, "PHOTO_NOT_FOUND");
@@ -527,32 +541,184 @@ describe("profile photos (#16)", () => {
   });
 });
 
-describe("credential documents", () => {
-  const doc = { type: "trade_license", url: "https://files.example.com/new/license.pdf", fileName: "license.pdf" };
+describe("credential documents (#19)", () => {
+  const docs = (id) => `/api/providers/${id}/documents`;
+  const submit = (id, cookie = OWNER_COOKIE[id]) => api("POST", `${docs(id)}/submit`, undefined, { cookie });
+  // Answers Cloudinary's signed download with these bytes, and records the links it was asked for.
+  function serveFiles(bytes = PDF) {
+    const asked = [];
+    globalThis.fetch = async (url) => {
+      asked.push(String(url));
+      return new Response(bytes, { status: 200, headers: { "content-length": String(bytes.length) } });
+    };
+    return asked;
+  }
+  // Fails if anything in a response looks like a storage link or id.
+  function assertNoLinks(body) {
+    const text = JSON.stringify(body);
+    assert.ok(!/cloudinary|res\.cloudinary|files\.example\.com|"url"|"publicId"/.test(text), `leaked a link in ${text.slice(0, 200)}`);
+  }
 
-  test("submitting a document moves the credential to pending and notifies the provider", async () => {
+  test("the owner uploads the three required documents privately, then submits for review", async () => {
     const created = await newProvider();
     const id = created.body.data._id;
-    const res = await ownerApi("POST", `/api/providers/${id}/documents`, doc);
-    assert.equal(res.status, 201);
+    const userBefore = await User.findById(created.body.data.owner);
+
+    for (const type of ["trade_license", "tax_certificate"]) {
+      const res = await uploadDocument(id, type, PDF);
+      assert.equal(res.status, 201);
+      assertNoLinks(res.body);
+    }
+    assert.equal(cloud.uploads.length, 2);
+    assert.deepEqual(cloud.uploads[0], { folder: `utshob/credentials/${id}`, resource_type: "raw", overwrite: false, type: "authenticated" });
+
+    const early = await submit(id);
+    assert.equal(early.status, 409);
+    assert.equal(early.body.error.code, "MISSING_DOCUMENTS");
+    assert.match(early.body.error.message, /food_safety_license/);
+
+    const last = await uploadDocument(id, "food_safety_license", JPG, { name: "C:\\fakepath\\health.jpg", type: "image/jpeg" });
+    assert.equal(last.body.data.status, "not_submitted", "uploading alone does not submit");
+    assert.deepEqual(last.body.data.missingDocuments, []);
+    const health = last.body.data.documents.find((d) => d.type === "food_safety_license");
+    assert.equal(health.fileName, "health.jpg");
+    assert.equal(health.mimeType, "image/jpeg");
+    assert.equal(health.fileUrl, `/api/providers/${id}/documents/${health._id}/file`);
+
+    const res = await submit(id);
+    assert.equal(res.status, 200);
     assert.equal(res.body.data.status, "pending");
-    assert.equal(res.body.data.documents.length, 1);
+    assert.ok(res.body.data.submittedAt);
+    assertNoLinks(res.body);
+    assert.equal((await submit(id)).body.error.code, "CREDENTIAL_ALREADY_PENDING");
     const notes = await ownerApi("GET", `/api/providers/${id}/notifications`);
     assert.ok(notes.body.data.some((n) => n.title === "Documents submitted"));
+
+    const userAfter = await User.findById(created.body.data.owner);
+    assert.equal(userAfter.status, userBefore.status, "submitting never changes User.status");
+    assertNoLinks((await api("GET", "/api/providers/me", undefined, { cookie: created.cookie })).body);
+    assertNoLinks((await admin("GET", `/api/admin/credentials/${id}`)).body);
   });
 
-  test("validates input, blocks duplicates and already-approved providers", async () => {
-    assert.equal((await ownerApi("POST", `/api/providers/${PR.ELYSIAN}/documents`, { ...doc, type: "selfie" })).status, 400);
-    assert.equal((await ownerApi("POST", `/api/providers/${PR.ELYSIAN}/documents`, { ...doc, url: "ftp://x" })).status, 400);
-    assert.equal((await ownerApi("POST", `/api/providers/${MISSING_ID}/documents`, doc)).status, 404);
+  test("only the owner uploads or submits: logged out 401, host and other vendor 403", async () => {
+    for (const cookie of [null, COOKIES.host, COOKIES.SPICE_GARDEN, COOKIES.admin]) {
+      const res = await uploadDocument(PR.ELYSIAN, "tax_certificate", PDF, { cookie });
+      assert.equal(res.status, cookie ? 403 : 401);
+      assert.equal((await submit(PR.ELYSIAN, cookie)).status, cookie ? 403 : 401);
+    }
+    assert.equal(cloud.uploads.length, 0);
+  });
 
-    const dup = await ownerApi("POST", `/api/providers/${PR.ELYSIAN}/documents`, { ...doc, url: "https://files.example.com/elysian/trade-license.pdf" });
-    assert.equal(dup.status, 409);
-    assert.equal(dup.body.error.code, "DOCUMENT_ALREADY_SUBMITTED");
+  test("checks the type from the file's content and the 4 MB limit on the server", async () => {
+    const send = (bytes, options) => uploadDocument(PR.ELYSIAN, "tax_certificate", bytes, options);
+    const exe = await send(EXE, { name: "tax.pdf", type: "application/pdf" });
+    assert.equal(exe.status, 400);
+    assert.equal(exe.body.error.code, "FILE_TYPE_NOT_ALLOWED", "a Windows program renamed .pdf is refused");
+    assert.equal((await send(WEBP, { name: "tax.webp", type: "image/webp" })).body.error.code, "FILE_TYPE_NOT_ALLOWED");
 
-    const approved = await ownerApi("POST", `/api/providers/${PR.GRAND_HALL}/documents`, doc);
-    assert.equal(approved.status, 409);
-    assert.equal(approved.body.error.code, "CREDENTIAL_ALREADY_APPROVED");
+    const tooBig = await send(Buffer.concat([PDF, Buffer.alloc(4 * 1024 * 1024)]));
+    assert.equal(tooBig.status, 413);
+    assert.equal(tooBig.body.error.code, "FILE_TOO_LARGE");
+    assert.equal((await send(Buffer.concat([PDF, Buffer.alloc(4 * 1024 * 1024 - PDF.length)]))).status, 201, "exactly 4 MB is fine");
+
+    assert.equal((await send(null)).body.error.code, "FILE_REQUIRED");
+    assert.equal((await uploadDocument(PR.ELYSIAN, "selfie", PDF)).status, 400);
+    assert.equal((await uploadDocument(PR.ELYSIAN, undefined, PDF)).status, 400);
+    assert.equal((await uploadDocument(MISSING_ID, "tax_certificate", PDF, { cookie: COOKIES.ELYSIAN })).status, 404);
+    assert.equal(cloud.uploads.length, 1);
+  });
+
+  test("replacing a document deletes the old file and keeps one per type", async () => {
+    const first = (await uploadDocument(PR.ELYSIAN, "tax_certificate", PDF)).body.data.documents.find((d) => d.type === "tax_certificate");
+    const oldPublicId = (await Provider.findById(PR.ELYSIAN)).credential.documents.id(first._id).publicId;
+    const replaced = await uploadDocument(PR.ELYSIAN, "tax_certificate", PNG, { name: "tax-v2.png", type: "image/png" });
+    assert.equal(replaced.status, 200);
+    assert.equal(replaced.body.message, "Document replaced.");
+    const taxDocs = replaced.body.data.documents.filter((d) => d.type === "tax_certificate");
+    assert.equal(taxDocs.length, 1);
+    assert.equal(taxDocs[0].fileName, "tax-v2.png");
+    assert.deepEqual(cloud.destroyed, [{ publicId: oldPublicId, options: { resource_type: "raw", type: "authenticated" } }]);
+  });
+
+  test("changing a document after approval goes back to pending; the account status stays", async () => {
+    const res = await uploadDocument(PR.GRAND_HALL, "trade_license", PDF);
+    assert.equal(res.status, 201);
+    assert.equal(res.body.data.status, "pending");
+    assert.equal(res.body.data.reviewedAt, null);
+    assert.equal(res.body.data.reviewedBy, null);
+    assert.equal((await User.findById(IDS.users.GRAND_HALL)).status, "active", "only the admin's decision (#20) changes it");
+    const notes = await ownerApi("GET", `/api/providers/${PR.GRAND_HALL}/notifications?unread=true`);
+    assert.ok(notes.body.data.some((n) => n.title === "Documents changed"));
+    assert.equal((await admin("POST", `/api/admin/credentials/${PR.GRAND_HALL}/approve`)).status, 200, "it is back in the review queue");
+  });
+
+  test("files open only for the owner and admins, streamed through the API with no link", async () => {
+    const uploaded = (await uploadDocument(PR.ELYSIAN, "tax_certificate", PDF, { name: "tax.pdf" })).body.data.documents.find((d) => d.type === "tax_certificate");
+    const asked = serveFiles(PDF);
+    const open = (cookie) => realFetch(`${base}${uploaded.fileUrl}`, { headers: cookie ? { Cookie: `${COOKIE_NAME}=${cookie}` } : {} });
+
+    assert.equal((await open(null)).status, 401);
+    assert.equal((await open(COOKIES.host)).status, 403);
+    assert.equal((await open(COOKIES.GRAND_HALL)).status, 403, "another vendor");
+    assert.equal(asked.length, 0, "Cloudinary is only asked after the login check");
+
+    for (const who of ["ELYSIAN", "admin"]) {
+      const res = await open(COOKIES[who]);
+      assert.equal(res.status, 200, who);
+      assert.equal(res.headers.get("content-type"), "application/pdf");
+      assert.equal(res.headers.get("cache-control"), "private, no-store");
+      assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+      assert.match(res.headers.get("content-disposition"), /^inline; filename="tax\.pdf"/);
+      assert.ok(Buffer.from(await res.arrayBuffer()).equals(PDF));
+    }
+    assert.equal(asked.length, 2);
+    assert.match(asked[0], /^https:\/\/api\.cloudinary\.com\/v1_1\/test\/raw\/download\?.*type=authenticated/);
+    assert.match(asked[0], /signature=/);
+
+    // Older documents were only links: there is no private file to open.
+    const legacy = (await Provider.findById(PR.ELYSIAN)).credential.documents.find((d) => d.type === "trade_license");
+    const old = await as("ELYSIAN")("GET", `${docs(PR.ELYSIAN)}/${legacy._id}/file`);
+    assert.equal(old.status, 404);
+    assert.equal(old.body.error.code, "DOCUMENT_FILE_UNAVAILABLE");
+    assertNoLinks(old.body);
+    assert.equal((await as("ELYSIAN")("GET", `${docs(PR.ELYSIAN)}/${MISSING_ID}/file`)).body.error.code, "DOCUMENT_NOT_FOUND");
+    assert.equal((await as("ELYSIAN")("GET", `${docs(PR.ELYSIAN)}/abc/file`)).status, 400);
+
+    globalThis.fetch = async () => new Response("nope", { status: 404 });
+    const down = await open(COOKIES.ELYSIAN);
+    assert.equal(down.status, 502);
+    assert.equal((await down.json()).error.code, "FILE_UNAVAILABLE");
+  });
+
+  test("a rejected vendor replaces a document and resubmits; a failed save removes the new file", async () => {
+    await admin("POST", `/api/admin/credentials/${PR.ELYSIAN}/reject`, { reason: "The trade license photo is blurry." });
+    assert.equal((await submit(PR.ELYSIAN)).body.error.code, "MISSING_DOCUMENTS");
+    for (const type of ["trade_license", "tax_certificate", "food_safety_license"]) await uploadDocument(PR.ELYSIAN, type, PDF);
+    const res = await submit(PR.ELYSIAN);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.status, "pending");
+    assert.equal(res.body.data.rejectionReason, "");
+
+    // The admin approves while a replacement is being saved: the upload loses and its file is deleted.
+    const original = Provider.prototype.save;
+    let intercepted = false;
+    Provider.prototype.save = async function (...args) {
+      if (!intercepted) {
+        intercepted = true;
+        assert.equal((await admin("POST", `/api/admin/credentials/${PR.ELYSIAN}/approve`)).status, 200);
+      }
+      return original.apply(this, args);
+    };
+    try {
+      const before = cloud.uploads.length;
+      const raced = await uploadDocument(PR.ELYSIAN, "other", PDF);
+      assert.equal(raced.status, 409);
+      assert.equal(cloud.uploads.length, before + 1);
+      assert.equal(cloud.destroyed.at(-1).publicId, `utshob/credentials/${PR.ELYSIAN}/f${before + 1}`);
+      const saved = await Provider.findById(PR.ELYSIAN);
+      assert.equal(saved.credential.status, "approved");
+      assert.ok(!saved.credential.documents.some((d) => d.type === "other"));
+    } finally { Provider.prototype.save = original; }
   });
 });
 
@@ -856,8 +1022,11 @@ describe("admin credential review", () => {
     assert.equal(res.body.data.credential.rejectionReason, "The trade license photo is blurry.");
     assert.equal((await admin("POST", `/api/admin/credentials/${PR.ELYSIAN}/reject`, { reason: "The trade license photo is blurry." })).status, 409);
 
-    const resubmit = await ownerApi("POST", `/api/providers/${PR.ELYSIAN}/documents`, { type: "trade_license", url: "https://files.example.com/elysian/license-v2.pdf" });
-    assert.equal(resubmit.status, 201);
+    for (const type of ["trade_license", "tax_certificate", "food_safety_license"]) {
+      assert.ok([200, 201].includes((await uploadDocument(PR.ELYSIAN, type, PDF)).status));
+    }
+    const resubmit = await ownerApi("POST", `/api/providers/${PR.ELYSIAN}/documents/submit`);
+    assert.equal(resubmit.status, 200);
     assert.equal(resubmit.body.data.status, "pending");
     assert.equal(resubmit.body.data.rejectionReason, "");
   });
@@ -1019,25 +1188,6 @@ describe("review regressions", () => {
       assert.equal(saved.notifications.at(-1).message.length, 1000);
       assert.equal(decision === "approve" ? saved.credential.reviewNote : saved.credential.rejectionReason, text);
     }
-  });
-
-  test("a review committed after a submission read prevents the stale submission", async () => {
-    const original = Provider.prototype.save;
-    let intercepted = false;
-    Provider.prototype.save = async function (...args) {
-      if (!intercepted) {
-        intercepted = true;
-        assert.equal((await admin("POST", `/api/admin/credentials/${PR.ELYSIAN}/approve`)).status, 200);
-      }
-      return original.apply(this, args);
-    };
-    try {
-      const result = await ownerApi("POST", `/api/providers/${PR.ELYSIAN}/documents`, { type: "other", url: "https://files.example.com/race.pdf" });
-      assert.equal(result.status, 409);
-      const saved = await Provider.findById(PR.ELYSIAN);
-      assert.equal(saved.credential.status, "approved");
-      assert.equal(saved.credential.documents.length, 2);
-    } finally { Provider.prototype.save = original; }
   });
 
   test("concurrent package creates and renames retain case-insensitive uniqueness", async () => {

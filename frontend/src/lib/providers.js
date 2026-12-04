@@ -10,11 +10,27 @@ export const CATEGORY_LABELS = Object.fromEntries(PROVIDER_CATEGORIES.map((c) =>
 
 // Approval of the business documents (credential.status, the main approval status, decided in #35).
 export const CREDENTIAL_STYLES = {
-  not_submitted: { label: 'Documents not submitted', className: 'bg-gray-100 text-gray-700' },
-  pending: { label: 'Waiting for approval', className: 'bg-amber-100 text-amber-800' },
+  not_submitted: { label: 'Not submitted', className: 'bg-gray-100 text-gray-700' },
+  pending: { label: 'Pending', className: 'bg-amber-100 text-amber-800' },
   approved: { label: 'Approved', className: 'bg-emerald-100 text-emerald-800' },
-  rejected: { label: 'Not approved', className: 'bg-red-100 text-red-700' },
+  rejected: { label: 'Rejected', className: 'bg-red-100 text-red-700' },
 }
+
+// Business documents (#19). Same rules as the backend (Provider.REQUIRED_DOCUMENT_TYPES,
+// CREDENTIAL_FILE_TYPES, MAX_DOCUMENT_BYTES): the server checks them again.
+export const REQUIRED_DOCUMENTS = [
+  { type: 'trade_license', label: 'Trade license', description: 'Your business registration from the city corporation or municipality.' },
+  { type: 'tax_certificate', label: 'Tax certificate', description: 'TIN certificate or a recent tax return.' },
+  { type: 'food_safety_license', label: 'Food safety / health certificate', description: 'From the food safety or health authority.' },
+]
+export const DOCUMENT_TYPE_LABELS = {
+  ...Object.fromEntries(REQUIRED_DOCUMENTS.map((d) => [d.type, d.label])),
+  national_id: 'National ID',
+  venue_permit: 'Venue permit',
+  other: 'Other document',
+}
+export const DOCUMENT_FILE_TYPES = ['application/pdf', 'image/jpeg', 'image/png']
+export const MAX_DOCUMENT_BYTES = 4 * 1024 * 1024
 
 // Photos: same limits as the backend (utils/upload.js and Provider.photos).
 export const MAX_PHOTOS = 6

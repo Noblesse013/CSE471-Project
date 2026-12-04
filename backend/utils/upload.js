@@ -18,12 +18,18 @@
 // The type is decided from the file's own first bytes, not its name or the browser's claim, so a
 // renamed .exe is still refused. Keep files small: Vercel refuses requests over about 4.5 MB.
 //
+// Private files (#19, e.g. business documents): pass { privateFile: true }. The file is stored as
+// Cloudinary "authenticated", so its link does not work for anyone. Save every field uploadFile
+// returns, never send them to the browser, and serve the file through your own route with a login
+// check, using fetchPrivateFile(savedFields). Never log or return file links.
+//
 // Errors (ApiError, so the API answers with JSON):
 //   400 FILE_REQUIRED          no file under that field name
 //   400 FILE_TYPE_NOT_ALLOWED  not one of allowedTypes
 //   413 FILE_TOO_LARGE         over maxBytes
 //   503 UPLOAD_UNAVAILABLE     the Cloudinary keys are not set (see .env.example)
 //   502 UPLOAD_FAILED          Cloudinary refused or could not be reached
+//   502 FILE_UNAVAILABLE       fetchPrivateFile could not get the file from Cloudinary
 //
 // Needs CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET in the environment.
 const multer = require("multer");
@@ -89,10 +95,12 @@ function receiveFile(field, { maxBytes = DEFAULT_MAX_BYTES } = {}) {
  * @param {string} options.folder          Cloudinary folder, e.g. "utshob/vendors/<id>"
  * @param {string[]} [options.allowedTypes] IMAGE_TYPES (default) or DOCUMENT_TYPES
  * @param {number} [options.maxBytes]       default 2 MB
- * @returns {Promise<{ url: string, publicId: string, resourceType: string, type: string, bytes: number }>}
- *   Save url and publicId. resourceType is "image" for images and "raw" for PDFs; pass it to deleteFile.
+ * @param {boolean} [options.privateFile]   true: store it privately (see the top of this file)
+ * @returns {Promise<{ url: string, publicId: string, resourceType: string, deliveryType: string, format: string, type: string, bytes: number }>}
+ *   Public files: save url and publicId. resourceType is "image" for images and "raw" for PDFs.
+ *   Private files: save publicId, resourceType, deliveryType, format and type (the MIME type); url is "".
  */
-async function uploadFile(file, { folder, allowedTypes = IMAGE_TYPES, maxBytes = DEFAULT_MAX_BYTES } = {}) {
+async function uploadFile(file, { folder, allowedTypes = IMAGE_TYPES, maxBytes = DEFAULT_MAX_BYTES, privateFile = false } = {}) {
   if (!file || !Buffer.isBuffer(file.buffer) || !file.buffer.length) {
     throw new ApiError(400, "FILE_REQUIRED", "Choose a file to upload.");
   }
@@ -105,11 +113,12 @@ async function uploadFile(file, { folder, allowedTypes = IMAGE_TYPES, maxBytes =
   configure();
 
   const resourceType = type.startsWith("image/") ? "image" : "raw";
+  const deliveryType = privateFile ? "authenticated" : "upload";
   let result;
   try {
     result = await new Promise((resolve, reject) => {
       const stream = cloudinary.uploader.upload_stream(
-        { folder, resource_type: resourceType, overwrite: false },
+        { folder, resource_type: resourceType, overwrite: false, ...(privateFile ? { type: deliveryType } : {}) },
         (error, uploaded) => (error ? reject(error) : resolve(uploaded))
       );
       stream.end(file.buffer);
@@ -118,19 +127,56 @@ async function uploadFile(file, { folder, allowedTypes = IMAGE_TYPES, maxBytes =
     console.error("Cloudinary upload failed:", error && error.message);
     throw new ApiError(502, "UPLOAD_FAILED", "The file could not be uploaded. Please try again.");
   }
-  return { url: result.secure_url, publicId: result.public_id, resourceType, type, bytes: file.buffer.length };
+  return {
+    url: privateFile ? "" : result.secure_url,
+    publicId: result.public_id,
+    resourceType,
+    deliveryType,
+    format: result.format || "",
+    type,
+    bytes: file.buffer.length
+  };
+}
+
+// Gets a private file from Cloudinary for your route to send on (after its own login check).
+// Uses a signed download link that expires in a minute and is never returned or logged.
+// Returns the fetch Response; send response.body to the browser.
+async function fetchPrivateFile({ publicId, resourceType = "image", deliveryType = "authenticated", format = "" }) {
+  configure();
+  const link = cloudinary.utils.private_download_url(publicId, format, {
+    resource_type: resourceType,
+    type: deliveryType,
+    expires_at: Math.floor(Date.now() / 1000) + 60
+  });
+  const unavailable = () => new ApiError(502, "FILE_UNAVAILABLE", "The file could not be loaded. Please try again.");
+  let response;
+  try {
+    response = await fetch(link);
+  } catch {
+    console.error("Cloudinary download failed: network error");
+    throw unavailable();
+  }
+  if (!response.ok || !response.body) {
+    console.error(`Cloudinary download failed with status ${response.status}`);
+    throw unavailable();
+  }
+  return response;
 }
 
 // Removes a file from Cloudinary. Returns false (and logs) instead of throwing when it fails,
 // because the caller has usually already removed it from the database.
-async function deleteFile(publicId, resourceType = "image") {
+// Private files also need the deliveryType that uploadFile returned ("authenticated").
+async function deleteFile(publicId, resourceType = "image", deliveryType = "upload") {
   if (!publicId || !isUploadConfigured()) return false;
   try {
     configure();
-    await cloudinary.uploader.destroy(publicId, { resource_type: resourceType });
+    const options = { resource_type: resourceType };
+    if (deliveryType !== "upload") options.type = deliveryType;
+    await cloudinary.uploader.destroy(publicId, options);
     return true;
   } catch (error) {
-    console.error(`Cloudinary delete failed for ${publicId}:`, error && error.message);
+    // Never the file's id or link: business documents are personal data.
+    console.error("Cloudinary delete failed:", error && error.message);
     return false;
   }
 }
@@ -139,6 +185,7 @@ module.exports = {
   receiveFile,
   uploadFile,
   deleteFile,
+  fetchPrivateFile,
   isUploadConfigured,
   detectType,
   IMAGE_TYPES,

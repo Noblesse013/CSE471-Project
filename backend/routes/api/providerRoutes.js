@@ -8,7 +8,12 @@ const { authenticate } = require("../../middleware/authenticate");
 const { receiveFile } = require("../../utils/upload");
 const { requireRole } = require("../../middleware/requireAuth");
 // owner: the logged-in vendor who owns :id (else 403). visible: approved, or seen by its owner/an admin (else 404).
-const { requireProviderOwner: owner, requireVisibleProvider: visible } = require("../../middleware/providerAccess");
+const {
+  requireProviderOwner: owner,
+  requireProviderOwnerOrAdmin: ownerOrAdmin,
+  requireVisibleProvider: visible
+} = require("../../middleware/providerAccess");
+const { MAX_DOCUMENT_BYTES } = require("../../models/Provider");
 
 const router = express.Router();
 const vendor = requireRole("vendor");
@@ -19,7 +24,10 @@ router.get("/providers", asyncHandler(providers.listProviders));
 router.get("/providers/me", vendor, asyncHandler(providers.getMyProvider)); // before /providers/:id
 router.get("/providers/:id", visible, asyncHandler(providers.getProvider));
 router.put("/providers/:id", owner, asyncHandler(providers.updateProvider));
-router.post("/providers/:id/documents", owner, asyncHandler(providers.submitDocument));
+// Credential documents (#19): private files. Upload is multipart/form-data ("type" + "file").
+router.post("/providers/:id/documents", owner, receiveFile("file", { maxBytes: MAX_DOCUMENT_BYTES }), asyncHandler(providers.submitDocument));
+router.post("/providers/:id/documents/submit", owner, asyncHandler(providers.submitForReview));
+router.get("/providers/:id/documents/:documentId/file", ownerOrAdmin, asyncHandler(providers.getDocumentFile));
 
 // Photos (multipart/form-data, field "photo"). The owner check runs before the file is read.
 router.post("/providers/:id/photos", owner, receiveFile("photo"), asyncHandler(providers.addPhoto));

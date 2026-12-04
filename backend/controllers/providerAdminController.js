@@ -2,7 +2,7 @@ const Provider = require("../models/Provider");
 const { ApiError } = require("../utils/apiResponse");
 const { helpers } = require("./providerController");
 
-const { bad, requireBody, optionalString, requireObjectId, findProvider } = helpers;
+const { bad, requireBody, optionalString, requireObjectId, findProvider, credentialView } = helpers;
 const { CREDENTIAL_STATUSES, MAX_NOTIFICATIONS } = Provider;
 
 // Authentication middleware establishes this principal from server configuration.
@@ -41,7 +41,8 @@ function credentialDetail(provider) {
       location: provider.location,
       isActive: provider.isActive
     },
-    credential: provider.credential
+    // Documents without their storage fields; admins open files through fileUrl (#19).
+    credential: credentialView(provider)
   };
 }
 

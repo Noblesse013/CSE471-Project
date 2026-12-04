@@ -123,13 +123,27 @@ Allowed fields: `name`, `description`, `email`, `phone`, `location` (merged, so 
 ```
 Sending `capacity`, `packages`, `shifts`, `blackoutDates`, `notifications`, `credential`, `photos`, `owner` or `category` returns **400** and names the right endpoint. Unknown fields and an empty body are **400**. **404** missing provider. **409** `PROVIDER_EMAIL_TAKEN`.
 
-#### `POST /api/providers/:id/documents` – submit a credential document
+### Business documents (#19, private)
+
+Documents are stored **privately** in Cloudinary (delivery type `authenticated`): their storage link does not work for anyone. The API never returns `url` or `publicId`. Each document is returned as:
 ```json
-{ "type": "trade_license", "url": "https://files.example.com/my-license.pdf", "fileName": "my-license.pdf" }
+{ "_id": "…", "type": "trade_license", "fileName": "license.pdf", "mimeType": "application/pdf", "bytes": 182044, "uploadedAt": "…", "fileUrl": "/api/providers/:id/documents/:documentId/file" }
 ```
-`type`: `trade_license`, `national_id`, `tax_certificate`, `food_safety_license`, `venue_permit`, `other`. `url` must be `http(s)://` (the file itself is stored elsewhere).
-Sets the credential to `pending` (also after a rejection, which clears the rejection reason) and adds a notification.
-**201** → the credential. **400** bad type/url. **404**. **409** `CREDENTIAL_ALREADY_APPROVED`, `DOCUMENT_ALREADY_SUBMITTED` (same URL).
+`fileUrl` is `null` for older documents that were only submitted as links (re-upload them). The credential also has `missingDocuments`: the required types not uploaded yet. Required: `trade_license`, `tax_certificate`, `food_safety_license`. Hosts and visitors only ever see `credential.status`.
+
+#### `POST /api/providers/:id/documents` – upload or replace one document (owner only)
+`multipart/form-data` with the field **`type`** (`trade_license`, `national_id`, `tax_certificate`, `food_safety_license`, `venue_permit`, `other`) and one file in the field **`file`**: PDF, JPG or PNG, decided from the file's bytes (a program renamed `.pdf` is refused), at most **4 MB** (checked on the server; Vercel refuses requests over about 4.5 MB).
+One document per type: uploading a type again **replaces** it and deletes the old file from Cloudinary.
+Status: if the credential is `approved`, changing a document sends it back to **`pending`** (re-review, with a notification). Otherwise the status does not change until "Submit for review". `User.status` is never changed here.
+**201** uploaded / **200** replaced → the credential. **400** `VALIDATION_ERROR` (type), `FILE_REQUIRED`, `FILE_TYPE_NOT_ALLOWED`, `INVALID_UPLOAD`. **409** `PROVIDER_CHANGED` (an admin reviewed it at the same moment; the new file is deleted). **413** `FILE_TOO_LARGE`. **502** `UPLOAD_FAILED`. **503** `UPLOAD_UNAVAILABLE`.
+
+#### `POST /api/providers/:id/documents/submit` – submit for review (owner only)
+No body. Needs all required documents. `not_submitted`/`rejected` → `pending`, `submittedAt` = now, the rejection reason is cleared, and the vendor gets a notification. `User.status` is not changed (only the admin's decision in #20 changes it).
+**200** → the credential. **409** `MISSING_DOCUMENTS`, `CREDENTIAL_ALREADY_PENDING`, `CREDENTIAL_ALREADY_APPROVED`.
+
+#### `GET /api/providers/:id/documents/:documentId/file` – open a document (owner vendor or admin)
+Streams the file from Cloudinary through the API (a signed download link that expires within a minute is used on the server and never sent or logged). Headers: the file's `Content-Type`, `Content-Disposition: inline`, `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`.
+Not logged in → **401**. Host, another vendor → **403** `NOT_PROVIDER_OWNER`. **400** bad id. **404** `DOCUMENT_NOT_FOUND`, `DOCUMENT_FILE_UNAVAILABLE` (an older link-only document). **502** `FILE_UNAVAILABLE`.
 
 ### Photos (owner only)
 
@@ -279,7 +293,7 @@ Provision each token offline using `crypto.randomBytes(32).toString("base64url")
 **400** bad status.
 
 #### `GET /api/admin/credentials/:providerId`
-**200** → `{ provider: { _id, name, category, email, phone, location, isActive }, credential: { status, documents, submittedAt, reviewedAt, reviewedBy, reviewNote, rejectionReason } }`. **400**, **404**.
+**200** → `{ provider: { _id, name, category, email, phone, location, isActive }, credential: { status, documents, missingDocuments, submittedAt, reviewedAt, reviewedBy, reviewNote, rejectionReason } }`. Documents have no links; open them with their `fileUrl` while logged in as an admin (session). **400**, **404**.
 
 #### `POST /api/admin/credentials/:providerId/approve`
 Optional body `{ "note": "All documents verified." }`.
@@ -289,7 +303,7 @@ Optional body `{ "note": "All documents verified." }`.
 ```json
 { "reason": "The trade license photo is blurry." }
 ```
-`reason` is required, 10–1000 characters. **200**, **400**, **404**, **409** `CREDENTIAL_NOT_PENDING`. The provider can upload new documents, which puts it back in the pending queue.
+`reason` is required, 10–1000 characters. **200**, **400**, **404**, **409** `CREDENTIAL_NOT_PENDING`. The provider can replace documents and submit them again, which puts it back in the pending queue.
 
 ### Location search
 
@@ -375,8 +389,11 @@ Only providers with an **approved** credential and `isActive: true` are ever ret
 | 409 | `CAPACITY_NOT_SET` | Capacity check before `maxGuests` is set |
 | 409 | `BLACKOUT_DATE_EXISTS` | Date already blacked out |
 | 409 | `SHIFT_OVERLAP` | Shift times overlap another shift |
-| 409 | `CREDENTIAL_ALREADY_APPROVED` | Uploading documents after approval |
-| 409 | `DOCUMENT_ALREADY_SUBMITTED` | Same document URL uploaded twice |
+| 409 | `CREDENTIAL_ALREADY_APPROVED`, `CREDENTIAL_ALREADY_PENDING` | Submitting for review when already approved or waiting |
+| 409 | `MISSING_DOCUMENTS` | Submitting before all required documents are uploaded |
+| 404 | `DOCUMENT_NOT_FOUND`, `DOCUMENT_FILE_UNAVAILABLE` | No such document, or an older link-only document |
+| 400/413 | `FILE_REQUIRED`, `FILE_TYPE_NOT_ALLOWED`, `INVALID_UPLOAD` / `FILE_TOO_LARGE` | Upload problems |
+| 502/503 | `UPLOAD_FAILED`, `FILE_UNAVAILABLE` / `UPLOAD_UNAVAILABLE` | Cloudinary failed / keys not set |
 | 409 | `CREDENTIAL_NOT_PENDING` | Approve/reject a credential that is not pending |
 | 502 | `GEOCODER_UNAVAILABLE`, `GEOCODER_ERROR` | Nominatim unreachable or returned an error |
 | 500 | `INTERNAL_ERROR` | Unexpected server error |
