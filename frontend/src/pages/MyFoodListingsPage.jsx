@@ -9,7 +9,7 @@ import DietChips from '../components/DietChips.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
 import { formatDhaka } from '../lib/events.js'
-import { LISTING_STATUS_STYLES, formatQuantity, useFoodUnits } from '../lib/food.js'
+import { LISTING_STATUS_STYLES, PICKUP_SOON_MS, formatQuantity, timeLeftLabel, useFoodUnits } from '../lib/food.js'
 
 const TIME = { dateStyle: 'medium', timeStyle: 'short' }
 const REFRESH_MS = 20000
@@ -148,7 +148,19 @@ export default function MyFoodListingsPage() {
                       </span>
                     ))}
                   </span>
-                  <span className="text-gray-700">{formatDhaka(post.pickupStart, TIME)} – {formatDhaka(post.pickupEnd, TIME)}</span>
+                  <span>
+                    <span className="block text-gray-700">{formatDhaka(post.pickupStart, TIME)} – {formatDhaka(post.pickupEnd, TIME)}</span>
+                    {/* Food still waiting for a coordinator, and the pickup window is closing. */}
+                    {['open', 'partially_reserved'].includes(post.status) && updatedAt && (() => {
+                      const left = new Date(post.pickupEnd) - updatedAt.getTime()
+                      if (left <= 0 || left > PICKUP_SOON_MS) return null
+                      return (
+                        <span className="mt-1 inline-block whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                          ⏰ Ends in {timeLeftLabel(left)}
+                        </span>
+                      )
+                    })()}
+                  </span>
                   <span className="truncate text-gray-700" title={post.pickupLocation.address}>{post.pickupLocation.address}</span>
                   <DietChips tags={post.dietaryTags} empty="No diet tags" />
                   <span><StatusBadge status={post.status} styles={LISTING_STATUS_STYLES} /></span>

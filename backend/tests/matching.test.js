@@ -282,13 +282,26 @@ describe("#27 matches on the dashboard (GET /api/food-requests/mine)", () => {
     assert.equal(shown.suggestions.best.title, titles(await matchesFor(req))[0]);
     assert.equal(shown.suggestions.best.coversNeed, true);
     assert.ok(shown.suggestions.best.distanceKm < 2);
+    // The dashboard's "Matching food" list: same posts, same order as /matches.
+    assert.deepEqual(shown.suggestions.top.map((m) => m.title), titles(await matchesFor(req)));
+    const [first] = shown.suggestions.top;
+    assert.ok(first.pickupEnd && first.address && first.reasons.length);
+    assert.equal(first.availableQuantity, 30);
+  });
+
+  test("the dashboard lists at most 5 matches per request, but counts them all", async () => {
+    for (let i = 0; i < 7; i++) await listing({ title: `Post ${i}` });
+    await request();
+    const [shown] = await mine();
+    assert.equal(shown.suggestions.count, 7);
+    assert.equal(shown.suggestions.top.length, 5);
   });
 
   test("no matching food: count 0 and no best", async () => {
     await listing({ pickupLocation: GAZIPUR });
     await request();
     const [shown] = await mine();
-    assert.deepEqual(shown.suggestions, { count: 0, best: null });
+    assert.deepEqual(shown.suggestions, { count: 0, top: [], best: null });
   });
 
   test("requests that are closed or already have all their food get no suggestions", async () => {
