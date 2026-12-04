@@ -1,0 +1,246 @@
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import FormField from '../components/FormField.jsx'
+import InvitationCard from '../components/InvitationCard.jsx'
+import { api } from '../lib/api.js'
+import {
+  INVITATION_MESSAGE_MAX, INVITATION_MESSAGE_MIN, INVITATION_TEMPLATES, LOCKED_STATUSES, PLACEHOLDERS,
+  fromDhakaInput, renderInvitationMessage, toDhakaInput, unknownPlaceholders,
+} from '../lib/events.js'
+import { fieldErrorFrom } from '../lib/fieldErrors.js'
+
+const FIELDS = ['template', 'message', 'rsvpDeadline', 'coverImage']
+const DEFAULT_MESSAGE = 'Dear {guest},\n\nYou are warmly invited to {title} on {date} at {venue}.\n\nPlease let us know if you can come by {deadline}.'
+
+// /events/:id/invitation: write the invitation (#12) with a live preview of what guests will see.
+export default function InvitationEditorPage() {
+  const { id } = useParams()
+  const navigate = useNavigate()
+  const [event, setEvent] = useState(null)
+  const [loadError, setLoadError] = useState(null)
+  const [values, setValues] = useState(null)
+  const [errors, setErrors] = useState({})
+  const [message, setMessage] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [now] = useState(() => new Date())
+  const messageRef = useRef(null)
+
+  useEffect(() => {
+    let active = true
+    api(`/api/events/${id}`).then(
+      ({ data }) => {
+        if (!active) return
+        setEvent(data)
+        const inv = data.invitation
+        setValues({
+          template: inv ? inv.template : 'classic',
+          message: inv ? inv.message : DEFAULT_MESSAGE,
+          rsvpDeadline: inv ? toDhakaInput(inv.rsvpDeadline) : '',
+          coverImage: (inv && inv.coverImage) || '',
+        })
+      },
+      (error) => active && setLoadError(error),
+    )
+    return () => { active = false }
+  }, [id])
+
+  const backLink = <Link to={`/events/${id}`} className="text-sm text-emerald-700 hover:underline">← Back to the event</Link>
+
+  if (loadError) {
+    return (
+      <main className="mx-auto max-w-5xl px-4 py-10">
+        <Link to="/dashboard/host" className="text-sm text-emerald-700 hover:underline">← My events</Link>
+        <p role="alert" className="mt-4 text-gray-700">
+          {loadError.code === 'EVENT_NOT_FOUND' || loadError.code === 'INVALID_ID' ? 'Event not found.' : loadError.message}
+        </p>
+      </main>
+    )
+  }
+  if (!event || !values) return <main className="mx-auto max-w-5xl px-4 py-10 text-gray-500">Loading…</main>
+  if (LOCKED_STATUSES.includes(event.status)) {
+    return (
+      <main className="mx-auto max-w-5xl px-4 py-10">
+        {backLink}
+        <p className="mt-4 text-gray-700">This event is {event.status}, so its invitation can no longer be changed.</p>
+      </main>
+    )
+  }
+
+  const set = (name, value) => {
+    setValues((current) => ({ ...current, [name]: value }))
+    setErrors((current) => ({ ...current, [name]: undefined }))
+  }
+
+  // Puts {placeholder} where the cursor is in the message.
+  function insertPlaceholder(key) {
+    const box = messageRef.current
+    const text = `{${key}}`
+    const start = box ? box.selectionStart : values.message.length
+    const end = box ? box.selectionEnd : values.message.length
+    set('message', values.message.slice(0, start) + text + values.message.slice(end))
+    requestAnimationFrame(() => {
+      if (!box) return
+      box.focus()
+      box.setSelectionRange(start + text.length, start + text.length)
+    })
+  }
+
+  function validate() {
+    const found = {}
+    const text = values.message.trim()
+    if (text.length < INVITATION_MESSAGE_MIN || text.length > INVITATION_MESSAGE_MAX) {
+      found.message = `The message must be ${INVITATION_MESSAGE_MIN} to ${INVITATION_MESSAGE_MAX} characters.`
+    } else if (unknownPlaceholders(text).length) {
+      found.message = `Unknown placeholder ${unknownPlaceholders(text).map((k) => `{${k}}`).join(', ')}. Use the buttons above the message.`
+    }
+    if (!values.rsvpDeadline) found.rsvpDeadline = 'Choose the last day guests can reply.'
+    else {
+      const deadline = new Date(fromDhakaInput(values.rsvpDeadline))
+      if (deadline <= new Date()) found.rsvpDeadline = 'The deadline must be in the future.'
+      else if (deadline >= new Date(event.eventDate)) found.rsvpDeadline = 'The deadline must be before the event starts.'
+    }
+    const cover = values.coverImage.trim()
+    if (cover && (!/^https?:\/\/\S+$/i.test(cover) || cover.length > 2048)) found.coverImage = 'Paste a web address that starts with https://'
+    return found
+  }
+
+  async function save(e) {
+    e.preventDefault()
+    const found = validate()
+    setErrors(found)
+    setMessage('')
+    if (Object.keys(found).length) return
+    setSaving(true)
+    try {
+      const body = {
+        template: values.template,
+        message: values.message.trim(),
+        rsvpDeadline: fromDhakaInput(values.rsvpDeadline),
+        ...(values.coverImage.trim() ? { coverImage: values.coverImage.trim() } : {}),
+      }
+      await api(`/api/events/${id}/invitation`, { method: 'PUT', body })
+      navigate(`/events/${id}`, {
+        replace: true,
+        state: { notice: event.status === 'draft' ? 'Invitation saved. Publish the event so guests can reply.' : 'Invitation saved.' },
+      })
+    } catch (error) {
+      const fieldError = fieldErrorFrom(error, FIELDS)
+      if (fieldError) setErrors(fieldError)
+      else setMessage(error.message)
+      setSaving(false)
+    }
+  }
+
+  const unknown = unknownPlaceholders(values.message)
+  const deadlineIso = values.rsvpDeadline ? fromDhakaInput(values.rsvpDeadline) : null
+  const previewMessage = renderInvitationMessage(values.message, {
+    title: event.title, eventDate: event.eventDate, venue: event.venue, rsvpDeadline: deadlineIso,
+  })
+
+  return (
+    <main className="mx-auto max-w-6xl px-4 py-10">
+      {backLink}
+      <h1 className="mt-2 text-2xl font-semibold text-gray-900">{event.invitation ? 'Edit the invitation' : 'Create the invitation'}</h1>
+      <p className="mt-1 text-sm text-gray-600">Guests open it from a link you share. They can reply without an account until the deadline.</p>
+
+      <div className="mt-6 grid gap-8 lg:grid-cols-2">
+        <form onSubmit={save} noValidate className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+          <fieldset disabled={saving} className="space-y-5">
+            {message && <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{message}</p>}
+
+            <fieldset>
+              <legend className="text-sm font-medium text-gray-800">Design</legend>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                {INVITATION_TEMPLATES.map((t) => (
+                  <label
+                    key={t.value}
+                    className={`cursor-pointer rounded-lg border p-3 text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-emerald-300 ${
+                      values.template === t.value ? 'border-emerald-600 bg-emerald-50 ring-1 ring-emerald-600' : 'border-gray-300 hover:border-gray-400'
+                    }`}
+                  >
+                    <input type="radio" name="template" value={t.value} className="sr-only" checked={values.template === t.value} onChange={() => set('template', t.value)} />
+                    <span className="block font-medium text-gray-900">{t.label}</span>
+                    <span className="mt-0.5 block text-gray-600">{t.description}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+
+            <div>
+              <label htmlFor="message" className="block text-sm font-medium text-gray-800">Message</label>
+              <div className="mt-1 flex flex-wrap gap-1.5" role="group" aria-label="Insert into the message">
+                {PLACEHOLDERS.map((p) => (
+                  <button
+                    key={p.key} type="button" onClick={() => insertPlaceholder(p.key)}
+                    className="rounded-full border border-gray-300 px-2.5 py-0.5 text-xs text-gray-700 hover:bg-gray-50"
+                    title={`Insert {${p.key}}`}
+                  >
+                    + {p.label}
+                  </button>
+                ))}
+              </div>
+              <textarea
+                id="message" ref={messageRef} rows={8} maxLength={INVITATION_MESSAGE_MAX}
+                value={values.message} onChange={(e) => set('message', e.target.value)}
+                aria-invalid={Boolean(errors.message)} aria-describedby={errors.message ? 'message-error' : 'message-hint'}
+                className={`mt-2 block w-full rounded-md border px-3 py-2 text-gray-900 shadow-sm focus:outline-none focus:ring-2 disabled:bg-gray-100 ${
+                  errors.message ? 'border-red-500 focus:ring-red-200' : 'border-gray-300 focus:border-emerald-600 focus:ring-emerald-100'
+                }`}
+              />
+              {errors.message ? (
+                <p id="message-error" className="mt-1 text-sm text-red-600">{errors.message}</p>
+              ) : (
+                <p id="message-hint" className="mt-1 text-xs text-gray-500">
+                  {unknown.length
+                    ? <span className="text-red-600">Unknown placeholder {unknown.map((k) => `{${k}}`).join(', ')}.</span>
+                    : 'Words in {curly brackets} are filled in for each guest.'}
+                  {' '}{values.message.length}/{INVITATION_MESSAGE_MAX}
+                </p>
+              )}
+            </div>
+
+            <FormField
+              label="RSVP deadline (Dhaka time)" name="rsvpDeadline" type="datetime-local"
+              value={values.rsvpDeadline} onChange={(e) => set('rsvpDeadline', e.target.value)} error={errors.rsvpDeadline}
+              min={toDhakaInput(now)} max={toDhakaInput(new Date(new Date(event.eventDate).getTime() - 60000))}
+              hint={`Must be before the event starts. Guests can change their answer until then.`}
+            />
+
+            <FormField
+              label="Cover picture (optional)" name="coverImage" type="url" placeholder="https://…"
+              value={values.coverImage} onChange={(e) => set('coverImage', e.target.value)} error={errors.coverImage}
+              hint="Paste a link to a picture for now. Uploading from your computer comes with the shared upload helper."
+            />
+
+            <div className="flex justify-end gap-3 pt-2">
+              <button type="button" onClick={() => navigate(`/events/${id}`)} className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-800 hover:bg-gray-50">
+                Cancel
+              </button>
+              <button type="submit" className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60">
+                {saving ? 'Saving…' : 'Save invitation'}
+              </button>
+            </div>
+          </fieldset>
+        </form>
+
+        <section aria-labelledby="preview-heading">
+          <h2 id="preview-heading" className="text-sm font-medium text-gray-500">Preview: what guests will see</h2>
+          <div className="mt-2">
+            <InvitationCard
+              template={values.template}
+              title={event.title}
+              eventDate={event.eventDate}
+              venue={event.venue}
+              division={event.division}
+              message={previewMessage}
+              coverImage={/^https?:\/\/\S+$/i.test(values.coverImage.trim()) ? values.coverImage.trim() : null}
+            />
+          </div>
+          <p className="mt-2 text-xs text-gray-500">
+            {'{guest}'} shows as &ldquo;Guest&rdquo; on the shared page, because the same link goes to everyone.
+          </p>
+        </section>
+      </div>
+    </main>
+  )
+}

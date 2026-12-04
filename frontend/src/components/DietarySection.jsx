@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api } from '../lib/api.js'
 import { labelFor } from '../lib/dietaryTags.js'
-import { formatTaka } from '../lib/events.js'
+import { MENU_CATEGORY_LABELS } from '../lib/events.js'
 import DietaryTagPicker from './DietaryTagPicker.jsx'
 
 // "4 coming, 2 maybe". Counted in people (each reply's party size).
@@ -83,7 +83,8 @@ export function DietarySummaryCard({ summary, hasMenu }) {
   )
 }
 
-// The menu with the diets each dish suits, which the host can change per dish (#11).
+// The diets each dish suits, which the host can change per dish (#11). Dishes, quantities and
+// prices are edited in the "Menu and budget" section (MenuBudget.jsx, #10).
 // Saving sends the whole menu with the event's version, so a change made in another tab isn't overwritten.
 export function MenuDiets({ event, tags, locked, onSaved }) {
   const [editing, setEditing] = useState(null) // index of the dish being edited
@@ -119,9 +120,9 @@ export function MenuDiets({ event, tags, locked, onSaved }) {
 
   return (
     <section className="mt-8" aria-labelledby="menu-heading">
-      <h2 id="menu-heading" className="text-lg font-semibold text-gray-900">Menu</h2>
+      <h2 id="menu-heading" className="text-lg font-semibold text-gray-900">Diets each dish suits</h2>
       {event.menu.length === 0 ? (
-        <p className="mt-2 text-sm text-gray-600">No dishes yet.</p>
+        <p className="mt-2 text-sm text-gray-600">Add dishes in “Menu and budget” above, then tag the diets each one suits.</p>
       ) : (
         <ul className="mt-3 divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white">
           {event.menu.map((dish, index) => (
@@ -129,9 +130,7 @@ export function MenuDiets({ event, tags, locked, onSaved }) {
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <p className="font-medium text-gray-900">{dish.name}</p>
-                  <p className="text-sm text-gray-600">
-                    {dish.category} · {dish.plannedQuantity} {dish.unit} planned · {formatTaka((dish.unitPrice || 0) * dish.plannedQuantity)} estimated
-                  </p>
+                  <p className="text-sm text-gray-600">{MENU_CATEGORY_LABELS[dish.category] || dish.category}</p>
                 </div>
                 {!locked && editing !== index && (
                   <button

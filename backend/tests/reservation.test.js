@@ -1,0 +1,331 @@
+const { test, before, after, beforeEach, describe } = require("node:test");
+const assert = require("node:assert/strict");
+const { once } = require("node:events");
+const express = require("express");
+const mongoose = require("mongoose");
+const { MongoMemoryServer } = require("mongodb-memory-server");
+
+const FoodListing = require("../models/FoodListing");
+const FoodRequest = require("../models/FoodRequest");
+const Reservation = require("../models/Reservation");
+const foodListingRoutes = require("../routes/api/foodListingRoutes");
+const foodRequestRoutes = require("../routes/api/foodRequestRoutes");
+const reservationRoutes = require("../routes/api/reservationRoutes");
+const { apiNotFound, apiErrorHandler } = require("../middleware/apiErrors");
+
+function buildApp() {
+  const app = express();
+  app.use(express.json());
+  app.use((req, res, next) => {
+    const header = req.get("x-test-user");
+    req.user = header ? JSON.parse(header) : null;
+    next();
+  });
+  app.use("/api/food-listings", foodListingRoutes);
+  app.use("/api/food-requests", foodRequestRoutes);
+  app.use("/api/reservations", reservationRoutes);
+  app.use("/api", apiNotFound);
+  app.use("/api", apiErrorHandler);
+  return app;
+}
+
+let mongod;
+let server;
+let base;
+
+const HOPE = { _id: "64e000000000000000000001", role: "coordinator", coordinatorType: "orphanage", status: "active" };
+const STREET = { _id: "64e000000000000000000002", role: "coordinator", coordinatorType: "outreach", status: "active" };
+const PENDING = { _id: "64e000000000000000000003", role: "coordinator", coordinatorType: "orphanage", status: "pending" };
+const DONOR = { _id: "64e000000000000000000004", role: "donor", status: "active" };
+
+const HOUR = 60 * 60 * 1000;
+const inHours = (n) => new Date(Date.now() + n * HOUR);
+const MIRPUR = { address: "Hope Orphanage, Road 3, Mirpur 10, Dhaka", lat: 23.8069, lon: 90.3687 };
+const NEARBY = { address: "Road 7, Mirpur 2, Dhaka", lat: 23.8103, lon: 90.355 };
+
+async function api(method, path, body, user) {
+  const headers = {};
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (user) headers["X-Test-User"] = JSON.stringify(user);
+  const res = await fetch(base + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+  return { status: res.status, body: await res.json().catch(() => undefined) };
+}
+const code = (res) => res.body && res.body.error && res.body.error.code;
+
+const listing = (overrides = {}) => FoodListing.create({
+  donor: DONOR._id,
+  title: "Chicken biryani",
+  quantity: 30,
+  remainingQuantity: overrides.quantity ?? 30,
+  unit: "kg",
+  dietaryTags: ["halal"],
+  pickupLocation: NEARBY,
+  pickupStart: inHours(1),
+  pickupEnd: inHours(6),
+  ...overrides
+});
+
+const request = (user = HOPE, overrides = {}) => FoodRequest.create({
+  coordinator: user._id,
+  quantity: 100,
+  unit: "kg",
+  dietaryNeeds: ["halal"],
+  location: MIRPUR,
+  deadline: inHours(24),
+  ...overrides
+});
+
+const reserve = (post, req, quantity, user = HOPE) =>
+  api("POST", `/api/food-listings/${post._id}/reserve`, { requestId: String(req._id), quantity }, user);
+
+before(async () => {
+  mongod = await MongoMemoryServer.create();
+  const uri = mongod.getUri();
+  assert.match(uri, /^mongodb:\/\/127\.0\.0\.1:/, "tests must only use the local in-memory database");
+  await mongoose.connect(uri, { dbName: "utshob_reservation_test" });
+  server = buildApp().listen(0, "127.0.0.1");
+  await once(server, "listening");
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(async () => {
+  if (server) server.close();
+  await mongoose.disconnect();
+  if (mongod) await mongod.stop();
+});
+
+beforeEach(async () => {
+  await Promise.all([FoodListing.deleteMany({}), FoodRequest.deleteMany({}), Reservation.deleteMany({})]);
+});
+
+describe("#28 reserving", () => {
+  test("reserving takes food off the post, adds it to the request, and updates both statuses", async () => {
+    const post = await listing();
+    const req = await request(HOPE, { quantity: 20 });
+    const res = await reserve(post, req, 12);
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.equal(res.body.data.reservation.status, "active");
+    assert.equal(res.body.data.listing.remainingQuantity, 18);
+    assert.equal(res.body.data.listing.reservedQuantity, 12);
+    assert.equal(res.body.data.listing.status, "partially_reserved");
+    assert.equal(res.body.data.request.status, "matched");
+    assert.equal(res.body.data.request.reservedQuantity, 12);
+    assert.equal(res.body.data.request.stillNeeded, 8);
+
+    const all = await reserve(post, await request(STREET, { quantity: 18 }), 18, STREET);
+    assert.equal(all.status, 201);
+    assert.equal(all.body.data.listing.remainingQuantity, 0);
+    assert.equal(all.body.data.listing.status, "reserved");
+  });
+
+  test("only approved coordinators, for their own open request", async () => {
+    const post = await listing();
+    const req = await request();
+    assert.equal((await api("POST", `/api/food-listings/${post._id}/reserve`, { requestId: String(req._id), quantity: 1 })).status, 401);
+    assert.equal(code(await reserve(post, req, 1, DONOR)), "NOT_ALLOWED");
+    assert.equal(code(await reserve(post, req, 1, PENDING)), "ACCOUNT_NOT_APPROVED");
+    assert.equal(code(await reserve(post, req, 1, STREET)), "REQUEST_NOT_FOUND");
+
+    await FoodRequest.updateOne({ _id: req._id }, { deadline: new Date(Date.now() - 1000) });
+    assert.equal(code(await reserve(post, req, 1)), "REQUEST_CLOSED");
+    assert.equal((await FoodListing.findById(post._id)).remainingQuantity, 30);
+  });
+
+  test("never more than what's left, and never more than the request needs", async () => {
+    const post = await listing({ quantity: 10 });
+    const req = await request(HOPE, { quantity: 50 });
+    const res = await reserve(post, req, 11);
+    assert.equal(res.status, 409);
+    assert.equal(res.body.error.code, "NOT_ENOUGH_FOOD");
+    assert.match(res.body.error.message, /only 10 kg left/);
+
+    const small = await request(HOPE, { quantity: 4 });
+    const tooMuch = await reserve(post, small, 5);
+    assert.equal(tooMuch.body.error.code, "MORE_THAN_NEEDED");
+    assert.match(tooMuch.body.error.message, /only needs 4 kg more/);
+
+    assert.equal((await FoodListing.findById(post._id)).remainingQuantity, 10);
+    assert.equal(await Reservation.countDocuments(), 0);
+  });
+
+  test("expired posts and unsuitable food can't be reserved", async () => {
+    const req = await request();
+    const expired = await listing({ pickupStart: inHours(-5), pickupEnd: inHours(-1) });
+    assert.equal(code(await reserve(expired, req, 1)), "LISTING_EXPIRED");
+
+    const notHalal = await listing({ dietaryTags: [] });
+    const res = await reserve(notHalal, req, 1);
+    assert.equal(res.body.error.code, "NOT_A_MATCH");
+    assert.match(res.body.error.message, /dietary needs/);
+
+    const plates = await listing({ unit: "plate", quantity: 40 });
+    assert.equal(code(await reserve(plates, req, 1)), "NOT_A_MATCH");
+    assert.equal(await Reservation.countDocuments(), 0);
+  });
+
+  test("bad input", async () => {
+    const post = await listing();
+    const req = await request();
+    for (const body of [{}, { requestId: "abc", quantity: 1 }, { requestId: String(req._id), quantity: 0 }, { requestId: String(req._id), quantity: "5" }]) {
+      const res = await api("POST", `/api/food-listings/${post._id}/reserve`, body, HOPE);
+      assert.equal(res.status, 400, JSON.stringify(body));
+    }
+    const plates = await listing({ unit: "plate", quantity: 40, remainingQuantity: 40 });
+    const plateReq = await request(HOPE, { unit: "plate", quantity: 40 });
+    assert.match((await reserve(plates, plateReq, 2.5)).body.error.message, /whole number/);
+  });
+
+  test("grams on a kg request are counted in the request's unit", async () => {
+    const post = await listing({ quantity: 5000, unit: "g" });
+    const req = await request(HOPE, { quantity: 3 });
+    const res = await reserve(post, req, 2500);
+    assert.equal(res.status, 201);
+    assert.equal(res.body.data.reservation.requestQuantity, 2.5);
+    assert.equal(res.body.data.request.stillNeeded, 0.5);
+    assert.equal(res.body.data.listing.remainingQuantity, 2500);
+  });
+
+  test("decimals don't drift: 0.1 kg ten times empties a 1 kg post exactly", async () => {
+    const post = await listing({ quantity: 1 });
+    const req = await request();
+    for (let i = 0; i < 10; i++) assert.equal((await reserve(post, req, 0.1)).status, 201);
+    const saved = await FoodListing.findById(post._id);
+    assert.equal(saved.remainingQuantity, 0);
+    assert.equal(saved.status, "reserved");
+    assert.equal((await FoodRequest.findById(req._id)).reservedQuantity, 1);
+  });
+});
+
+describe("#28 two coordinators at the same moment", () => {
+  test("10 reservations of 5 kg at once on a 30 kg post: exactly 6 succeed, never below 0", async () => {
+    const post = await listing({ quantity: 30 });
+    const requests = await Promise.all(Array.from({ length: 10 }, (_, i) => request(i % 2 ? STREET : HOPE, { quantity: 5 })));
+    const results = await Promise.all(requests.map((req, i) => reserve(post, req, 5, i % 2 ? STREET : HOPE)));
+
+    const ok = results.filter((r) => r.status === 201);
+    assert.equal(ok.length, 6);
+    for (const r of results.filter((x) => x.status !== 201)) assert.equal(r.body.error.code, "NOT_ENOUGH_FOOD");
+
+    const saved = await FoodListing.findById(post._id);
+    assert.equal(saved.remainingQuantity, 0);
+    assert.equal(saved.status, "reserved");
+    assert.equal(await Reservation.countDocuments({ status: "active" }), 6);
+    // The 4 that failed gave back what they held on their request.
+    assert.equal(await FoodRequest.countDocuments({ status: "matched", reservedQuantity: 5 }), 6);
+    assert.equal(await FoodRequest.countDocuments({ status: "pending", reservedQuantity: 0 }), 4);
+  });
+
+  test("the same request can't be over-filled by reserving from two posts at once", async () => {
+    const posts = await Promise.all(Array.from({ length: 6 }, () => listing({ quantity: 10 })));
+    const req = await request(HOPE, { quantity: 20 });
+    const results = await Promise.all(posts.map((post) => reserve(post, req, 10)));
+    assert.equal(results.filter((r) => r.status === 201).length, 2);
+    for (const r of results.filter((x) => x.status !== 201)) assert.equal(r.body.error.code, "MORE_THAN_NEEDED");
+    assert.equal((await FoodRequest.findById(req._id)).reservedQuantity, 20);
+    const left = (await FoodListing.find()).reduce((sum, p) => sum + p.remainingQuantity, 0);
+    assert.equal(left, 40, "food taken only for the 2 reservations that succeeded");
+  });
+
+  test("a donor's edit read before a reservation can't overwrite it", async () => {
+    const post = await listing();
+    const req = await request();
+    const [edit, res] = await Promise.all([
+      api("PATCH", `/api/food-listings/${post._id}`, { quantity: 50 }, DONOR),
+      reserve(post, req, 10)
+    ]);
+    assert.equal(res.status, 201);
+    const saved = await FoodListing.findById(post._id);
+    // Whichever came first, the 10 kg reservation is still counted: an edit can't wipe it out.
+    assert.equal(saved.quantity - saved.remainingQuantity, 10);
+    if (edit.status === 200) {
+      assert.equal(saved.quantity, 50); // the edit came first
+    } else {
+      assert.equal(edit.status, 409); // the reservation came first, so the edit was refused
+      assert.equal(saved.quantity, 30);
+    }
+  });
+});
+
+describe("#28 cancelling", () => {
+  test("cancelling gives the food back once, and reopens the post and the request", async () => {
+    const post = await listing();
+    const req = await request(HOPE, { quantity: 20 });
+    const { body } = await reserve(post, req, 20);
+    const id = body.data.reservation._id;
+
+    const res = await api("POST", `/api/reservations/${id}/cancel`, {}, HOPE);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.reservation.status, "cancelled");
+    assert.equal(res.body.data.listing.remainingQuantity, 30);
+    assert.equal(res.body.data.listing.status, "open");
+    assert.equal(res.body.data.request.status, "pending");
+    assert.equal(res.body.data.request.reservedQuantity, 0);
+
+    assert.equal(code(await api("POST", `/api/reservations/${id}/cancel`, {}, HOPE)), "RESERVATION_CANCELLED");
+    assert.equal((await FoodListing.findById(post._id)).remainingQuantity, 30);
+  });
+
+  test("cancelling the same reservation 5 times at once gives the food back only once", async () => {
+    const post = await listing();
+    const req = await request();
+    const { body } = await reserve(post, req, 10);
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () => api("POST", `/api/reservations/${body.data.reservation._id}/cancel`, {}, HOPE))
+    );
+    assert.equal(results.filter((r) => r.status === 200).length, 1);
+    const saved = await FoodListing.findById(post._id);
+    assert.equal(saved.remainingQuantity, 30);
+    assert.equal(saved.status, "open");
+  });
+
+  test("one of two reservations cancelled leaves the post partly reserved and the request matched", async () => {
+    const post = await listing();
+    const req = await request();
+    const first = await reserve(post, req, 10);
+    await reserve(post, req, 5);
+    const res = await api("POST", `/api/reservations/${first.body.data.reservation._id}/cancel`, {}, HOPE);
+    assert.equal(res.body.data.listing.remainingQuantity, 25);
+    assert.equal(res.body.data.listing.status, "partially_reserved");
+    assert.equal(res.body.data.request.status, "matched");
+    assert.equal(res.body.data.request.reservedQuantity, 5);
+  });
+
+  test("only the coordinator who reserved can cancel or see it", async () => {
+    const post = await listing();
+    const req = await request();
+    const { body } = await reserve(post, req, 10);
+    const id = body.data.reservation._id;
+    assert.equal(code(await api("POST", `/api/reservations/${id}/cancel`, {}, STREET)), "RESERVATION_NOT_FOUND");
+
+    const mine = await api("GET", `/api/reservations/mine?requestId=${req._id}`, undefined, HOPE);
+    assert.equal(mine.body.count, 1);
+    assert.equal(mine.body.data[0].listing.title, "Chicken biryani");
+    assert.equal((await api("GET", "/api/reservations/mine", undefined, STREET)).body.count, 0);
+    assert.equal((await api("GET", "/api/reservations/mine?status=cancelled", undefined, HOPE)).body.count, 0);
+  });
+});
+
+describe("#28 what others see", () => {
+  test("a matched request is locked (#26), and the post's reserved amount shows to the donor", async () => {
+    const post = await listing();
+    const req = await request();
+    await reserve(post, req, 20);
+    assert.equal(code(await api("PATCH", `/api/food-requests/${req._id}`, { quantity: 1 }, HOPE)), "REQUEST_MATCHED");
+    assert.equal(code(await api("POST", `/api/food-listings/${post._id}/cancel`, {}, DONOR)), "LISTING_RESERVED");
+
+    const mine = await api("GET", "/api/food-listings/mine", undefined, DONOR);
+    assert.equal(mine.body.data[0].reservedQuantity, 20);
+    assert.equal(mine.body.data[0].remainingQuantity, 10);
+  });
+
+  test("matches use what the request still needs, and fully reserved posts disappear", async () => {
+    const post = await listing({ quantity: 10 });
+    const other = await listing({ title: "Rice", quantity: 30 });
+    const req = await request(HOPE, { quantity: 20 });
+    await reserve(post, req, 10);
+    const matches = await api("GET", `/api/food-requests/${req._id}/matches`, undefined, HOPE);
+    assert.deepEqual(matches.body.data.map((m) => m.listing.title), ["Rice"]);
+    assert.match(matches.body.data[0].reasons[2], /^10 of 10 kg/);
+    assert.equal(String(matches.body.data[0].listing._id), String(other._id));
+  });
+});

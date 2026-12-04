@@ -70,3 +70,72 @@ export function eventFormValues(event, { organizerName = '' } = {}) {
     customDietaryTags: [...(event.customDietaryTags || [])],
   }
 }
+
+// ---------- Menu and budget (#10). Must match backend/models/Event.js and quantityFor() ----------
+
+export const MENU_CATEGORIES = [
+  { value: 'main', label: 'Main' },
+  { value: 'side', label: 'Side' },
+  { value: 'dessert', label: 'Dessert' },
+  { value: 'drink', label: 'Drink' },
+  { value: 'snack', label: 'Snack' },
+]
+export const MENU_CATEGORY_LABELS = Object.fromEntries(MENU_CATEGORIES.map((c) => [c.value, c.label]))
+export const MAX_MENU_ITEMS = 30
+export const MAX_UNIT_PRICE = 100000000
+
+// At most 10 kg, 10 litres or 10 items per guest; g and ml are counted in thousands (10,000 g).
+export function maxPortionPerGuest(unit) {
+  return unit === 'g' || unit === 'ml' ? 10000 : 10
+}
+
+// How much to prepare for `headcount` guests, rounded up the way the server does it:
+// tenths for units that take decimals (kg, litre, …), whole numbers for counted ones (plate, piece, …).
+export function plannedQuantityFor(portionPerGuest, headcount, continuous) {
+  const raw = Number((portionPerGuest * headcount).toFixed(6))
+  return continuous ? Math.ceil(raw * 10) / 10 : Math.ceil(raw)
+}
+
+// Taka with paisa kept to two places.
+export function roundMoney(amount) {
+  return Math.round(amount * 100) / 100
+}
+
+// ---------- Invitation (#12). Must match backend/models/Event.js and renderInvitation() ----------
+
+export const INVITATION_TEMPLATES = [
+  { value: 'classic', label: 'Classic', description: 'Centered, elegant serif text with a gold border' },
+  { value: 'floral', label: 'Floral', description: 'Soft rose colours with a flower trim' },
+  { value: 'modern', label: 'Modern', description: 'Bold heading on a dark band' },
+  { value: 'minimal', label: 'Minimal', description: 'Plain and simple' },
+]
+
+// What {guest}, {title}, … in the message turn into.
+export const PLACEHOLDERS = [
+  { key: 'guest', label: "Guest's name" },
+  { key: 'title', label: 'Event title' },
+  { key: 'date', label: 'Date and time' },
+  { key: 'venue', label: 'Venue' },
+  { key: 'deadline', label: 'RSVP deadline' },
+]
+
+export const INVITATION_MESSAGE_MIN = 10
+export const INVITATION_MESSAGE_MAX = 1000
+
+// Placeholders in a message that aren't on the list (the server refuses those).
+export function unknownPlaceholders(message) {
+  const known = PLACEHOLDERS.map((p) => p.key)
+  return [...new Set([...message.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).filter((key) => !known.includes(key)))]
+}
+
+// The message as guests will read it, the way the server fills it in.
+export function renderInvitationMessage(message, { guest = 'Guest', title, eventDate, venue, rsvpDeadline }) {
+  const values = {
+    guest,
+    title,
+    date: eventDate ? formatDhaka(eventDate) : '',
+    venue,
+    deadline: rsvpDeadline ? formatDhaka(rsvpDeadline) : '',
+  }
+  return message.replace(/\{(\w+)\}/g, (match, key) => (key in values ? values[key] : match))
+}
