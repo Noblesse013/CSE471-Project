@@ -10,6 +10,7 @@ const User = require("../models/User");
 const Event = require("../models/Event");
 const Expense = require("../models/Expense");
 const Contribution = require("../models/Contribution");
+const Notification = require("../models/Notification");
 const { splitCents } = require("../controllers/eventFinanceController");
 
 let mongod;
@@ -236,6 +237,16 @@ describe("Feature 1: events, invitations, RSVPs and food plan", () => {
     assert.match(after.body.data.sharePath, /^\/invite\/[A-Za-z0-9_-]{20,}$/);
     assert.equal((await api("GET", `/api/invitations/${after.body.data.sharePath.split("/").pop()}`, undefined, { cookie: null })).status, 200);
     assert.equal(after.body.data.inviteToken, undefined);
+
+    // Editing the invitation again (e.g. adding a cover) keeps the same link working.
+    const edited = await api("PUT", `/api/events/${E.E02}/invitation`, {
+      template: "modern", message: "Hi {guest}, see you at {title}!", rsvpDeadline: inDays(10), coverImage: "https://example.com/cover.png"
+    });
+    assert.equal(edited.status, 200);
+    assert.equal(edited.body.data.sharePath, saved.body.data.sharePath, "saving again does not change the link");
+    const guestView = await api("GET", `/api/invitations/${saved.body.data.sharePath.split("/").pop()}`, undefined, { cookie: null });
+    assert.equal(guestView.status, 200);
+    assert.equal(guestView.body.data.coverImage, "https://example.com/cover.png");
   });
 
   test("PUT /api/events/:id/invitation saves the template and renders a preview", async () => {
@@ -360,6 +371,112 @@ describe("Feature 1: events, invitations, RSVPs and food plan", () => {
 
     const empty = await api("POST", "/api/events", newEvent({ menu: [] }));
     assert.equal(code(await api("PATCH", `/api/events/${empty.body.data._id}/food-plan`, {})), "MENU_EMPTY");
+  });
+});
+
+describe("#15: food plan alerts (notify) and invitation cover upload", () => {
+  const host = () => User.findOne({ email: DEMO_HOST.email });
+  const alertsFor = async (user) => Notification.find({ user: user._id });
+
+  beforeEach(() => Notification.deleteMany({}));
+
+  test("the host is notified once when an RSVP makes the food plan out of date", async () => {
+    // Bring E01's plan up to date first, so the next reply is the one that changes it.
+    assert.equal((await api("PATCH", `/api/events/${E.E01}/food-plan`, {})).status, 200);
+    const owner = await host();
+
+    const first = await api("POST", `/api/events/${E.E01}/rsvps`, rsvp({ response: "no" }), { cookie: null });
+    assert.equal(first.status, 201);
+    assert.equal(first.body.data.foodPlanNeedsUpdate, true);
+    const alerts = await alertsFor(owner);
+    assert.equal(alerts.length, 1);
+    const { title } = await Event.findById(E.E01);
+    assert.ok(alerts[0].message.includes(`"${title}"`), alerts[0].message);
+    assert.match(alerts[0].message, /Review the food plan/);
+
+    // Still out of date: no second alert for the next reply.
+    await api("POST", `/api/events/${E.E01}/rsvps`, rsvp({ contact: "second@example.com", response: "no" }), { cookie: null });
+    assert.equal((await alertsFor(owner)).length, 1);
+
+    // After the host updates the plan, the next change alerts again.
+    await api("PATCH", `/api/events/${E.E01}/food-plan`, {});
+    await api("POST", `/api/events/${E.E01}/rsvps`, rsvp({ contact: "third@example.com", response: "no" }), { cookie: null });
+    assert.equal((await alertsFor(owner)).length, 2);
+  });
+
+  test("no alert while the plan already needs an update, and guests never get one", async () => {
+    // The seeded E01 plan is already out of date.
+    await api("POST", `/api/events/${E.E01}/rsvps`, rsvp(), { cookie: null });
+    assert.equal(await Notification.countDocuments({}), 0);
+  });
+
+  describe("POST /api/events/:id/invitation/cover", () => {
+    const { v2: cloudinary } = require("cloudinary");
+    const realUploader = { ...cloudinary.uploader };
+    const KEYS = ["CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"];
+    const savedEnv = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
+    const uploads = [];
+    const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(200)]);
+    const PDF = Buffer.concat([Buffer.from("%PDF-1.7\n"), Buffer.alloc(200)]);
+
+    beforeEach(() => {
+      uploads.length = 0;
+      for (const k of KEYS) process.env[k] = "test";
+      cloudinary.uploader.upload_stream = (options, callback) => ({
+        end() {
+          uploads.push(options);
+          const publicId = `${options.folder}/c${uploads.length}`;
+          setImmediate(() => callback(null, { secure_url: `https://res.cloudinary.com/demo/${publicId}`, public_id: publicId }));
+        }
+      });
+    });
+
+    after(() => {
+      Object.assign(cloudinary.uploader, realUploader);
+      for (const k of KEYS) {
+        if (savedEnv[k] === undefined) delete process.env[k];
+        else process.env[k] = savedEnv[k];
+      }
+    });
+
+    async function sendCover(id, bytes, { cookie = hostCookie, type = "image/png", name = "cover.png" } = {}) {
+      const form = new FormData();
+      if (bytes) form.append("cover", new Blob([bytes], { type }), name);
+      const res = await fetch(`${base}/api/events/${id}/invitation/cover`, {
+        method: "POST",
+        body: form,
+        headers: cookie ? { Cookie: `${COOKIE_NAME}=${cookie}` } : {}
+      });
+      return { status: res.status, body: await res.json() };
+    }
+
+    test("stores the picture in Cloudinary and the link can be saved on the invitation", async () => {
+      const res = await sendCover(E.E01, PNG);
+      assert.equal(res.status, 201);
+      assert.match(res.body.data.url, /^https:\/\/res\.cloudinary\.com\/demo\/utshob\/invitations\//);
+      assert.equal(uploads[0].folder, `utshob/invitations/${E.E01}`);
+
+      const saved = await api("PUT", `/api/events/${E.E01}/invitation`, {
+        template: "classic", message: "Please join us for the celebration.", rsvpDeadline: inDays(5), coverImage: res.body.data.url
+      });
+      assert.equal(saved.status, 200);
+      assert.equal(saved.body.data.invitation.coverImage, res.body.data.url);
+    });
+
+    test("only images, only the owner, only editable events", async () => {
+      assert.equal(code(await sendCover(E.E01, PDF, { type: "application/pdf", name: "x.pdf" })), "FILE_TYPE_NOT_ALLOWED");
+      assert.equal(code(await sendCover(E.E01, null)), "FILE_REQUIRED");
+      assert.equal((await sendCover(E.E01, PNG, { cookie: null })).status, 401);
+      const other = await registerAs("cover.other.host@example.com");
+      assert.equal((await sendCover(E.E01, PNG, { cookie: other })).status, 404);
+      assert.equal(code(await sendCover(E.E03, PNG)), "EVENT_LOCKED");
+      assert.equal(uploads.length, 0, "nothing reached Cloudinary");
+    });
+
+    test("503 when uploads are not set up", async () => {
+      for (const k of KEYS) delete process.env[k];
+      assert.equal(code(await sendCover(E.E01, PNG)), "UPLOAD_UNAVAILABLE");
+    });
   });
 });
 

@@ -2,6 +2,7 @@ const express = require("express");
 const { asyncHandler } = require("../../utils/apiResponse");
 const { requireRole } = require("../../middleware/requireAuth");
 const { requireEventOwner } = require("../../utils/eventHelpers");
+const { receiveFile } = require("../../utils/upload");
 const events = require("../../controllers/eventController");
 const finance = require("../../controllers/eventFinanceController");
 
@@ -20,6 +21,8 @@ router.get("/:id", owner, asyncHandler(events.getEvent));
 router.patch("/:id", owner, asyncHandler(events.updateEvent));
 router.delete("/:id", owner, asyncHandler(events.deleteEvent));
 router.put("/:id/invitation", owner, asyncHandler(events.updateInvitation));
+// Cover picture (multipart/form-data, field "cover"). The owner check runs before the file is read.
+router.post("/:id/invitation/cover", owner, receiveFile("cover"), asyncHandler(events.uploadInvitationCover));
 router.post("/:id/invitation/regenerate", owner, asyncHandler(events.regenerateInvitationLink));
 router.patch("/:id/status", owner, asyncHandler(events.updateEventStatus));
 // Guests reply without an account.
