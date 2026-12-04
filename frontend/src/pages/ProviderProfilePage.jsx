@@ -6,7 +6,7 @@ import { api } from '../lib/api.js'
 import { CATEGORY_LABELS, CREDENTIAL_STYLES, SHIFT_LABELS, mapUrl, packageGuestsLabel, packagePriceLabel } from '../lib/providers.js'
 import { addMonths, todayInDhaka, useMonthAvailability } from '../lib/availability.js'
 import { formatTaka } from '../lib/events.js'
-import { CATEGORY_LABELS, CREDENTIAL_STYLES, SHIFT_LABELS, mapUrl } from '../lib/providers.js'
+//import { CATEGORY_LABELS, CREDENTIAL_STYLES, SHIFT_LABELS, mapUrl } from '../lib/providers.js'
 
 // /providers/:id, the public vendor profile. Anyone can open approved vendors; an unapproved one
 // is visible only to its owner and admins (the API answers 404 for everyone else).
