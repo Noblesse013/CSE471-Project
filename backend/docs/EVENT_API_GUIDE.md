@@ -109,6 +109,7 @@ POST, PUT and PATCH requests need the header `Content-Type: application/json`. E
 | 4 | PATCH | `/:id` | Edit details, reschedule, change guests, budget or menu | 200, 400, 404, 409 |
 | 4b | DELETE | `/:id` | Optional body `{ reason }`. A **draft with no RSVPs** is deleted with its expenses and contributions (`deleted: true`). A **published** event, or one with RSVPs, is **cancelled** instead with the reason (default "Deleted by the host."), so guests' replies are kept (`deleted: false`). Completed and cancelled events can't be deleted. | 200, 400, 404, 409 |
 | 5 | PUT | `/:id/invitation` | Customize the invitation template, message and RSVP deadline | 200, 400, 404, 409 |
+| 5b | POST | `/:id/invitation/cover` | Upload a cover picture (multipart/form-data, field `cover`; JPG, PNG or WebP, up to 2 MB) with the shared upload helper. Returns `{ url }`; save it as `coverImage` with `PUT /:id/invitation`. | 201, 400, 404, 409, 413, 503 |
 | 6 | PATCH | `/:id/status` | Publish, complete or cancel | 200, 400, 404, 409 |
 | 7 | POST | `/:id/rsvps` | A guest replies yes, no or maybe. Replying again updates the reply. | 201 (new), 200 (updated), 400, 404, 409 |
 | 8 | GET | `/:id/food-plan` | Recommended food quantities from current attendance | 200, 400, 404 |
@@ -326,6 +327,7 @@ draft ──► published ──► completed
 - Quantities are rounded up.
 - `unmetDietaryNeeds` lists the needs that guests reported but no menu item covers.
 - Applying the plan stores the old and new quantities in `history`.
+- When a guest's reply makes an up-to-date plan out of date, the host gets one notification (the bell in the navbar, `utils/notify.js`). Later replies don't repeat it until the host applies a new plan (rejecting a suggestion keeps the plan out of date, so it sends no new alert). A failed notification never fails the guest's RSVP.
 
 **Expenses and contributions:**
 - Expenses can't be added to cancelled events.

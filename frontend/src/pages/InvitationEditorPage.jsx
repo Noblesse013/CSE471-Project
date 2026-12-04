@@ -8,6 +8,7 @@ import {
   fromDhakaInput, renderInvitationMessage, toDhakaInput, unknownPlaceholders,
 } from '../lib/events.js'
 import { fieldErrorFrom } from '../lib/fieldErrors.js'
+import { MAX_PHOTO_BYTES, PHOTO_TYPES } from '../lib/providers.js'
 
 const FIELDS = ['template', 'message', 'rsvpDeadline', 'coverImage']
 const DEFAULT_MESSAGE = 'Dear {guest},\n\nYou are warmly invited to {title} on {date} at {venue}.\n\nPlease let us know if you can come by {deadline}.'
@@ -22,6 +23,7 @@ export default function InvitationEditorPage() {
   const [errors, setErrors] = useState({})
   const [message, setMessage] = useState('')
   const [saving, setSaving] = useState(false)
+  const [uploading, setUploading] = useState(false)
   const [now] = useState(() => new Date())
   const messageRef = useRef(null)
 
@@ -83,6 +85,27 @@ export default function InvitationEditorPage() {
       box.focus()
       box.setSelectionRange(start + text.length, start + text.length)
     })
+  }
+
+  // Uploads the chosen picture (shared upload helper, #16) and puts its link in the cover field.
+  // It is only kept on the invitation when the host presses Save.
+  async function uploadCover(e) {
+    const file = e.target.files && e.target.files[0]
+    e.target.value = '' // choosing the same file again still triggers a change
+    if (!file) return
+    if (!PHOTO_TYPES.includes(file.type)) return setErrors((c) => ({ ...c, coverImage: 'Choose a JPG, PNG or WebP picture.' }))
+    if (file.size > MAX_PHOTO_BYTES) return setErrors((c) => ({ ...c, coverImage: 'The picture must be 2 MB or smaller.' }))
+    setUploading(true)
+    try {
+      const form = new FormData()
+      form.append('cover', file)
+      const { data } = await api(`/api/events/${id}/invitation/cover`, { method: 'POST', body: form })
+      set('coverImage', data.url)
+    } catch (error) {
+      setErrors((c) => ({ ...c, coverImage: error.message }))
+    } finally {
+      setUploading(false)
+    }
   }
 
   function validate() {
@@ -209,14 +232,28 @@ export default function InvitationEditorPage() {
             <FormField
               label="Cover picture (optional)" name="coverImage" type="url" placeholder="https://…"
               value={values.coverImage} onChange={(e) => set('coverImage', e.target.value)} error={errors.coverImage}
-              hint="Paste a link to a picture for now. Uploading from your computer comes with the shared upload helper."
+              hint="Upload a picture (JPG, PNG or WebP, up to 2 MB) or paste a link that starts with https://"
             />
+            <div className="-mt-3 flex flex-wrap items-center gap-3">
+              <input type="file" id="cover-input" accept={PHOTO_TYPES.join(',')} onChange={uploadCover} className="sr-only" disabled={uploading} />
+              <label
+                htmlFor="cover-input"
+                className={`rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-800 hover:bg-gray-50 has-[:focus-visible]:ring-2 ${uploading ? 'cursor-wait opacity-60' : 'cursor-pointer'}`}
+              >
+                {uploading ? 'Uploading…' : 'Upload a picture'}
+              </label>
+              {values.coverImage && !uploading && (
+                <button type="button" onClick={() => set('coverImage', '')} className="text-sm text-red-700 hover:underline">
+                  Remove cover
+                </button>
+              )}
+            </div>
 
             <div className="flex justify-end gap-3 pt-2">
               <button type="button" onClick={() => navigate(`/events/${id}`)} className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-800 hover:bg-gray-50">
                 Cancel
               </button>
-              <button type="submit" className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60">
+              <button type="submit" disabled={uploading} className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60">
                 {saving ? 'Saving…' : 'Save invitation'}
               </button>
             </div>

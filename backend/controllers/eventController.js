@@ -22,6 +22,8 @@ const {
   escapeRegex
 } = require("../utils/eventHelpers");
 const { DIETARY_LABELS, ALLERGY_TAGS, normalizeDietaryTag, normalizeDietaryTags } = require("../utils/dietaryTags");
+const { notify } = require("../utils/notify");
+const { uploadFile, IMAGE_TYPES } = require("../utils/upload");
 
 const {
   EVENT_TYPES, DIVISIONS, EVENT_STATUSES, LOCKED_STATUSES, STATUS_TRANSITIONS, MENU_CATEGORIES,
@@ -522,6 +524,16 @@ async function updateInvitation(req, res) {
   });
 }
 
+// ---------- POST /api/events/:id/invitation/cover   multipart/form-data, field "cover" ----------
+// Stores the picture with the shared upload helper (#16) and returns its link. The host then
+// saves it as coverImage with PUT /api/events/:id/invitation, like a pasted link.
+async function uploadInvitationCover(req, res) {
+  const event = await findEvent(req.params.id);
+  assertEditable(event);
+  const { url } = await uploadFile(req.file, { folder: `utshob/invitations/${event._id}`, allowedTypes: IMAGE_TYPES });
+  res.status(201).json({ success: true, message: "Cover picture uploaded. Save the invitation to use it.", data: { url } });
+}
+
 // ---------- API 6 - PATCH /api/events/:id/status   body: { status, reason } ----------
 async function updateEventStatus(req, res) {
   const body = requireObjectBody(req.body);
@@ -607,6 +619,17 @@ async function submitRsvp(req, res) {
   if (!updated) throw new ApiError(409, "RSVP_CONFLICT", "The event changed while this RSVP was being saved. Try again.");
 
   const plan = buildFoodPlan(updated, now);
+  // Tell the host once, when this reply is the one that makes the food plan out of date (#14).
+  // Later replies don't repeat it until the host updates the plan again.
+  if (plan.needsUpdate && !buildFoodPlan(event, now).needsUpdate && updated.owner) {
+    try {
+      await notify(updated.owner, `Guest replies changed the numbers for "${updated.title}". ` +
+        `Food is now needed for ${plan.headcount} people (planned for ${plan.lastPlannedFor}). Review the food plan.`);
+    } catch (error) {
+      // The reply is already saved; a missed alert must not fail the guest's RSVP.
+      console.error("Food plan notification failed:", error && error.message);
+    }
+  }
   res.status(existing ? 200 : 201).json({
     success: true,
     message: existing ? "RSVP updated." : "RSVP recorded.",
@@ -718,6 +741,7 @@ module.exports = {
   deleteEvent,
   updateEventStatus,
   updateInvitation,
+  uploadInvitationCover,
   submitRsvp,
   submitInvitationRsvp,
   getPublicInvitation,
