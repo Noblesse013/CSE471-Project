@@ -1,7 +1,7 @@
 const mongoose = require("mongoose");
 const Provider = require("../models/Provider");
 const { ApiError } = require("../utils/apiResponse");
-const { canSeeEverything } = require("../middleware/providerAccess");
+const { canSeeEverything, BOOKABLE_FILTER, filterBookable } = require("../middleware/providerAccess");
 const { uploadFile, deleteFile, sendPrivateFile, IMAGE_TYPES } = require("../utils/upload");
 const { markForReview } = require("../utils/verification");
 const {
@@ -258,7 +258,7 @@ async function createProvider(req, res) {
 }
 
 // GET /api/providers?category=venue&credentialStatus=approved&city=Dhaka&active=true
-// Admins see every provider. Everyone else sees approved providers only.
+// Admins see every provider. Everyone else (vendors included) sees bookable providers only (#21).
 async function listProviders(req, res) {
   const isAdmin = Boolean(req.user) && req.user.role === "admin";
   const { category, credentialStatus, city } = req.query;
@@ -273,22 +273,25 @@ async function listProviders(req, res) {
     }
     filter["credential.status"] = credentialStatus;
   }
+  const active = parseQueryBool(req.query.active, "active");
+  if (active !== undefined) filter.isActive = active;
   if (!isAdmin) {
     if (credentialStatus !== undefined && credentialStatus !== "approved") {
       throw new ApiError(403, "FORBIDDEN", "Only admins can list providers that are not approved.");
     }
-    filter["credential.status"] = "approved";
+    if (active === false) throw new ApiError(403, "FORBIDDEN", "Only admins can list inactive providers.");
+    Object.assign(filter, BOOKABLE_FILTER);
   }
-  const active = parseQueryBool(req.query.active, "active");
-  if (active !== undefined) filter.isActive = active;
   if (city) filter["location.city"] = new RegExp(`^${escapeRegex(city)}$`, "i");
 
-  const providers = await Provider.find(filter).sort({ name: 1 });
+  // Read fresh on every request (never cached), so a revoked vendor is gone from the next list.
+  const found = await Provider.find(filter).sort({ name: 1 });
+  const providers = isAdmin ? found : await filterBookable(found);
   const data = providers.map((p) => publicView(p, req.user));
   res.json({ success: true, count: data.length, data });
 }
 
-// GET /api/providers/:id   (routes/api/providerRoutes.js hides unapproved profiles from others)
+// GET /api/providers/:id   (routes/api/providerRoutes.js hides non-bookable profiles from others, #21)
 async function getProvider(req, res) {
   const provider = await findProvider(req.params.id);
   res.json({ success: true, data: publicView(provider, req.user) });
