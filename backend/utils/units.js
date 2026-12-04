@@ -42,4 +42,12 @@ function toBaseUnit(quantity, unit) {
   return { quantity: Math.round(quantity * conversion.factor * 1e6) / 1e6, unit: conversion.to };
 }
 
-module.exports = { UNITS, CONTINUOUS_UNITS, CONVERSIONS, toBaseUnit };
+// An amount for messages and logs: "20 kg", "1 plate", "15 plates", "25 meal boxes".
+function amountText(quantity, unit) {
+  if (CONTINUOUS_UNITS.includes(unit)) return `${quantity} ${unit}`;
+  const word = unit.replace("_", " ");
+  if (quantity === 1) return `1 ${word}`;
+  return `${quantity} ${/(x|ch|sh|s)$/.test(word) ? `${word}es` : `${word}s`}`;
+}
+
+module.exports = { UNITS, CONTINUOUS_UNITS, CONVERSIONS, toBaseUnit, amountText };

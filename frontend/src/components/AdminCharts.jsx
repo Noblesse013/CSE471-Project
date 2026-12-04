@@ -1,4 +1,5 @@
 import { useId } from 'react'
+import { formatFoodAmounts } from '../lib/food.js'
 
 // Charts for the admin dashboard, drawn with plain HTML and CSS from GET /api/admin/overview.
 //
@@ -136,7 +137,7 @@ export function HappeningChart({ overview }) {
       <div className="mt-6"><SegmentedBar label="Events" parts={eventParts} /></div>
       <p className="mt-5 rounded-md bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
         <strong>{food.reservations.active}</strong> active {food.reservations.active === 1 ? 'reservation' : 'reservations'} ·{' '}
-        <strong>{food.reserved.kg} kg</strong> of food held for orphanages and outreach ·{' '}
+        <strong>{formatFoodAmounts(food.held)}</strong> of food held for orphanages and outreach ·{' '}
         <strong>{food.requests.waiting}</strong> {food.requests.waiting === 1 ? 'request' : 'requests'} still open
       </p>
       <NumbersTable
