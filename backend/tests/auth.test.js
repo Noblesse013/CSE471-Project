@@ -145,6 +145,15 @@ describe("POST /api/auth/register", () => {
     assert.equal(await User.countDocuments(), 0);
   });
 
+  test("collector accounts cannot be created through registration", async () => {
+    // A coordinator creates collectors (#82); the public form must not offer the role.
+    const res = await api("POST", "/api/auth/register", signup({ role: "collector" }));
+    assert.equal(res.status, 400);
+    assert.equal(code(res), "VALIDATION_ERROR");
+    assert.match(res.body.error.message, /Role must be one of: host, vendor, donor, coordinator\./);
+    assert.equal(await User.countDocuments(), 0);
+  });
+
   test("rejects a duplicate email, ignoring case", async () => {
     assert.equal((await api("POST", "/api/auth/register", signup())).status, 201);
     const again = await api("POST", "/api/auth/register", signup({ email: "TAREQ@example.com" }));
@@ -199,6 +208,20 @@ describe("POST /api/auth/login", () => {
     assert.equal(res.body.data.redirectTo, "/dashboard/vendor");
     assert.ok(res.cookie);
     assert.equal(await Session.countDocuments(), 1);
+  });
+
+  test("a collector logs in and is sent to the collector dashboard", async () => {
+    await User.create({
+      name: "Collector One",
+      email: "collector@example.com",
+      passwordHash: await hashPassword("correct horse"),
+      role: "collector",
+      status: "active"
+    });
+    const res = await api("POST", "/api/auth/login", { email: "collector@example.com", password: "correct horse" });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.user.role, "collector");
+    assert.equal(res.body.data.redirectTo, "/dashboard/collector");
   });
 
   test("gives the same error for a wrong password and an unknown email", async () => {

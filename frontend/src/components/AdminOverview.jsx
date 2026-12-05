@@ -119,7 +119,7 @@ const KIND_FILTERS = [
 ]
 const ROLE_FILTERS = [
   { value: 'all', label: 'Everyone' },
-  ...['host', 'donor', 'coordinator', 'vendor', 'admin'].map((role) => ({ value: role, label: ROLE_LABELS[role] })),
+  ...['host', 'donor', 'coordinator', 'collector', 'vendor', 'admin'].map((role) => ({ value: role, label: ROLE_LABELS[role] })),
 ]
 const WHEN_FILTERS = [
   { value: 'all', label: 'Any time' },

@@ -1,7 +1,8 @@
 const mongoose = require("mongoose");
 
 // "host" is an Event Host. "admin" accounts are created with scripts/createAdmin.js, never through registration.
-const ROLES = ["host", "vendor", "donor", "coordinator", "admin"];
+// "collector" accounts are created by an approved coordinator (#82), so they are not public sign-up roles.
+const ROLES = ["host", "vendor", "donor", "coordinator", "collector", "admin"];
 const PUBLIC_ROLES = ["host", "vendor", "donor", "coordinator"];
 const ROLES_NEEDING_VERIFICATION = ["vendor", "coordinator"];
 // Orphanage and outreach coordinators are treated differently when accepting food (Module 3).
