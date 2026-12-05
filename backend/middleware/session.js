@@ -52,6 +52,11 @@ async function endSession(req, res) {
   res.clearCookie(COOKIE_NAME, cookieOptions());
 }
 
+// Ends every session a user has, e.g. when a coordinator deactivates their collector (#82).
+async function revokeUserSessions(userId) {
+  await Session.deleteMany({ user: userId });
+}
+
 // Runs on every request. Sets req.user (and res.locals.currentUser for EJS views) when the
 // session cookie is valid, otherwise leaves them null. It does not block anyone by itself.
 async function loadUser(req, res, next) {
@@ -62,8 +67,9 @@ async function loadUser(req, res, next) {
     if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return next();
     const session = await Session.findOne({ tokenHash: hashToken(token), expiresAt: { $gt: new Date() } });
     const user = session && await User.findById(session.user);
-    // A password or role reset since this session started (sessionVersion raised) ends it.
-    if (user && (session.version || 0) === (user.sessionVersion || 0)) {
+    // A password or role reset since this session started (sessionVersion raised), or a
+    // deactivated collector account, ends it.
+    if (user && user.isActive !== false && (session.version || 0) === (user.sessionVersion || 0)) {
       req.user = user;
       res.locals.currentUser = user.toPublic();
     }
@@ -73,4 +79,4 @@ async function loadUser(req, res, next) {
   }
 }
 
-module.exports = { loadUser, startSession, revokeSession, endSession, COOKIE_NAME, SESSION_DAYS };
+module.exports = { loadUser, startSession, revokeSession, revokeUserSessions, endSession, COOKIE_NAME, SESSION_DAYS };

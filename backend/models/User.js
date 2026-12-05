@@ -42,6 +42,9 @@ const userSchema = new mongoose.Schema({
   // Raised whenever the password or role is reset. A session only works while it carries the
   // current number, so a reset ends every older session even if deleting them fails.
   sessionVersion: { type: Number, default: 0, min: 0 },
+  // A coordinator can deactivate their collectors (#82). Login and loadUser check this, so a
+  // deactivated account cannot keep using an old session.
+  isActive: { type: Boolean, default: true },
   status: {
     type: String,
     enum: USER_STATUSES,

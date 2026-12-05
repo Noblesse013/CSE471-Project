@@ -1,0 +1,363 @@
+const { test, before, after, beforeEach, describe } = require("node:test");
+const assert = require("node:assert/strict");
+const { once } = require("node:events");
+const mongoose = require("mongoose");
+const { MongoMemoryServer } = require("mongodb-memory-server");
+
+const User = require("../models/User");
+const Collector = require("../models/Collector");
+const Session = require("../models/Session");
+const { COOKIE_NAME } = require("../middleware/session");
+const { hashPassword } = require("../utils/password");
+const { loginAttempts } = require("../routes/api/authRoutes");
+
+let mongod;
+let server;
+let base;
+let users;
+const cookies = {};
+
+const PASSWORD = "collector-test-password";
+
+async function api(method, path, body, { cookie } = {}) {
+  const headers = {};
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (cookie) headers.Cookie = `${COOKIE_NAME}=${cookie}`;
+  const res = await fetch(base + path, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined
+  });
+  const text = await res.text();
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = undefined;
+  }
+  const setCookie = res.headers.get("set-cookie") || "";
+  const match = new RegExp(`${COOKIE_NAME}=([^;]*)`).exec(setCookie);
+  return { status: res.status, body: json, cookie: match ? match[1] : undefined, setCookie };
+}
+
+async function login(email, password = PASSWORD) {
+  return api("POST", "/api/auth/login", { email, password });
+}
+
+const createBody = (overrides = {}) => ({
+  name: "Karim Ahmed",
+  phone: "+8801712345678",
+  email: "karim.collector@test.org",
+  serviceArea: "Gulshan",
+  vehicleType: "motorbike",
+  ...overrides
+});
+
+const createCollector = (cookie, overrides) => api("POST", "/api/collectors", createBody(overrides), { cookie });
+const tokenFrom = (res) => res.body.data.setupPath.split("/").pop();
+
+async function completeSetup(res, password = "collector-password") {
+  return api("POST", "/api/collectors/setup", {
+    token: tokenFrom(res),
+    password,
+    confirmPassword: password
+  });
+}
+
+before(async () => {
+  mongod = await MongoMemoryServer.create();
+  const uri = mongod.getUri();
+  assert.match(uri, /^mongodb:\/\/127\.0\.0\.1:/, "tests must only use the local in-memory database");
+  await mongoose.connect(uri, { dbName: "utshob_collector_accounts_test" });
+  await Promise.all([User.syncIndexes(), Collector.syncIndexes(), Session.syncIndexes()]);
+
+  const app = require("../app");
+  server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  base = `http://127.0.0.1:${server.address().port}`;
+
+  const passwordHash = await hashPassword(PASSWORD);
+  const created = await User.create([
+    { name: "Coordinator One", email: "coord1@test.org", passwordHash, role: "coordinator", coordinatorType: "orphanage", status: "active" },
+    { name: "Coordinator Two", email: "coord2@test.org", passwordHash, role: "coordinator", coordinatorType: "outreach", status: "active" },
+    { name: "Pending Coordinator", email: "pending.coord@test.org", passwordHash, role: "coordinator", coordinatorType: "orphanage", status: "pending" },
+    { name: "Test Host", email: "host@test.org", passwordHash, role: "host", status: "active" }
+  ]);
+  users = { coord1: created[0], coord2: created[1], pending: created[2], host: created[3] };
+
+  for (const [key, email] of Object.entries({
+    coord1: "coord1@test.org",
+    coord2: "coord2@test.org",
+    pending: "pending.coord@test.org",
+    host: "host@test.org"
+  })) {
+    const res = await login(email);
+    assert.equal(res.status, 200, `login as ${email}`);
+    cookies[key] = res.cookie;
+  }
+});
+
+after(async () => {
+  if (server) server.close();
+  await mongoose.disconnect();
+  if (mongod) await mongod.stop();
+});
+
+beforeEach(async () => {
+  loginAttempts.resetAll();
+  await Collector.deleteMany({});
+  const collectorUsers = await User.find({ role: "collector" }).select("_id");
+  const ids = collectorUsers.map((user) => user._id);
+  if (ids.length) await Session.deleteMany({ user: { $in: ids } });
+  await User.deleteMany({ role: "collector" });
+});
+
+describe("coordinator collector accounts (#82)", () => {
+  test("creates a linked login account and a one-time setup link", async () => {
+    const res = await createCollector(cookies.coord1);
+    assert.equal(res.status, 201);
+    assert.equal(res.body.data.collector.name, "Karim Ahmed");
+    assert.equal(res.body.data.collector.email, "karim.collector@test.org");
+    assert.equal(res.body.data.collector.phone, "+8801712345678");
+    assert.equal(res.body.data.collector.hasAccount, true);
+    assert.match(res.body.data.setupPath, /^\/collector\/setup\/[A-Za-z0-9_-]{43}$/);
+    assert.equal(res.body.data.collector.setupTokenHash, undefined, "the raw token is never returned in the collector");
+
+    const token = tokenFrom(res);
+    const stored = await Collector.findOne({ email: "karim.collector@test.org" }).select("+setupTokenHash +setupTokenExpiresAt");
+    assert.ok(stored);
+    assert.equal(String(stored.coordinator), String(users.coord1._id));
+    assert.ok(stored.user);
+    assert.notEqual(stored.setupTokenHash, token, "only the token hash is stored");
+    assert.ok(stored.setupTokenExpiresAt > new Date());
+
+    const user = await User.findOne({ email: "karim.collector@test.org" });
+    assert.ok(user);
+    assert.equal(user.role, "collector");
+    assert.equal(user.isActive, true);
+    assert.equal(user.passwordHash, undefined, "the unusable password hash is never selected");
+  });
+
+  test("lists only the coordinator's own collectors and keeps phone numbers private", async () => {
+    await createCollector(cookies.coord1, { name: "Karim One", email: "karim1@test.org" });
+    await createCollector(cookies.coord1, { name: "Karim Two", email: "karim2@test.org" });
+    await createCollector(cookies.coord2, { name: "Other Collector", email: "other@test.org" });
+
+    const mine = await api("GET", "/api/collectors/mine", undefined, { cookie: cookies.coord1 });
+    assert.equal(mine.status, 200);
+    assert.equal(mine.body.count, 2);
+    assert.deepEqual(mine.body.data.map((collector) => collector.name).sort(), ["Karim One", "Karim Two"]);
+    assert.ok(mine.body.data.every((collector) => collector.phone === "+8801712345678"));
+
+    const other = await api("GET", "/api/collectors/mine", undefined, { cookie: cookies.coord2 });
+    assert.equal(other.body.count, 1);
+    assert.equal(other.body.data[0].name, "Other Collector");
+
+    assert.equal((await api("GET", "/api/collectors/mine", undefined, { cookie: cookies.host })).status, 403);
+    assert.equal((await api("GET", "/api/collectors/mine")).status, 401);
+    assert.equal((await api("GET", "/api/collectors", undefined, { cookie: cookies.coord1 })).status, 403, "the admin list stays admin-only");
+  });
+
+  test("only an approved coordinator can create or list collectors", async () => {
+    const pending = await createCollector(cookies.pending);
+    assert.equal(pending.status, 403);
+    assert.equal(pending.body.error.code, "ACCOUNT_NOT_APPROVED");
+
+    const host = await createCollector(cookies.host);
+    assert.equal(host.status, 403);
+    assert.equal(host.body.error.code, "NOT_ALLOWED");
+
+    const loggedOut = await createCollector(undefined);
+    assert.equal(loggedOut.status, 401);
+    assert.equal(loggedOut.body.error.code, "LOGIN_REQUIRED");
+  });
+
+  test("validates fields and rejects duplicate emails", async () => {
+    const missingEmail = await createCollector(cookies.coord1, { email: "" });
+    assert.equal(missingEmail.status, 400);
+    assert.match(missingEmail.body.error.message, /valid email/i);
+
+    const shortName = await createCollector(cookies.coord1, { name: "K" });
+    assert.equal(shortName.status, 400);
+
+    const badVehicle = await createCollector(cookies.coord1, { vehicleType: "rocket" });
+    assert.equal(badVehicle.status, 400);
+
+    const first = await createCollector(cookies.coord1);
+    assert.equal(first.status, 201);
+    const duplicate = await createCollector(cookies.coord1, { name: "Another Karim" });
+    assert.equal(duplicate.status, 409);
+    assert.equal(duplicate.body.error.code, "EMAIL_TAKEN");
+
+    const coordinatorEmail = await createCollector(cookies.coord1, { email: "coord2@test.org" });
+    assert.equal(coordinatorEmail.status, 409);
+    assert.equal(coordinatorEmail.body.error.code, "EMAIL_TAKEN");
+  });
+
+  test("the one-time link sets a password, logs the collector in, and cannot be reused", async () => {
+    const created = await createCollector(cookies.coord1);
+    const token = tokenFrom(created);
+
+    const preview = await api("GET", `/api/collectors/setup/${token}`);
+    assert.equal(preview.status, 200);
+    assert.equal(preview.body.data.name, "Karim Ahmed");
+    assert.equal(preview.body.data.email, "karim.collector@test.org");
+
+    const setup = await api("POST", "/api/collectors/setup", {
+      token,
+      password: "collector-password",
+      confirmPassword: "collector-password"
+    });
+    assert.equal(setup.status, 200);
+    assert.equal(setup.body.data.user.role, "collector");
+    assert.equal(setup.body.data.redirectTo, "/dashboard/collector");
+    assert.ok(setup.cookie, "the collector is logged in after setup");
+
+    const me = await api("GET", "/api/auth/me", undefined, { cookie: setup.cookie });
+    assert.equal(me.status, 200);
+    assert.equal(me.body.data.user.email, "karim.collector@test.org");
+
+    const loginAfter = await login("karim.collector@test.org", "collector-password");
+    assert.equal(loginAfter.status, 200);
+    assert.equal(loginAfter.body.data.redirectTo, "/dashboard/collector");
+
+    const reused = await api("POST", "/api/collectors/setup", {
+      token,
+      password: "another-password",
+      confirmPassword: "another-password"
+    });
+    assert.equal(reused.status, 404);
+    assert.equal(reused.body.error.code, "SETUP_LINK_INVALID");
+
+    const stored = await Collector.findOne({ email: "karim.collector@test.org" }).select("+setupTokenHash +setupTokenExpiresAt");
+    assert.equal(stored.setupTokenHash, undefined);
+    assert.equal(stored.setupTokenExpiresAt, undefined);
+  });
+
+  test("deactivation also blocks a setup link that was never used", async () => {
+    const created = await createCollector(cookies.coord1);
+    const token = tokenFrom(created);
+    const id = created.body.data.collector._id;
+
+    assert.equal((await api("GET", `/api/collectors/setup/${token}`)).status, 200);
+    await api("POST", `/api/collectors/${id}/deactivate`, undefined, { cookie: cookies.coord1 });
+
+    const preview = await api("GET", `/api/collectors/setup/${token}`);
+    assert.equal(preview.status, 409);
+    assert.equal(preview.body.error.code, "COLLECTOR_INACTIVE");
+
+    const setup = await api("POST", "/api/collectors/setup", {
+      token,
+      password: "collector-password",
+      confirmPassword: "collector-password"
+    });
+    assert.equal(setup.status, 404);
+    assert.equal(setup.body.error.code, "SETUP_LINK_INVALID");
+
+    const user = await User.findOne({ email: "karim.collector@test.org" });
+    assert.equal(user.isActive, false);
+  });
+
+  test("an expired setup link is rejected", async () => {
+    const created = await createCollector(cookies.coord1);
+    const token = tokenFrom(created);
+    await Collector.updateOne(
+      { email: "karim.collector@test.org" },
+      { $set: { setupTokenExpiresAt: new Date(Date.now() - 1000) } }
+    );
+
+    assert.equal((await api("GET", `/api/collectors/setup/${token}`)).status, 404);
+    const setup = await api("POST", "/api/collectors/setup", {
+      token,
+      password: "collector-password",
+      confirmPassword: "collector-password"
+    });
+    assert.equal(setup.status, 404);
+    assert.equal(setup.body.error.code, "SETUP_LINK_INVALID");
+  });
+
+  test("only the owning coordinator can edit, deactivate, or reset the link", async () => {
+    const created = await createCollector(cookies.coord1);
+    const id = created.body.data.collector._id;
+
+    assert.equal((await api("PATCH", `/api/collectors/${id}`, { name: "Hacked" }, { cookie: cookies.coord2 })).status, 404);
+    assert.equal((await api("POST", `/api/collectors/${id}/deactivate`, undefined, { cookie: cookies.coord2 })).status, 404);
+    assert.equal((await api("POST", `/api/collectors/${id}/setup-link`, undefined, { cookie: cookies.coord2 })).status, 404);
+
+    const edited = await api("PATCH", `/api/collectors/${id}`, {
+      name: "Karim Updated",
+      phone: "+8801999999999",
+      availability: "busy"
+    }, { cookie: cookies.coord1 });
+    assert.equal(edited.status, 200);
+    assert.equal(edited.body.data.name, "Karim Updated");
+    assert.equal(edited.body.data.phone, "+8801999999999");
+    assert.equal(edited.body.data.availability, "busy");
+    const editedUser = await User.findOne({ email: "karim.collector@test.org" });
+    assert.equal(editedUser.name, "Karim Updated", "the login account's name follows the collector");
+
+    const emailChange = await api("PATCH", `/api/collectors/${id}`, { email: "new@test.org" }, { cookie: cookies.coord1 });
+    assert.equal(emailChange.status, 400);
+    assert.equal(emailChange.body.error.code, "EMAIL_LOCKED");
+
+    const badVehicle = await api("PATCH", `/api/collectors/${id}`, { vehicleType: "rocket" }, { cookie: cookies.coord1 });
+    assert.equal(badVehicle.status, 400);
+
+    const badActive = await api("PATCH", `/api/collectors/${id}`, { isActive: "yes" }, { cookie: cookies.coord1 });
+    assert.equal(badActive.status, 400);
+  });
+
+  test("deactivation ends the collector session and blocks login; reactivation restores it", async () => {
+    const created = await createCollector(cookies.coord1);
+    const setup = await completeSetup(created);
+    assert.equal(setup.status, 200);
+    const id = created.body.data.collector._id;
+
+    const deactivated = await api("POST", `/api/collectors/${id}/deactivate`, undefined, { cookie: cookies.coord1 });
+    assert.equal(deactivated.status, 200);
+    assert.equal(deactivated.body.data.isActive, false);
+    assert.equal(deactivated.body.data.availability, "off_duty");
+
+    const user = await User.findOne({ email: "karim.collector@test.org" });
+    assert.equal(user.isActive, false);
+    assert.ok(user.sessionVersion >= 1);
+    const collector = await Collector.findById(id);
+    assert.equal(Collector.isEligible(collector), false);
+
+    assert.equal((await api("GET", "/api/auth/me", undefined, { cookie: setup.cookie })).status, 401);
+    const blocked = await login("karim.collector@test.org", "collector-password");
+    assert.equal(blocked.status, 403);
+    assert.equal(blocked.body.error.code, "ACCOUNT_DISABLED");
+
+    assert.equal((await api("POST", `/api/collectors/${id}/setup-link`, undefined, { cookie: cookies.coord1 })).status, 409);
+
+    const reactivated = await api("PATCH", `/api/collectors/${id}`, { isActive: true }, { cookie: cookies.coord1 });
+    assert.equal(reactivated.status, 200);
+    assert.equal(reactivated.body.data.isActive, true);
+    assert.equal(reactivated.body.data.availability, "available");
+
+    const loginAgain = await login("karim.collector@test.org", "collector-password");
+    assert.equal(loginAgain.status, 200);
+  });
+
+  test("a new setup link replaces the old one", async () => {
+    const created = await createCollector(cookies.coord1);
+    const id = created.body.data.collector._id;
+    const oldToken = tokenFrom(created);
+
+    const reset = await api("POST", `/api/collectors/${id}/setup-link`, undefined, { cookie: cookies.coord1 });
+    assert.equal(reset.status, 200);
+    const newToken = reset.body.data.setupPath.split("/").pop();
+    assert.notEqual(newToken, oldToken);
+
+    assert.equal((await api("GET", `/api/collectors/setup/${oldToken}`)).status, 404);
+    assert.equal((await api("GET", `/api/collectors/setup/${newToken}`)).status, 200);
+
+    const setup = await api("POST", "/api/collectors/setup", {
+      token: newToken,
+      password: "collector-password",
+      confirmPassword: "collector-password"
+    });
+    assert.equal(setup.status, 200);
+  });
+});

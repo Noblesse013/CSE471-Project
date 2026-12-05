@@ -42,11 +42,28 @@ function requireFoodRequester(req, res, next) {
   next();
 }
 
+// The collector routes (#82) have the same approval rule as food requests, with a message that
+// fits managing collectors rather than requesting food.
+function requireApprovedCoordinator(req, res, next) {
+  if (!req.user) return next(new ApiError(401, "LOGIN_REQUIRED", "Please log in"));
+  if (req.user.role !== "coordinator") {
+    return next(new ApiError(403, "NOT_ALLOWED", "Only approved coordinators can manage collectors."));
+  }
+  if (req.user.status !== "active") {
+    const message = req.user.status === "rejected"
+      ? "Your account wasn't approved. Please contact an admin."
+      : "Your account is waiting for admin approval";
+    return next(new ApiError(403, "ACCOUNT_NOT_APPROVED", message));
+  }
+  next();
+}
+
 module.exports = {
   FOOD_POSTER_ROLES,
   canPostFood,
   canRequestFood,
   requireSignedIn,
   requireFoodPoster,
-  requireFoodRequester
+  requireFoodRequester,
+  requireApprovedCoordinator
 };
