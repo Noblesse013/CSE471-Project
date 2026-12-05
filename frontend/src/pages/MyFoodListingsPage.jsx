@@ -144,6 +144,9 @@ export default function MyFoodListingsPage() {
                         <span className="font-medium text-gray-800">{r.coordinator.name}</span>
                         {' · '}{formatQuantity(r.quantity, r.unit, units)}
                         {r.status === 'completed' && ' · picked up'}
+                        {r.pickup && r.pickup.collector && r.pickup.status === 'assigned' && (
+                          <> · Collector <span className="font-medium text-gray-800">{r.pickup.collector.name}</span> is coming</>
+                        )}
                         {' · '}<a href={`mailto:${r.coordinator.email}?subject=${encodeURIComponent(`Pickup: ${post.title}`)}`} className="text-emerald-700 hover:underline">{r.coordinator.email}</a>
                       </span>
                     ))}

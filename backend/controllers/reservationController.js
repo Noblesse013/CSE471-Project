@@ -16,6 +16,7 @@ const mongoose = require("mongoose");
 const FoodListing = require("../models/FoodListing");
 const FoodRequest = require("../models/FoodRequest");
 const Reservation = require("../models/Reservation");
+const Pickup = require("../models/Pickup");
 const User = require("../models/User");
 const { notify } = require("../utils/notify");
 const { ApiError } = require("../utils/apiResponse");
@@ -24,6 +25,7 @@ const { SKIP_REASONS, checkMatch, convertQuantity, stillNeeded } = require("../u
 const { fail, requireObjectBody, rejectUnknownFields, readNumber, readString, readQueryEnum } = require("../utils/eventHelpers");
 const { toPublic: listingToPublic } = require("./foodListingController");
 const { toPublic: requestToPublic, findOwnRequest } = require("./foodRequestController");
+const { pickupSummary } = require("./pickupController");
 
 const MAX_QUANTITY = 10000;
 const round = (expression) => ({ $round: [expression, 6] });
@@ -250,7 +252,7 @@ async function cancelReservation(req, res) {
   if (!mongoose.isValidObjectId(req.params.id)) throw new ApiError(400, "INVALID_ID", "Invalid id.");
   const now = new Date();
   const reservation = await Reservation.findOneAndUpdate(
-    { _id: req.params.id, coordinator: req.user._id, status: "active" },
+    { _id: req.params.id, coordinator: req.user._id, status: "active", pickupLocked: { $ne: true } },
     { $set: { status: "cancelled", cancelledAt: now } },
     { new: true }
   );
@@ -258,6 +260,11 @@ async function cancelReservation(req, res) {
     const existing = await Reservation.findById(req.params.id);
     if (!existing || String(existing.coordinator) !== String(req.user._id)) {
       throw new ApiError(404, "RESERVATION_NOT_FOUND", "Reservation not found.");
+    }
+    if (existing.status === "active" && (
+      existing.pickupLocked || await Pickup.exists({ reservation: existing._id, active: true })
+    )) {
+      throw new ApiError(409, "PICKUP_EXISTS", "Cancel the active pickup before cancelling this reservation.");
     }
     throw new ApiError(409, `RESERVATION_${existing.status.toUpperCase()}`, `This reservation is already ${existing.status}.`);
   }
@@ -298,10 +305,20 @@ async function listMyReservations(req, res) {
   const donorIds = [...new Set(reservations.filter((r) => r.listing).map((r) => String(r.listing.donor)))];
   const donors = new Map((await User.find({ _id: { $in: donorIds } }).select("name email").lean())
     .map((u) => [String(u._id), u]));
+  const pickups = await Pickup.find({ reservation: { $in: reservations.map((r) => r._id) } })
+    .sort({ createdAt: -1, _id: -1 })
+    .populate("collector", "name")
+    .lean();
+  const pickupByReservation = new Map();
+  for (const pickup of pickups) {
+    const key = String(pickup.reservation);
+    if (!pickupByReservation.has(key)) pickupByReservation.set(key, pickupSummary(pickup));
+  }
   const data = reservations.map((r) => ({
     ...toPublic(r),
     listing: r.listing ? listingToPublic(r.listing, now) : null,
-    donor: r.listing ? contactOf(donors.get(String(r.listing.donor))) : null
+    donor: r.listing ? contactOf(donors.get(String(r.listing.donor))) : null,
+    pickup: pickupByReservation.get(String(r._id)) || null
   }));
   res.json({ success: true, count: data.length, data });
 }

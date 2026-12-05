@@ -10,9 +10,13 @@ const FoodRequest = require("../models/FoodRequest");
 const Reservation = require("../models/Reservation");
 const User = require("../models/User");
 const Notification = require("../models/Notification");
+const Pickup = require("../models/Pickup");
+const Collector = require("../models/Collector");
+const Delivery = require("../models/Delivery");
 const foodListingRoutes = require("../routes/api/foodListingRoutes");
 const foodRequestRoutes = require("../routes/api/foodRequestRoutes");
 const reservationRoutes = require("../routes/api/reservationRoutes");
+const pickupCoordinationRoutes = require("../routes/api/pickupCoordinationRoutes");
 const { apiNotFound, apiErrorHandler } = require("../middleware/apiErrors");
 
 function buildApp() {
@@ -26,6 +30,7 @@ function buildApp() {
   app.use("/api/food-listings", foodListingRoutes);
   app.use("/api/food-requests", foodRequestRoutes);
   app.use("/api/reservations", reservationRoutes);
+  app.use("/api", pickupCoordinationRoutes);
   app.use("/api", apiNotFound);
   app.use("/api", apiErrorHandler);
   return app;
@@ -97,7 +102,14 @@ after(async () => {
 });
 
 beforeEach(async () => {
-  await Promise.all([FoodListing.deleteMany({}), FoodRequest.deleteMany({}), Reservation.deleteMany({})]);
+  await Promise.all([
+    FoodListing.deleteMany({}),
+    FoodRequest.deleteMany({}),
+    Reservation.deleteMany({}),
+    Pickup.deleteMany({}),
+    Collector.deleteMany({}),
+    Delivery.deleteMany({})
+  ]);
 });
 
 describe("#28 reserving", () => {
@@ -304,6 +316,122 @@ describe("#28 cancelling", () => {
     assert.equal(mine.body.data[0].listing.title, "Chicken biryani");
     assert.equal((await api("GET", "/api/reservations/mine", undefined, STREET)).body.count, 0);
     assert.equal((await api("GET", "/api/reservations/mine?status=cancelled", undefined, HOPE)).body.count, 0);
+  });
+});
+
+describe("#83 pickups from reservations", () => {
+  test("creates a pickup from the reservation, assigns a collector, and exposes only the collector's name to donors", async () => {
+    const post = await listing();
+    const req = await request(HOPE);
+    const reserved = await reserve(post, req, 8);
+    const reservationId = reserved.body.data.reservation._id;
+
+    const created = await api("POST", `/api/reservations/${reservationId}/pickup`, {}, HOPE);
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const pickup = created.body.data.pickup;
+    assert.equal(pickup.reservation, reservationId);
+    assert.equal(pickup.coordinator, HOPE._id);
+    assert.equal(pickup.foodName, post.title);
+    assert.equal(pickup.quantity, 8);
+    assert.equal(pickup.unit, post.unit);
+    assert.equal(pickup.pickupLocation, post.pickupLocation.address);
+    assert.equal(pickup.destination, req.location.address);
+    assert.ok(new Date(pickup.scheduledPickupTime) >= new Date(post.pickupStart));
+    assert.ok(new Date(pickup.scheduledPickupTime) <= new Date(post.pickupEnd));
+    assert.equal((await Reservation.findById(reservationId)).pickupLocked, true);
+
+    const collector = await Collector.create({
+      name: "Karim",
+      phone: "01700000000",
+      email: "karim@test.org",
+      coordinator: HOPE._id
+    });
+    const assignment = await api("PATCH", `/api/pickups/${pickup._id}/assignment`, { collectorId: String(collector._id) }, HOPE);
+    assert.equal(assignment.status, 200, JSON.stringify(assignment.body));
+    assert.equal(assignment.body.data.pickup.status, "assigned");
+    const saved = await Pickup.findById(pickup._id);
+    assert.equal(saved.activity.at(-1).type, "assigned");
+    assert.equal(String(saved.activity.at(-1).actor), HOPE._id);
+    assert.equal(String(saved.activity.at(-1).collector), String(collector._id));
+
+    const coordinatorView = await api("GET", `/api/reservations/mine?requestId=${req._id}`, undefined, HOPE);
+    assert.equal(coordinatorView.body.data[0].pickup.collector.name, "Karim");
+    assert.equal(coordinatorView.body.data[0].pickup.collector.phone, undefined);
+    const donorView = await api("GET", "/api/food-listings/mine", undefined, DONOR);
+    const donorPickup = donorView.body.data[0].reservations[0].pickup;
+    assert.equal(donorPickup.collector.name, "Karim");
+    assert.equal(donorPickup.collector.phone, undefined);
+  });
+
+  test("enforces reservation ownership, donor pickup windows, a single active pickup, and safe cancellation", async () => {
+    const post = await listing();
+    const req = await request(HOPE);
+    const reserved = await reserve(post, req, 4);
+    const reservationId = reserved.body.data.reservation._id;
+
+    assert.equal((await api("POST", `/api/reservations/${reservationId}/pickup`, {})).status, 401);
+    assert.equal((await api("POST", `/api/reservations/${reservationId}/pickup`, {}, STREET)).status, 404);
+    assert.equal(code(await api("POST", "/api/reservations/not-an-id/pickup", {}, HOPE)), "INVALID_ID");
+    assert.equal((await api("POST", `/api/reservations/${reservationId}/pickup`, {
+      scheduledPickupTime: inHours(10).toISOString()
+    }, HOPE)).status, 400);
+
+    const attempts = await Promise.all([
+      api("POST", `/api/reservations/${reservationId}/pickup`, {}, HOPE),
+      api("POST", `/api/reservations/${reservationId}/pickup`, {}, HOPE)
+    ]);
+    assert.equal(attempts.filter((result) => result.status === 201).length, 1);
+    assert.equal(attempts.filter((result) => result.status === 409).length, 1);
+    const pickupResult = attempts.find((result) => result.status === 201);
+    const pickupId = pickupResult.body.data.pickup._id;
+    assert.equal(await Pickup.countDocuments({ reservation: reservationId, active: true }), 1);
+    assert.equal(code(await api("POST", `/api/reservations/${reservationId}/cancel`, {}, HOPE)), "PICKUP_EXISTS");
+
+    const cancelledPickup = await api("PATCH", `/api/pickups/${pickupId}/status`, {
+      status: "cancelled",
+      reason: "Reschedule"
+    }, HOPE);
+    assert.equal(cancelledPickup.status, 200, JSON.stringify(cancelledPickup.body));
+    assert.equal((await Reservation.findById(reservationId)).pickupLocked, false);
+    assert.equal((await api("POST", `/api/reservations/${reservationId}/cancel`, {}, HOPE)).status, 200);
+    assert.equal(code(await api("POST", `/api/reservations/${reservationId}/pickup`, {}, HOPE)), "RESERVATION_CANCELLED");
+  });
+
+  test("assignment is limited to the coordinator's eligible collectors and logs reassignment", async () => {
+    const post = await listing();
+    const req = await request(HOPE);
+    const reserved = await reserve(post, req, 4);
+    const { body } = await api("POST", `/api/reservations/${reserved.body.data.reservation._id}/pickup`, {}, HOPE);
+    const pickupId = body.data.pickup._id;
+    const own = await Collector.create([
+      { name: "Karim", phone: "01700000001", email: "karim-1@test.org", coordinator: HOPE._id },
+      { name: "Rafiq", phone: "01700000002", email: "karim-2@test.org", coordinator: HOPE._id },
+      { name: "Other", phone: "01700000003", email: "other@test.org", coordinator: STREET._id },
+      { name: "Off duty", phone: "01700000004", email: "off@test.org", coordinator: HOPE._id, availability: "off_duty" }
+    ]);
+
+    assert.equal(code(await api("PATCH", `/api/pickups/${pickupId}/assignment`, { collectorId: String(own[2]._id) }, HOPE)), "COLLECTOR_NOT_FOUND");
+    assert.equal(code(await api("PATCH", `/api/pickups/${pickupId}/assignment`, { collectorId: String(own[3]._id) }, HOPE)), "COLLECTOR_NOT_ELIGIBLE");
+
+    const first = await api("PATCH", `/api/pickups/${pickupId}/assignment`, { collectorId: String(own[0]._id) }, HOPE);
+    assert.equal(first.status, 200);
+    assert.equal(code(await api("PATCH", `/api/pickups/${pickupId}/assignment`, { collectorId: String(own[1]._id) }, HOPE)), "REASSIGN_REQUIRED");
+    assert.equal(code(await api("PATCH", `/api/pickups/${pickupId}/assignment`, {
+      collectorId: String(own[1]._id),
+      expectedCollectorId: String(own[2]._id)
+    }, HOPE)), "ASSIGNMENT_CHANGED");
+
+    const reassigned = await api("PATCH", `/api/pickups/${pickupId}/assignment`, {
+      collectorId: String(own[1]._id),
+      expectedCollectorId: String(own[0]._id)
+    }, HOPE);
+    assert.equal(reassigned.status, 200);
+    const saved = await Pickup.findById(pickupId);
+    const event = saved.activity.at(-1);
+    assert.equal(event.type, "reassigned");
+    assert.equal(String(event.actor), HOPE._id);
+    assert.equal(String(event.previousCollector), String(own[0]._id));
+    assert.equal(String(event.collector), String(own[1]._id));
   });
 });
 

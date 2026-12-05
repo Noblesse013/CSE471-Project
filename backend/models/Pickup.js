@@ -22,6 +22,8 @@ const activitySchema = new mongoose.Schema({
   fromStatus: { type: String, enum: PICKUP_STATUSES },
   toStatus: { type: String, enum: PICKUP_STATUSES },
   statusAtEvent: { type: String, enum: PICKUP_STATUSES },
+  // Who made the change (#83): the coordinator, collector or admin who pressed the button.
+  actor: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
   collector: { type: mongoose.Schema.Types.ObjectId, ref: "Collector" },
   previousCollector: { type: mongoose.Schema.Types.ObjectId, ref: "Collector" },
   reason: { type: String, trim: true, maxlength: 300 },
@@ -32,6 +34,11 @@ const activitySchema = new mongoose.Schema({
 
 const pickupSchema = new mongoose.Schema(
   {
+    // Module 2 (#83): the reservation this pickup fulfils. Assignment 03's seed pickups have no
+    // reservation, so it stays optional.
+    reservation: { type: mongoose.Schema.Types.ObjectId, ref: "Reservation", default: null },
+    // The coordinator who arranged it. A pickup with no coordinator is an old admin-only record.
+    coordinator: { type: mongoose.Schema.Types.ObjectId, ref: "User", index: true },
     foodName: { type: String, required: true, trim: true, minlength: 2, maxlength: 120 },
     quantity: {
       type: Number,
@@ -42,10 +49,15 @@ const pickupSchema = new mongoose.Schema(
     pickupLocation: { type: String, required: true, trim: true, maxlength: 200 },
     destination: { type: String, required: true, trim: true, maxlength: 200 },
     scheduledPickupTime: { type: Date, required: true },
+    // The donor's full window, copied from the food post so it stays readable with the pickup.
+    pickupWindowStart: { type: Date, default: null },
+    pickupWindowEnd: { type: Date, default: null },
     estimatedTravelMinutes: { type: Number, min: 1, max: 720, default: 45 },
     collector: { type: mongoose.Schema.Types.ObjectId, ref: "Collector", default: null },
     instructions: { type: String, trim: true, maxlength: 1000, default: "" },
     status: { type: String, enum: PICKUP_STATUSES, default: "pending" },
+    // False once delivered or cancelled, so one reservation can get a new pickup (#83/#85).
+    active: { type: Boolean, default: true },
     revisedArrivalTime: { type: Date, default: null },
     deliveredAt: { type: Date, default: null },
     cancellationReason: { type: String, trim: true, maxlength: 300, default: null },
@@ -57,6 +69,12 @@ const pickupSchema = new mongoose.Schema(
 
 pickupSchema.index({ status: 1, scheduledPickupTime: 1 });
 pickupSchema.index({ collector: 1, status: 1 });
+pickupSchema.index({ coordinator: 1, status: 1, scheduledPickupTime: 1 });
+// One active pickup per reservation. Old seed pickups have no reservation and stay out of the index.
+pickupSchema.index(
+  { reservation: 1 },
+  { unique: true, partialFilterExpression: { active: true, reservation: { $type: "objectId" } } }
+);
 
 function estimatedArrival(pickup) {
   if (pickup.revisedArrivalTime) return pickup.revisedArrivalTime;

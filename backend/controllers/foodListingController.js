@@ -2,7 +2,9 @@
 const mongoose = require("mongoose");
 const FoodListing = require("../models/FoodListing");
 const Reservation = require("../models/Reservation");
+const Pickup = require("../models/Pickup");
 const Event = require("../models/Event");
+const { pickupSummary } = require("./pickupController");
 const { ApiError } = require("../utils/apiResponse");
 const { CONTINUOUS_UNITS, UNITS } = require("../utils/units");
 const { normalizeDietaryTags } = require("../utils/dietaryTags");
@@ -248,6 +250,15 @@ async function listMyListings(req, res) {
     .sort({ createdAt: 1, _id: 1 })
     .populate("coordinator", "name email coordinatorType")
     .lean();
+  const pickups = await Pickup.find({ reservation: { $in: reservations.map((r) => r._id) } })
+    .sort({ createdAt: -1, _id: -1 })
+    .populate("collector", "name")
+    .lean();
+  const pickupByReservation = new Map();
+  for (const pickup of pickups) {
+    const key = String(pickup.reservation);
+    if (!pickupByReservation.has(key)) pickupByReservation.set(key, pickupSummary(pickup));
+  }
   const everReserved = new Set(reservations.map((r) => String(r.listing)));
   const byListing = new Map();
   for (const r of reservations) {
@@ -259,6 +270,7 @@ async function listMyListings(req, res) {
       unit: r.unit,
       status: r.status,
       createdAt: r.createdAt,
+      pickup: pickupByReservation.get(String(r._id)) || null,
       coordinator: r.coordinator
         ? { name: r.coordinator.name, email: r.coordinator.email, coordinatorType: r.coordinator.coordinatorType }
         : null
