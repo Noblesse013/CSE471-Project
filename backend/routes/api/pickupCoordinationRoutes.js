@@ -5,7 +5,7 @@ const { listCollectors } = require("../../controllers/collectorController");
 const { previewNotification } = require("../../controllers/notificationController");
 const { telegramStatus } = require("../../controllers/telegramController");
 const { requireRole } = require("../../middleware/requireAuth");
-const { requirePickupAccess } = require("../../middleware/foodAccess");
+const { requirePickupAccess, requirePickupStatusAccess } = require("../../middleware/foodAccess");
 
 // Pickups are used by the coordinator who arranged them (#83); admins can see all of them.
 // Collectors' phone numbers stay private, so the admin collector list and the notification /
@@ -17,9 +17,10 @@ const admin = requireRole("admin");
 const router = express.Router();
 
 router.get("/pickups", requirePickupAccess, asyncHandler(pickups.listPickups));
+router.get("/pickups/assigned", requireRole("collector"), asyncHandler(pickups.listAssignedPickups));
 router.get("/pickups/:id", requirePickupAccess, asyncHandler(pickups.getPickup));
 router.patch("/pickups/:id/assignment", requirePickupAccess, asyncHandler(pickups.assignCollector));
-router.patch("/pickups/:id/status", requirePickupAccess, asyncHandler(pickups.updatePickupStatus));
+router.patch("/pickups/:id/status", requirePickupStatusAccess, asyncHandler(pickups.updatePickupStatus));
 router.get("/collectors", admin, asyncHandler(listCollectors));
 router.get("/notifications/preview", admin, asyncHandler(previewNotification));
 router.get("/integrations/telegram/status", admin, asyncHandler(telegramStatus));

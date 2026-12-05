@@ -69,6 +69,7 @@ const pickupSchema = new mongoose.Schema(
 
 pickupSchema.index({ status: 1, scheduledPickupTime: 1 });
 pickupSchema.index({ collector: 1, status: 1 });
+pickupSchema.index({ collector: 1, scheduledPickupTime: 1 });
 pickupSchema.index({ coordinator: 1, status: 1, scheduledPickupTime: 1 });
 // One active pickup per reservation. Old seed pickups have no reservation and stay out of the index.
 pickupSchema.index(

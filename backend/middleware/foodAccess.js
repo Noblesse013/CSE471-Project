@@ -75,6 +75,17 @@ function requirePickupAccess(req, res, next) {
   next();
 }
 
+function requirePickupStatusAccess(req, res, next) {
+  if (!req.user) return next(new ApiError(401, "LOGIN_REQUIRED", "Please log in"));
+  if (req.user.role === "collector") {
+    if (req.user.status !== "active") {
+      return next(new ApiError(403, "COLLECTOR_INACTIVE", "This collector account is inactive."));
+    }
+    return next();
+  }
+  return requirePickupAccess(req, res, next);
+}
+
 module.exports = {
   FOOD_POSTER_ROLES,
   canPostFood,
@@ -83,5 +94,6 @@ module.exports = {
   requireFoodPoster,
   requireFoodRequester,
   requireApprovedCoordinator,
-  requirePickupAccess
+  requirePickupAccess,
+  requirePickupStatusAccess
 };

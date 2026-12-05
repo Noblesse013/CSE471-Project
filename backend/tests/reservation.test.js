@@ -44,6 +44,8 @@ const HOPE = { _id: "64e000000000000000000001", name: "Hope Orphanage", role: "c
 const STREET = { _id: "64e000000000000000000002", name: "Street Kitchen", role: "coordinator", coordinatorType: "outreach", status: "active" };
 const PENDING = { _id: "64e000000000000000000003", role: "coordinator", coordinatorType: "orphanage", status: "pending" };
 const DONOR = { _id: "64e000000000000000000004", role: "donor", status: "active" };
+const COLLECTOR_USER = { _id: "64e000000000000000000005", name: "Karim Collector", role: "collector", status: "active" };
+const OTHER_COLLECTOR_USER = { _id: "64e000000000000000000006", name: "Rafiq Collector", role: "collector", status: "active" };
 
 const HOUR = 60 * 60 * 1000;
 const inHours = (n) => new Date(Date.now() + n * HOUR);
@@ -432,6 +434,115 @@ describe("#83 pickups from reservations", () => {
     assert.equal(String(event.actor), HOPE._id);
     assert.equal(String(event.previousCollector), String(own[0]._id));
     assert.equal(String(event.collector), String(own[1]._id));
+  });
+});
+
+describe("#84 collector pickup status", () => {
+  test("collector sees only their pickups scheduled for today in Dhaka", async () => {
+    const collector = await Collector.create({
+      name: COLLECTOR_USER.name,
+      phone: "01700000005",
+      email: "karim-user@test.org",
+      user: COLLECTOR_USER._id,
+      coordinator: HOPE._id
+    });
+    const otherCollector = await Collector.create({
+      name: OTHER_COLLECTOR_USER.name,
+      phone: "01700000006",
+      email: "rafiq-user@test.org",
+      user: OTHER_COLLECTOR_USER._id,
+      coordinator: HOPE._id
+    });
+
+    const todayPost = await listing();
+    const todayRequest = await request(HOPE);
+    const todayReservation = await reserve(todayPost, todayRequest, 5);
+    const todayPickup = await api("POST", `/api/reservations/${todayReservation.body.data.reservation._id}/pickup`, {}, HOPE);
+    await api("PATCH", `/api/pickups/${todayPickup.body.data.pickup._id}/assignment`, {
+      collectorId: String(collector._id)
+    }, HOPE);
+
+    const laterPost = await listing({ pickupStart: inHours(25), pickupEnd: inHours(30) });
+    const laterRequest = await request(HOPE, { deadline: inHours(48) });
+    const laterReservation = await reserve(laterPost, laterRequest, 5);
+    const laterPickup = await api("POST", `/api/reservations/${laterReservation.body.data.reservation._id}/pickup`, {}, HOPE);
+    await api("PATCH", `/api/pickups/${laterPickup.body.data.pickup._id}/assignment`, {
+      collectorId: String(collector._id)
+    }, HOPE);
+
+    const mine = await api("GET", "/api/pickups/assigned", undefined, COLLECTOR_USER);
+    assert.equal(mine.status, 200, JSON.stringify(mine.body));
+    assert.equal(mine.body.count, 1);
+    assert.equal(String(mine.body.data[0]._id), String(todayPickup.body.data.pickup._id));
+    assert.equal((await api("GET", "/api/pickups/assigned", undefined, OTHER_COLLECTOR_USER)).body.count, 0);
+    assert.equal((await api("GET", "/api/pickups/assigned")).status, 401);
+    assert.equal((await api("GET", "/api/pickups/assigned", undefined, HOPE)).status, 403);
+  });
+
+  test("collector status updates are owned, sequential, atomic, logged, and delivery completes the reservation", async () => {
+    const collector = await Collector.create({
+      name: COLLECTOR_USER.name,
+      phone: "01700000005",
+      email: "karim-user@test.org",
+      user: COLLECTOR_USER._id,
+      coordinator: HOPE._id
+    });
+    await Collector.create({
+      name: OTHER_COLLECTOR_USER.name,
+      phone: "01700000006",
+      email: "rafiq-user@test.org",
+      user: OTHER_COLLECTOR_USER._id,
+      coordinator: HOPE._id
+    });
+    const post = await listing();
+    const req = await request(HOPE);
+    const reserved = await reserve(post, req, 5);
+    const reservationId = reserved.body.data.reservation._id;
+    const created = await api("POST", `/api/reservations/${reservationId}/pickup`, {}, HOPE);
+    const pickupId = created.body.data.pickup._id;
+    const assignment = await api("PATCH", `/api/pickups/${pickupId}/assignment`, {
+      collectorId: String(collector._id)
+    }, HOPE);
+    assert.equal(assignment.status, 200);
+
+    assert.equal(code(await api("PATCH", `/api/pickups/${pickupId}/status`, { status: "delivered" }, COLLECTOR_USER)), "INVALID_TRANSITION");
+    assert.equal((await api("PATCH", `/api/pickups/${pickupId}/status`, { status: "collected" }, OTHER_COLLECTOR_USER)).status, 404);
+    assert.equal((await api("PATCH", `/api/pickups/${pickupId}/status`, { status: "collected" }, DONOR)).status, 403);
+    assert.equal(code(await api("PATCH", `/api/pickups/${pickupId}/status`, {
+      status: "cancelled",
+      reason: "Unable to deliver"
+    }, COLLECTOR_USER)), "COLLECTOR_ACTION_NOT_ALLOWED");
+
+    const collectAttempts = await Promise.all([
+      api("PATCH", `/api/pickups/${pickupId}/status`, { status: "collected" }, COLLECTOR_USER),
+      api("PATCH", `/api/pickups/${pickupId}/status`, { status: "collected" }, COLLECTOR_USER)
+    ]);
+    assert.equal(collectAttempts.filter((result) => result.status === 200).length, 1);
+    assert.equal(collectAttempts.filter((result) => result.status === 409).length, 1);
+
+    const inTransit = await api("PATCH", `/api/pickups/${pickupId}/status`, { status: "in_transit" }, COLLECTOR_USER);
+    assert.equal(inTransit.status, 200);
+    assert.equal(code(await api("PATCH", `/api/pickups/${pickupId}/status`, { status: "collected" }, COLLECTOR_USER)), "INVALID_TRANSITION");
+    const delivered = await api("PATCH", `/api/pickups/${pickupId}/status`, { status: "delivered" }, COLLECTOR_USER);
+    assert.equal(delivered.status, 200, JSON.stringify(delivered.body));
+    assert.equal((await Reservation.findById(reservationId)).status, "completed");
+    assert.equal((await Pickup.findById(pickupId)).active, false);
+    assert.equal(code(await api("PATCH", `/api/pickups/${pickupId}/status`, { status: "delivered" }, COLLECTOR_USER)), "INVALID_TRANSITION");
+
+    const saved = await Pickup.findById(pickupId);
+    const statuses = saved.activity.filter((event) => event.type === "status_changed");
+    assert.deepEqual(statuses.map((event) => event.toStatus), ["collected", "in_transit", "delivered"]);
+    assert.ok(statuses.every((event) => String(event.actor) === COLLECTOR_USER._id));
+    assert.ok(statuses.every((event) => event.at instanceof Date && Number.isFinite(event.at.getTime())));
+
+    const coordinatorView = await api("GET", `/api/reservations/mine?requestId=${req._id}`, undefined, HOPE);
+    const donorView = await api("GET", "/api/food-listings/mine", undefined, DONOR);
+    const coordinatorTimeline = coordinatorView.body.data[0].pickup.activity;
+    const donorTimeline = donorView.body.data[0].reservations[0].pickup.activity;
+    assert.deepEqual(coordinatorTimeline.map((event) => event.toStatus).filter(Boolean), ["pending", "assigned", "collected", "in_transit", "delivered"]);
+    assert.deepEqual(donorTimeline.map((event) => event.toStatus).filter(Boolean), ["pending", "assigned", "collected", "in_transit", "delivered"]);
+    assert.equal(donorTimeline.find((event) => event.type === "assigned").collector, COLLECTOR_USER.name);
+    assert.equal(JSON.stringify(donorTimeline).includes(collector.phone), false);
   });
 });
 

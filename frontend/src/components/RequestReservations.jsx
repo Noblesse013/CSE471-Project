@@ -4,8 +4,10 @@ import { formatDhaka } from '../lib/events.js'
 import { formatQuantity, useFoodUnits } from '../lib/food.js'
 import ConfirmDialog from './ConfirmDialog.jsx'
 import { NoteBox } from './ContextCard.jsx'
+import PickupTimeline from './PickupTimeline.jsx'
 
 const TIME = { dateStyle: 'medium', timeStyle: 'short' }
+const REFRESH_MS = 20000
 
 // #28 The food reserved for one request, with a Cancel button that gives the food back to the donor.
 // onCancelled(data) gets { reservation, listing, request } from the API. `refreshKey` reloads the list.
@@ -30,6 +32,15 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
 
   useEffect(() => {
     load()
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') load()
+    }, REFRESH_MS)
+    const onVisible = () => { if (document.visibilityState === 'visible') load() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [load, refreshKey])
 
   useEffect(() => {
@@ -132,10 +143,13 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
                     {!active && ` · ${reservation.status}${reservation.cancelledAt ? ` ${formatDhaka(reservation.cancelledAt, TIME)}` : ''}`}
                   </p>
                   {pickup && (
-                    <p className="mt-1 text-sm text-gray-700">
-                      Pickup: <span className="font-medium capitalize">{pickup.status.replaceAll('_', ' ')}</span>
-                      {pickup.collector && <> · Collector <span className="font-medium">{pickup.collector.name}</span></>}
-                    </p>
+                    <>
+                      <p className="mt-1 text-sm text-gray-700">
+                        Pickup: <span className="font-medium capitalize">{pickup.status.replaceAll('_', ' ')}</span>
+                        {pickup.collector && <> · Collector <span className="font-medium">{pickup.collector.name}</span></>}
+                      </p>
+                      <PickupTimeline activity={pickup.activity} />
+                    </>
                   )}
                 </div>
                 {canCancelReservation ? (
