@@ -58,6 +58,23 @@ function requireApprovedCoordinator(req, res, next) {
   next();
 }
 
+// Pickups (#83) are read by their coordinator or an admin. The controller then limits a
+// coordinator to their own records.
+function requirePickupAccess(req, res, next) {
+  if (!req.user) return next(new ApiError(401, "LOGIN_REQUIRED", "Please log in"));
+  if (req.user.role === "admin") return next();
+  if (req.user.role !== "coordinator") {
+    return next(new ApiError(403, "NOT_ALLOWED", "Only approved coordinators and admins can manage pickups."));
+  }
+  if (req.user.status !== "active") {
+    const message = req.user.status === "rejected"
+      ? "Your account wasn't approved. Please contact an admin."
+      : "Your account is waiting for admin approval";
+    return next(new ApiError(403, "ACCOUNT_NOT_APPROVED", message));
+  }
+  next();
+}
+
 module.exports = {
   FOOD_POSTER_ROLES,
   canPostFood,
@@ -65,5 +82,6 @@ module.exports = {
   requireSignedIn,
   requireFoodPoster,
   requireFoodRequester,
-  requireApprovedCoordinator
+  requireApprovedCoordinator,
+  requirePickupAccess
 };

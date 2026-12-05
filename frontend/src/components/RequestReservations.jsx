@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { api } from '../lib/api.js'
 import { formatDhaka } from '../lib/events.js'
 import { formatQuantity, useFoodUnits } from '../lib/food.js'
@@ -16,15 +16,30 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
   const [cancelling, setCancelling] = useState(null)
   const [busy, setBusy] = useState(false)
   const [cancelError, setCancelError] = useState('')
+  const [collectors, setCollectors] = useState(null)
+  const [collectorError, setCollectorError] = useState('')
+  const [assigningId, setAssigningId] = useState(null)
+  const [selectedCollectors, setSelectedCollectors] = useState({})
+  const [pickupBusyId, setPickupBusyId] = useState(null)
+  const [pickupErrors, setPickupErrors] = useState({})
+
+  const load = useCallback(() => api(`/api/reservations/mine?requestId=${requestId}`).then(
+    ({ data }) => { setReservations(data); setError('') },
+    (loadError) => setError(loadError.message),
+  ), [requestId])
+
+  useEffect(() => {
+    load()
+  }, [load, refreshKey])
 
   useEffect(() => {
     let active = true
-    api(`/api/reservations/mine?requestId=${requestId}`).then(
-      ({ data }) => active && setReservations(data),
-      (loadError) => active && setError(loadError.message),
+    api('/api/collectors/mine').then(
+      ({ data }) => { if (active) { setCollectors(data); setCollectorError('') } },
+      (loadError) => { if (active) setCollectorError(loadError.message) },
     )
     return () => { active = false }
-  }, [requestId, refreshKey])
+  }, [])
 
   async function cancel() {
     setBusy(true)
@@ -41,8 +56,38 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
     }
   }
 
+  async function arrangePickup(reservation) {
+    const collectorId = selectedCollectors[reservation._id]
+    if (!collectorId) {
+      setPickupErrors((current) => ({ ...current, [reservation._id]: 'Choose an available collector.' }))
+      return
+    }
+
+    setPickupBusyId(reservation._id)
+    setPickupErrors((current) => ({ ...current, [reservation._id]: undefined }))
+    try {
+      let pickup = reservation.pickup
+      if (!pickup || !pickup.active) {
+        const created = await api(`/api/reservations/${reservation._id}/pickup`, { method: 'POST', body: {} })
+        pickup = created.data.pickup
+      }
+
+      const body = { collectorId }
+      if (pickup.status === 'assigned' && pickup.collector) body.expectedCollectorId = pickup.collector._id
+      await api(`/api/pickups/${pickup._id}/assignment`, { method: 'PATCH', body })
+      setAssigningId(null)
+      await load()
+    } catch (actionError) {
+      setPickupErrors((current) => ({ ...current, [reservation._id]: actionError.message }))
+      await load()
+    } finally {
+      setPickupBusyId(null)
+    }
+  }
+
   if (error) return <NoteBox tone="red" title="Couldn't load your reservations">{error}</NoteBox>
   if (!reservations || reservations.length === 0) return null
+  const eligibleCollectors = (collectors || []).filter((collector) => collector.isActive && collector.availability === 'available')
 
   return (
     <section className="rounded-xl border border-gray-200 bg-white shadow-sm">
@@ -54,44 +99,107 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
         {reservations.map((reservation) => {
           const post = reservation.listing
           const active = reservation.status === 'active'
+          const pickup = reservation.pickup
+          const canArrange = active && (!pickup || pickup.status === 'cancelled')
+          const canAssign = active && pickup && pickup.active && ['pending', 'assigned'].includes(pickup.status)
+          const canCancelReservation = active && (!pickup || pickup.status === 'cancelled')
           return (
-            <li key={reservation._id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-sm">
-              <div className="min-w-0">
-                <p className="font-semibold text-gray-900">
-                  {formatQuantity(reservation.quantity, reservation.unit, units)} of {post ? post.title : 'a food post'}
-                </p>
-                {post && (
-                  <p className="text-gray-600">
-                    Pickup from {post.pickupLocation.address} · {formatDhaka(post.pickupStart, TIME)} – {formatDhaka(post.pickupEnd, TIME)} BST
+            <li key={reservation._id} className="px-5 py-4 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-semibold text-gray-900">
+                    {formatQuantity(reservation.quantity, reservation.unit, units)} of {post ? post.title : 'a food post'}
                   </p>
-                )}
-                {reservation.donor && (
-                  <p className="text-gray-600">
-                    Donor: <span className="font-medium text-gray-800">{reservation.donor.name}</span>
-                    {' · '}
-                    <a
-                      href={`mailto:${reservation.donor.email}?subject=${encodeURIComponent(`Pickup: ${post ? post.title : 'your food post'}`)}`}
-                      className="text-emerald-700 hover:underline"
-                    >
-                      {reservation.donor.email}
-                    </a>
+                  {post && (
+                    <p className="text-gray-600">
+                      Pickup from {post.pickupLocation.address} · {formatDhaka(post.pickupStart, TIME)} – {formatDhaka(post.pickupEnd, TIME)} BST
+                    </p>
+                  )}
+                  {reservation.donor && (
+                    <p className="text-gray-600">
+                      Donor: <span className="font-medium text-gray-800">{reservation.donor.name}</span>
+                      {' · '}
+                      <a
+                        href={`mailto:${reservation.donor.email}?subject=${encodeURIComponent(`Pickup: ${post ? post.title : 'your food post'}`)}`}
+                        className="text-emerald-700 hover:underline"
+                      >
+                        {reservation.donor.email}
+                      </a>
+                    </p>
+                  )}
+                  <p className="text-xs text-gray-500">
+                    Reserved {formatDhaka(reservation.createdAt, TIME)}
+                    {!active && ` · ${reservation.status}${reservation.cancelledAt ? ` ${formatDhaka(reservation.cancelledAt, TIME)}` : ''}`}
                   </p>
-                )}
-                <p className="text-xs text-gray-500">
-                  Reserved {formatDhaka(reservation.createdAt, TIME)}
-                  {!active && ` · ${reservation.status}${reservation.cancelledAt ? ` ${formatDhaka(reservation.cancelledAt, TIME)}` : ''}`}
-                </p>
+                  {pickup && (
+                    <p className="mt-1 text-sm text-gray-700">
+                      Pickup: <span className="font-medium capitalize">{pickup.status.replaceAll('_', ' ')}</span>
+                      {pickup.collector && <> · Collector <span className="font-medium">{pickup.collector.name}</span></>}
+                    </p>
+                  )}
+                </div>
+                {canCancelReservation ? (
+                  <button
+                    type="button"
+                    onClick={() => { setCancelError(''); setCancelling(reservation) }}
+                    className="rounded-md border border-red-200 bg-red-50 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-100"
+                  >
+                    Cancel reservation
+                  </button>
+                ) : !active ? (
+                  <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium capitalize text-gray-700">{reservation.status}</span>
+                ) : pickup && pickup.active ? (
+                  <span className="text-xs text-gray-500">Cancel the pickup before cancelling this reservation.</span>
+                ) : null}
               </div>
-              {active ? (
-                <button
-                  type="button"
-                  onClick={() => { setCancelError(''); setCancelling(reservation) }}
-                  className="rounded-md border border-red-200 bg-red-50 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-100"
-                >
-                  Cancel reservation
-                </button>
-              ) : (
-                <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium capitalize text-gray-700">{reservation.status}</span>
+              {(canArrange || canAssign) && (
+                <div className="mt-3">
+                  {assigningId !== reservation._id ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAssigningId(reservation._id)
+                        setPickupErrors((current) => ({ ...current, [reservation._id]: undefined }))
+                      }}
+                      className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800"
+                    >
+                      {canArrange ? 'Arrange pickup' : pickup.status === 'assigned' ? 'Reassign collector' : 'Assign collector'}
+                    </button>
+                  ) : (
+                    <div className="flex flex-wrap items-end gap-2">
+                      <label className="block min-w-56 text-xs font-medium text-gray-700">
+                        Available collector
+                        <select
+                          value={selectedCollectors[reservation._id] || ''}
+                          onChange={(event) => setSelectedCollectors((current) => ({ ...current, [reservation._id]: event.target.value }))}
+                          disabled={!collectors || eligibleCollectors.length === 0}
+                          className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm"
+                        >
+                          <option value="">Choose a collector</option>
+                          {eligibleCollectors.map((collector) => (
+                            <option key={collector._id} value={collector._id}>{collector.name}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => arrangePickup(reservation)}
+                        disabled={pickupBusyId === reservation._id || !collectors || eligibleCollectors.length === 0}
+                        className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {pickupBusyId === reservation._id ? 'Saving…' : canArrange ? 'Arrange pickup' : 'Save assignment'}
+                      </button>
+                      <button type="button" onClick={() => setAssigningId(null)} className="px-3 py-2 text-sm text-gray-600 hover:underline">
+                        Cancel
+                      </button>
+                      {collectorError && <p role="alert" className="w-full text-xs text-red-700">{collectorError}</p>}
+                      {!collectorError && collectors && eligibleCollectors.length === 0 && (
+                        <p className="w-full text-xs text-gray-600">Add or activate an available collector before arranging this pickup.</p>
+                      )}
+                    </div>
+                  )}
+                  {pickupErrors[reservation._id] && <p role="alert" className="mt-2 text-sm text-red-700">{pickupErrors[reservation._id]}</p>}
+                </div>
               )}
             </li>
           )
