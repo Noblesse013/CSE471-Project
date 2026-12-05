@@ -6,6 +6,7 @@ import {
   DashboardPage, FilterSelect, ListPanel, PanelEmpty, PanelNote, PRIMARY_BUTTON, Row, RowActions, RowList, StatTiles,
 } from '../components/Dashboard.jsx'
 import DietChips from '../components/DietChips.jsx'
+import MyCollectors from '../components/MyCollectors.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
 import { formatDhaka } from '../lib/events.js'
@@ -201,6 +202,8 @@ export default function MyFoodRequestsPage() {
           </RowList>
         )}
       </ListPanel>
+
+      <MyCollectors />
     </DashboardPage>
   )
 }

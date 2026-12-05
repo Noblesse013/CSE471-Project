@@ -51,6 +51,13 @@ export default function AuthProvider({ children }) {
     return data.redirectTo
   }, [])
 
+  // After a collector sets their password, the server has already created the session.
+  const acceptSession = useCallback((nextUser) => {
+    setUser(nextUser)
+    setCheckError(null)
+    setLoading(false)
+  }, [])
+
   // Throws if the server didn't confirm. The user stays logged in locally, because the
   // session cookie still works, so the page can show the error and let them try again.
   // A 401 means the session had already ended (e.g. logged out in another tab), so that counts as done.
@@ -64,8 +71,8 @@ export default function AuthProvider({ children }) {
   }, [])
 
   const value = useMemo(
-    () => ({ user, loading, checkError, retryCheck: checkSession, login, register, logout }),
-    [user, loading, checkError, checkSession, login, register, logout],
+    () => ({ user, loading, checkError, retryCheck: checkSession, login, register, acceptSession, logout }),
+    [user, loading, checkError, checkSession, login, register, acceptSession, logout],
   )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

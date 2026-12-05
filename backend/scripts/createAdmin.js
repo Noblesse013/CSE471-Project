@@ -25,7 +25,7 @@ async function createAdmin({ name, email, password }) {
   const passwordHash = await hashPassword(password);
   const result = await User.updateOne(
     { email },
-    { $set: { name, email, passwordHash, role: "admin", coordinatorType: null, status: "active" }, $inc: { sessionVersion: 1 } },
+    { $set: { name, email, passwordHash, role: "admin", coordinatorType: null, status: "active", isActive: true }, $inc: { sessionVersion: 1 } },
     { upsert: true, runValidators: true }
   );
   // Cleanup only. The old sessions already stopped working when sessionVersion went up.

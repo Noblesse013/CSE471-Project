@@ -34,6 +34,8 @@ import BusinessDocumentsPage from './pages/BusinessDocumentsPage.jsx'
 import RoleOnly from './components/RoleOnly.jsx'
 import AdminDashboardPage from './pages/AdminDashboardPage.jsx'
 import AdminReviewPage from './pages/AdminReviewPage.jsx'
+import CollectorDashboardPage from './pages/CollectorDashboardPage.jsx'
+import CollectorSetupPage from './pages/CollectorSetupPage.jsx'
 import CoordinatorProofPage from './pages/CoordinatorProofPage.jsx'
 import VendorAvailabilityPage from './pages/VendorAvailabilityPage.jsx'
 
@@ -49,9 +51,12 @@ export default function App() {
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/invite/:token" element={<InvitationPage />} />
+            {/* Collector accounts (#82): the one-time password setup link a coordinator sends. */}
+            <Route path="/collector/setup/:token" element={<CollectorSetupPage />} />
             {/* After login the backend sends each role to /dashboard/<role>. */}
             <Route path="/dashboard/host" element={<HostOnly><MyEventsPage /></HostOnly>} />
             <Route path="/dashboard/vendor" element={<VendorOnly><VendorDashboardPage /></VendorOnly>} />
+            <Route path="/dashboard/collector" element={<RoleOnly role="collector"><CollectorDashboardPage /></RoleOnly>} />
             <Route path="/dashboard/admin" element={<RoleOnly role="admin"><AdminDashboardPage /></RoleOnly>} />
             <Route path="/dashboard/:role" element={<DashboardPage />} />
             {/* Events (#9): hosts only. */}
