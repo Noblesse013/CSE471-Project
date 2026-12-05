@@ -12,6 +12,7 @@ const DASHBOARDS = {
   vendor: "/dashboard/vendor",
   donor: "/dashboard/donor",
   coordinator: "/dashboard/coordinator",
+  collector: "/dashboard/collector",
   admin: "/dashboard/admin"
 };
 
