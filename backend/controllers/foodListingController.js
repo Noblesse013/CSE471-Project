@@ -253,6 +253,9 @@ async function listMyListings(req, res) {
   const pickups = await Pickup.find({ reservation: { $in: reservations.map((r) => r._id) } })
     .sort({ createdAt: -1, _id: -1 })
     .populate("collector", "name")
+    .populate("activity.actor", "name role")
+    .populate("activity.collector", "name")
+    .populate("activity.previousCollector", "name")
     .lean();
   const pickupByReservation = new Map();
   for (const pickup of pickups) {

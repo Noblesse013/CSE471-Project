@@ -6,6 +6,7 @@ import {
   DashboardPage, FilterSelect, ListPanel, Notice, PanelEmpty, PanelNote, PRIMARY_BUTTON, Row, RowActions, RowList, StatTiles,
 } from '../components/Dashboard.jsx'
 import DietChips from '../components/DietChips.jsx'
+import PickupTimeline from '../components/PickupTimeline.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
 import { formatDhaka } from '../lib/events.js'
@@ -123,7 +124,7 @@ export default function MyFoodListingsPage() {
                     <span className="block font-semibold text-gray-900">{post.title}</span>
                     <span className="text-gray-600">{formatQuantity(post.quantity, post.unit, units)} posted</span>
                   </span>
-                  <span>
+                  <div>
                     <span
                       className="block h-2 overflow-hidden rounded-full bg-gray-100"
                       role="progressbar"
@@ -140,7 +141,7 @@ export default function MyFoodListingsPage() {
                     </span>
                     {/* Who is holding the food, so the donor knows who is coming and can get in touch. */}
                     {(post.reservations || []).map((r) => r.coordinator && (
-                      <span key={r._id} className="mt-1 block text-xs text-gray-600">
+                      <div key={r._id} className="mt-1 text-xs text-gray-600">
                         <span className="font-medium text-gray-800">{r.coordinator.name}</span>
                         {' · '}{formatQuantity(r.quantity, r.unit, units)}
                         {r.status === 'completed' && ' · picked up'}
@@ -148,9 +149,10 @@ export default function MyFoodListingsPage() {
                           <> · Collector <span className="font-medium text-gray-800">{r.pickup.collector.name}</span> is coming</>
                         )}
                         {' · '}<a href={`mailto:${r.coordinator.email}?subject=${encodeURIComponent(`Pickup: ${post.title}`)}`} className="text-emerald-700 hover:underline">{r.coordinator.email}</a>
-                      </span>
+                        <PickupTimeline activity={r.pickup?.activity} />
+                      </div>
                     ))}
-                  </span>
+                  </div>
                   <span>
                     <span className="block text-gray-700">{formatDhaka(post.pickupStart, TIME)} – {formatDhaka(post.pickupEnd, TIME)}</span>
                     {/* Food still waiting for a coordinator, and the pickup window is closing. */}

@@ -8,6 +8,7 @@ const Reservation = require("../models/Reservation");
 const FoodListing = require("../models/FoodListing");
 const FoodRequest = require("../models/FoodRequest");
 const { ApiError } = require("../utils/apiResponse");
+const { todayInDhaka, addDays } = require("../utils/availability");
 const {
   fail,
   requireObjectBody,
@@ -56,6 +57,22 @@ async function findVisiblePickup(id, user) {
   return pickup;
 }
 
+async function findAssignedCollector(user) {
+  const collector = await Collector.findOne({ user: user._id });
+  if (!collector || !collector.isActive) {
+    throw new ApiError(404, "COLLECTOR_NOT_FOUND", "Collector account not found.");
+  }
+  return collector;
+}
+
+async function findAssignedPickup(id, user) {
+  if (!mongoose.isValidObjectId(id)) throw new ApiError(400, "INVALID_ID", "Invalid id.");
+  const collector = await findAssignedCollector(user);
+  const pickup = await Pickup.findOne({ _id: id, collector: collector._id });
+  if (!pickup) throw new ApiError(404, "PICKUP_NOT_FOUND", "Pickup not found.");
+  return pickup;
+}
+
 // A delivery record follows the pickup from the first assignment. Reassigning must not create a
 // second one; the unique index on Delivery.pickup is the final guard against a race.
 async function ensureDelivery(pickupId) {
@@ -83,6 +100,22 @@ async function listPickups(req, res) {
   if (destination) filter.destination = { $regex: destination, $options: "i" };
 
   const pickups = await Pickup.find(filter)
+    .sort({ scheduledPickupTime: 1, _id: 1 })
+    .populate(PICKUP_POPULATE);
+  res.json({ success: true, count: pickups.length, data: pickups });
+}
+
+// GET /api/pickups/assigned: the logged-in collector's pickups for today in Dhaka.
+async function listAssignedPickups(req, res) {
+  const collector = await findAssignedCollector(req.user);
+  const today = todayInDhaka();
+  const tomorrow = addDays(today, 1);
+  const start = new Date(`${today}T00:00:00+06:00`);
+  const end = new Date(`${tomorrow}T00:00:00+06:00`);
+  const pickups = await Pickup.find({
+    collector: collector._id,
+    scheduledPickupTime: { $gte: start, $lt: end }
+  })
     .sort({ scheduledPickupTime: 1, _id: 1 })
     .populate(PICKUP_POPULATE);
   res.json({ success: true, count: pickups.length, data: pickups });
@@ -284,10 +317,16 @@ async function updatePickupStatus(req, res) {
   const {
     status, note, reason, event, revisedArrivalTime: revisedTimeInput
   } = body;
-  const pickup = await findVisiblePickup(req.params.id, req.user);
+  const collectorActor = req.user.role === "collector";
+  const pickup = collectorActor
+    ? await findAssignedPickup(req.params.id, req.user)
+    : await findVisiblePickup(req.params.id, req.user);
 
   // A delay is saved in the activity log. The status does not change.
   if (event === "delay") {
+    if (collectorActor) {
+      throw new ApiError(403, "COLLECTOR_ACTION_NOT_ALLOWED", "Collectors can only advance their assigned pickup status.");
+    }
     if (!reason) throw new ApiError(400, "VALIDATION_ERROR", "reason is required.");
     if (revisedTimeInput && new Date(revisedTimeInput) < new Date()) {
       throw new ApiError(400, "VALIDATION_ERROR", "revisedArrivalTime must be in the future.");
@@ -308,6 +347,9 @@ async function updatePickupStatus(req, res) {
   }
 
   if (!status) throw new ApiError(400, "VALIDATION_ERROR", "status is required.");
+  if (collectorActor && !["collected", "in_transit", "delivered"].includes(status)) {
+    throw new ApiError(403, "COLLECTOR_ACTION_NOT_ALLOWED", "Collectors can only advance their assigned pickup status.");
+  }
   if (!STATUS_TRANSITIONS[pickup.status].includes(status)) {
     throw new ApiError(409, "INVALID_TRANSITION", `Cannot change status from ${pickup.status} to ${status}.`);
   }
@@ -322,8 +364,10 @@ async function updatePickupStatus(req, res) {
   if (Pickup.TERMINAL_STATUSES.includes(status)) changes.active = false;
 
   // Update only if the status is still the one we checked, so two requests can't both change it.
+  const updateFilter = { _id: pickup._id, status: pickup.status };
+  if (collectorActor) updateFilter.collector = pickup.collector;
   const updated = await Pickup.findOneAndUpdate(
-    { _id: pickup._id, status: pickup.status },
+    updateFilter,
     {
       ...changes,
       $push: {
@@ -340,6 +384,28 @@ async function updatePickupStatus(req, res) {
     { new: true }
   );
   if (!updated) throw new ApiError(409, "STATUS_CHANGED", "Status was changed by another request. Try again.");
+  if (status === "delivered" && updated.reservation) {
+    const completed = await Reservation.findOneAndUpdate(
+      { _id: updated.reservation, status: "active" },
+      { $set: { status: "completed" } },
+      { new: true }
+    );
+    if (!completed) {
+      const finalActivity = updated.activity[updated.activity.length - 1];
+      const rolledBack = await Pickup.findOneAndUpdate(
+        { _id: updated._id, status: "delivered", deliveredAt: updated.deliveredAt },
+        {
+          $set: { status: pickup.status, active: true, deliveredAt: null },
+          $pull: { activity: { _id: finalActivity && finalActivity._id } }
+        },
+        { new: true }
+      );
+      if (!rolledBack) {
+        throw new ApiError(500, "DELIVERY_ROLLBACK_FAILED", "Delivery could not be completed safely. Contact support.");
+      }
+      throw new ApiError(409, "RESERVATION_NOT_ACTIVE", "This reservation is no longer active.");
+    }
+  }
   if (status === "cancelled" && updated.reservation) {
     await Reservation.updateOne(
       { _id: updated.reservation, pickupLocked: true },
@@ -363,12 +429,26 @@ function pickupSummary(pickup) {
     collector: collector
       ? { _id: collector._id, name: collector.name }
       : null,
+    activity: (pickup.activity || []).map((event) => ({
+      type: event.type,
+      fromStatus: event.fromStatus || null,
+      toStatus: event.toStatus || null,
+      at: event.at,
+      actor: event.actor && event.actor.name !== undefined
+        ? { name: event.actor.name, role: event.actor.role }
+        : null,
+      collector: event.collector && event.collector.name !== undefined ? event.collector.name : null,
+      previousCollector: event.previousCollector && event.previousCollector.name !== undefined
+        ? event.previousCollector.name
+        : null
+    })),
     createdAt: pickup.createdAt
   };
 }
 
 module.exports = {
   listPickups,
+  listAssignedPickups,
   getPickup,
   createPickupFromReservation,
   assignCollector,
