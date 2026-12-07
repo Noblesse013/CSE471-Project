@@ -575,7 +575,6 @@ function pickupSummary(pickup) {
       statusAtEvent: event.statusAtEvent || null,
       at: event.at,
       reason: event.reason || null,
-      note: event.note || null,
       revisedArrivalTime: event.revisedArrivalTime || null,
       actor: event.actor && event.actor.name !== undefined
         ? { name: event.actor.name, role: event.actor.role }
