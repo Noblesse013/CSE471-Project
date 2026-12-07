@@ -9,6 +9,8 @@ const FoodListing = require("../models/FoodListing");
 const FoodRequest = require("../models/FoodRequest");
 const { ApiError } = require("../utils/apiResponse");
 const { todayInDhaka, addDays } = require("../utils/availability");
+const { releaseReservationStock } = require("../utils/reservationStock");
+const { notify } = require("../utils/notify");
 const {
   fail,
   requireObjectBody,
@@ -18,7 +20,7 @@ const {
   readDate
 } = require("../utils/eventHelpers");
 
-const { PICKUP_STATUSES, STATUS_TRANSITIONS } = Pickup;
+const { PICKUP_STATUSES, STATUS_TRANSITIONS, ACTIVE_STATUSES, TERMINAL_STATUSES, isLate } = Pickup;
 
 // Everything a pickup page needs: the collector to contact, the coordinator who arranged it,
 // the reservation it fulfils, and the names behind the activity log.
@@ -32,6 +34,13 @@ const PICKUP_POPULATE = [
 ];
 
 const isAdmin = (user) => Boolean(user) && user.role === "admin";
+
+// The API view of a pickup adds the computed #85 "late" flag. It is never stored, so it is always
+// right without a background job.
+function pickupView(pickup, now = new Date()) {
+  const data = typeof pickup.toObject === "function" ? pickup.toObject() : { ...pickup };
+  return { ...data, late: isLate(pickup, now) };
+}
 
 // `coordinator` may be an ObjectId or a populated user document.
 function coordinatorId(pickup) {
@@ -102,7 +111,7 @@ async function listPickups(req, res) {
   const pickups = await Pickup.find(filter)
     .sort({ scheduledPickupTime: 1, _id: 1 })
     .populate(PICKUP_POPULATE);
-  res.json({ success: true, count: pickups.length, data: pickups });
+  res.json({ success: true, count: pickups.length, data: pickups.map((pickup) => pickupView(pickup)) });
 }
 
 // GET /api/pickups/assigned: the logged-in collector's pickups for today in Dhaka.
@@ -118,7 +127,7 @@ async function listAssignedPickups(req, res) {
   })
     .sort({ scheduledPickupTime: 1, _id: 1 })
     .populate(PICKUP_POPULATE);
-  res.json({ success: true, count: pickups.length, data: pickups });
+  res.json({ success: true, count: pickups.length, data: pickups.map((pickup) => pickupView(pickup)) });
 }
 
 // API 2 - GET /api/pickups/:id
@@ -127,7 +136,7 @@ async function getPickup(req, res) {
   await pickup.populate(PICKUP_POPULATE);
 
   const delivery = await Delivery.findOne({ pickup: pickup._id });
-  res.json({ success: true, data: { pickup, delivery } });
+  res.json({ success: true, data: { pickup: pickupView(pickup), delivery } });
 }
 
 // API 3 (#83) - POST /api/reservations/:id/pickup
@@ -228,7 +237,11 @@ async function createPickupFromReservation(req, res) {
     throw error;
   }
 
-  res.status(201).json({ success: true, message: "Pickup arranged. Choose a collector next.", data: { pickup } });
+  res.status(201).json({
+    success: true,
+    message: "Pickup arranged. Choose a collector next.",
+    data: { pickup: pickupView(pickup) }
+  });
 }
 
 // API 4 - PATCH /api/pickups/:id/assignment   body: { collectorId, note?, expectedCollectorId? }
@@ -306,7 +319,7 @@ async function assignCollector(req, res) {
   res.json({
     success: true,
     message: reassigning ? "Collector reassigned." : "Collector assigned.",
-    data: { pickup: updated, delivery }
+    data: { pickup: pickupView(updated), delivery }
   });
 }
 
@@ -314,9 +327,7 @@ async function assignCollector(req, res) {
 //   body: { status, note, reason }  or  { event: "delay", reason, revisedArrivalTime }
 async function updatePickupStatus(req, res) {
   const body = requireObjectBody(req.body);
-  const {
-    status, note, reason, event, revisedArrivalTime: revisedTimeInput
-  } = body;
+  const { status, note, reason, event } = body;
   const collectorActor = req.user.role === "collector";
   const pickup = collectorActor
     ? await findAssignedPickup(req.params.id, req.user)
@@ -324,26 +335,22 @@ async function updatePickupStatus(req, res) {
 
   // A delay is saved in the activity log. The status does not change.
   if (event === "delay") {
-    if (collectorActor) {
-      throw new ApiError(403, "COLLECTOR_ACTION_NOT_ALLOWED", "Collectors can only advance their assigned pickup status.");
-    }
-    if (!reason) throw new ApiError(400, "VALIDATION_ERROR", "reason is required.");
-    if (revisedTimeInput && new Date(revisedTimeInput) < new Date()) {
-      throw new ApiError(400, "VALIDATION_ERROR", "revisedArrivalTime must be in the future.");
-    }
-    if (pickup.status === "delivered" || pickup.status === "cancelled") {
+    const delayReason = readString(body, "reason", { required: true, max: 300 });
+    const revisedArrivalTime = readDate(body, "revisedArrivalTime", { future: true });
+    if (TERMINAL_STATUSES.includes(pickup.status)) {
       throw new ApiError(409, "PICKUP_FINISHED", "Pickup is already finished.");
     }
 
     pickup.activity.push({
       type: "delay_reported",
       actor: req.user._id,
-      reason,
-      revisedArrivalTime: revisedTimeInput
+      statusAtEvent: pickup.status,
+      reason: delayReason,
+      revisedArrivalTime
     });
-    if (revisedTimeInput) pickup.revisedArrivalTime = revisedTimeInput;
+    if (revisedArrivalTime) pickup.revisedArrivalTime = revisedArrivalTime;
     await pickup.save();
-    return res.json({ success: true, message: "Delay reported.", data: pickup });
+    return res.json({ success: true, message: "Delay reported.", data: pickupView(pickup) });
   }
 
   if (!status) throw new ApiError(400, "VALIDATION_ERROR", "status is required.");
@@ -413,7 +420,136 @@ async function updatePickupStatus(req, res) {
     );
   }
 
-  res.json({ success: true, message: `Status changed to ${status}.`, data: updated });
+  res.json({ success: true, message: `Status changed to ${status}.`, data: pickupView(updated) });
+}
+
+// POST /api/pickups/:id/delay   body: { reason, revisedArrivalTime }
+// The assigned collector or the coordinator who arranged the pickup reports a new arrival time.
+// The status stays the same; the original window and the activity history are kept (#85).
+async function reportDelay(req, res) {
+  const body = requireObjectBody(req.body);
+  rejectUnknownFields(body, ["reason", "revisedArrivalTime"]);
+  const reason = readString(body, "reason", { required: true, max: 300 });
+  const revisedArrivalTime = readDate(body, "revisedArrivalTime", { required: true, future: true });
+
+  const collectorActor = req.user.role === "collector";
+  const pickup = collectorActor
+    ? await findAssignedPickup(req.params.id, req.user)
+    : await findVisiblePickup(req.params.id, req.user);
+  if (!ACTIVE_STATUSES.includes(pickup.status)) {
+    throw new ApiError(409, "PICKUP_NOT_ACTIVE", `A ${pickup.status} pickup can't be delayed.`);
+  }
+
+  const updateFilter = { _id: pickup._id, status: pickup.status };
+  if (collectorActor) updateFilter.collector = pickup.collector;
+  const updated = await Pickup.findOneAndUpdate(
+    updateFilter,
+    {
+      $set: { revisedArrivalTime },
+      $push: {
+        activity: {
+          type: "delay_reported",
+          actor: req.user._id,
+          statusAtEvent: pickup.status,
+          reason,
+          revisedArrivalTime
+        }
+      }
+    },
+    { new: true }
+  );
+  if (!updated) {
+    throw new ApiError(409, "PICKUP_CHANGED", "This pickup changed a moment ago. Reload it and try again.");
+  }
+
+  await updated.populate(PICKUP_POPULATE);
+  res.json({ success: true, message: "Delay reported.", data: { pickup: pickupView(updated) } });
+}
+
+// POST /api/pickups/:id/cancel   body: { reason }
+// Only the coordinator who arranged the pickup (or an admin) can cancel it. Cancelling also
+// cancels the reservation. The food goes back to the donor's post only while its pickup window is
+// still open (#85), and the reservation flip makes that return happen exactly once.
+async function cancelPickup(req, res) {
+  const body = requireObjectBody(req.body);
+  rejectUnknownFields(body, ["reason"]);
+  const reason = readString(body, "reason", { required: true, max: 300 });
+
+  const pickup = await findVisiblePickup(req.params.id, req.user);
+  if (TERMINAL_STATUSES.includes(pickup.status) || !pickup.active) {
+    throw new ApiError(409, "PICKUP_FINISHED", "This pickup is already finished.");
+  }
+
+  const now = new Date();
+  const updated = await Pickup.findOneAndUpdate(
+    { _id: pickup._id, status: pickup.status, active: true },
+    {
+      $set: { status: "cancelled", active: false, cancellationReason: reason },
+      $push: {
+        activity: {
+          type: "status_changed",
+          actor: req.user._id,
+          fromStatus: pickup.status,
+          toStatus: "cancelled",
+          reason
+        }
+      }
+    },
+    { new: true }
+  );
+  if (!updated) {
+    throw new ApiError(409, "PICKUP_CHANGED", "This pickup changed a moment ago. Reload it and try again.");
+  }
+
+  let reservation = null;
+  let foodReturned = false;
+  if (updated.reservation) {
+    reservation = await Reservation.findOneAndUpdate(
+      { _id: updated.reservation, status: "active" },
+      { $set: { status: "cancelled", cancelledAt: now, pickupLocked: false } },
+      { new: true }
+    );
+    if (reservation) {
+      const released = await releaseReservationStock(reservation, { now, onlyIfWindowOpen: true });
+      foodReturned = released.foodReturned;
+      // The donor's dashboard hides cancelled reservations, so the bell is where they see this.
+      if (released.listing && released.listing.donor) {
+        try {
+          await notify(
+            released.listing.donor,
+            `${req.user.name || "A coordinator"} cancelled the pickup for "${updated.foodName}". `
+            + `Reason: ${reason}. `
+            + (foodReturned
+              ? "The food is back on your post for others to reserve."
+              : "The pickup window has ended, so the food was not returned.")
+          );
+        } catch (error) {
+          console.error("Couldn't notify the donor:", error.message);
+        }
+      }
+    } else {
+      // The reservation was already cancelled or completed; just make sure it isn't left locked.
+      await Reservation.updateOne(
+        { _id: updated.reservation, pickupLocked: true },
+        { $set: { pickupLocked: false } }
+      );
+    }
+  }
+
+  await updated.populate(PICKUP_POPULATE);
+  res.json({
+    success: true,
+    message: foodReturned
+      ? "Pickup cancelled. The food is back on the donor's post."
+      : "Pickup cancelled. The pickup window has ended, so the food was not returned.",
+    data: {
+      pickup: pickupView(updated),
+      reservation: reservation
+        ? { _id: reservation._id, status: reservation.status, cancelledAt: reservation.cancelledAt }
+        : null,
+      foodReturned
+    }
+  });
 }
 
 // A compact pickup view for the reservation lists (coordinator and donor dashboards).
@@ -423,9 +559,12 @@ function pickupSummary(pickup) {
     _id: pickup._id,
     status: pickup.status,
     active: pickup.active !== false,
+    late: isLate(pickup),
     scheduledPickupTime: pickup.scheduledPickupTime,
     pickupWindowStart: pickup.pickupWindowStart,
     pickupWindowEnd: pickup.pickupWindowEnd,
+    revisedArrivalTime: pickup.revisedArrivalTime || null,
+    cancellationReason: pickup.cancellationReason || null,
     collector: collector
       ? { _id: collector._id, name: collector.name }
       : null,
@@ -433,7 +572,10 @@ function pickupSummary(pickup) {
       type: event.type,
       fromStatus: event.fromStatus || null,
       toStatus: event.toStatus || null,
+      statusAtEvent: event.statusAtEvent || null,
       at: event.at,
+      reason: event.reason || null,
+      revisedArrivalTime: event.revisedArrivalTime || null,
       actor: event.actor && event.actor.name !== undefined
         ? { name: event.actor.name, role: event.actor.role }
         : null,
@@ -453,5 +595,7 @@ module.exports = {
   createPickupFromReservation,
   assignCollector,
   updatePickupStatus,
+  reportDelay,
+  cancelPickup,
   pickupSummary
 };
