@@ -45,6 +45,11 @@ const userSchema = new mongoose.Schema({
   // A coordinator can deactivate their collectors (#82). Login and loadUser check this, so a
   // deactivated account cannot keep using an old session.
   isActive: { type: Boolean, default: true },
+  // Telegram linking (#86). The chat id is private: only the Telegram controller selects it with
+  // .select("+telegramChatId"), and toPublic() never includes it.
+  telegramChatId: { type: String, trim: true, select: false },
+  telegramReminders: { type: Boolean, default: false },
+  telegramLinkedAt: { type: Date, default: null },
   status: {
     type: String,
     enum: USER_STATUSES,
