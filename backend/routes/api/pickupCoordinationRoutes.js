@@ -21,6 +21,9 @@ router.get("/pickups/assigned", requireRole("collector"), asyncHandler(pickups.l
 router.get("/pickups/:id", requirePickupAccess, asyncHandler(pickups.getPickup));
 router.patch("/pickups/:id/assignment", requirePickupAccess, asyncHandler(pickups.assignCollector));
 router.patch("/pickups/:id/status", requirePickupStatusAccess, asyncHandler(pickups.updatePickupStatus));
+// #85 Collectors report delays on their own pickups; coordinators cancel their own pickups.
+router.post("/pickups/:id/delay", requirePickupStatusAccess, asyncHandler(pickups.reportDelay));
+router.post("/pickups/:id/cancel", requirePickupAccess, asyncHandler(pickups.cancelPickup));
 router.get("/collectors", admin, asyncHandler(listCollectors));
 router.get("/notifications/preview", admin, asyncHandler(previewNotification));
 router.get("/integrations/telegram/status", admin, asyncHandler(telegramStatus));

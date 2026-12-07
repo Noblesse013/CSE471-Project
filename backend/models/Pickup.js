@@ -83,6 +83,14 @@ function estimatedArrival(pickup) {
   return new Date(new Date(pickup.scheduledPickupTime).getTime() + minutes * 60 * 1000);
 }
 
+// #85 A pickup is late when the donor's window has ended and the food still hasn't been collected.
+// Old Assignment 03 pickups have no window, so their scheduled time is the best end we have.
+function isLate(pickup, now = new Date()) {
+  if (!pickup || !["pending", "assigned"].includes(pickup.status)) return false;
+  const end = pickup.pickupWindowEnd || pickup.scheduledPickupTime;
+  return Boolean(end) && new Date(end) <= now;
+}
+
 module.exports = mongoose.model("Pickup", pickupSchema);
 Object.assign(module.exports, {
   PICKUP_STATUSES,
@@ -91,5 +99,6 @@ Object.assign(module.exports, {
   STATUS_TRANSITIONS,
   UNITS,
   ACTIVITY_TYPES,
-  estimatedArrival
+  estimatedArrival,
+  isLate
 });

@@ -70,7 +70,8 @@ export default function FoodRequestDetailsPage() {
   const amount = formatQuantity(request.quantity, request.unit, units)
   const reservedPercent = Math.min(100, Math.round((request.reservedQuantity / request.quantity) * 100))
   const afterChange = (data) => {
-    setRequest(data.request)
+    // A pickup cancellation returns only the reservation; `refresh()` reloads the request itself.
+    if (data?.request) setRequest(data.request)
     refresh()
   }
 

@@ -149,6 +149,22 @@ export default function MyFoodListingsPage() {
                           <> · Collector <span className="font-medium text-gray-800">{r.pickup.collector.name}</span> is coming</>
                         )}
                         {' · '}<a href={`mailto:${r.coordinator.email}?subject=${encodeURIComponent(`Pickup: ${post.title}`)}`} className="text-emerald-700 hover:underline">{r.coordinator.email}</a>
+                        {/* #85 The donor sees delays and cancellations without opening the timeline. */}
+                        {r.pickup?.revisedArrivalTime && r.pickup.active && (
+                          <span className="ml-2 inline-block whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                            Delayed · revised ETA {formatDhaka(r.pickup.revisedArrivalTime, TIME)}
+                          </span>
+                        )}
+                        {r.pickup?.late && (
+                          <span className="ml-2 inline-block whitespace-nowrap rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">
+                            Late
+                          </span>
+                        )}
+                        {r.pickup?.status === 'cancelled' && (
+                          <span className="ml-2 inline-block whitespace-nowrap rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700">
+                            Pickup cancelled{r.pickup.cancellationReason ? ` · ${r.pickup.cancellationReason}` : ''}
+                          </span>
+                        )}
                         <PickupTimeline activity={r.pickup?.activity} />
                       </div>
                     ))}
