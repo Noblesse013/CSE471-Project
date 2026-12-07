@@ -18,7 +18,9 @@ const reservationSchema = new mongoose.Schema(
     // The same amount in the request's unit (500 g on a kg request is 0.5): what went on its reservedQuantity.
     requestQuantity: { type: Number, required: true, min: 0 },
     status: { type: String, enum: RESERVATION_STATUSES, default: "active" },
-    cancelledAt: { type: Date, default: null }
+    cancelledAt: { type: Date, default: null },
+    // Prevent cancellation while a pickup is being created or remains active.
+    pickupLocked: { type: Boolean, default: false }
   },
   { timestamps: true, collection: "reservations" }
 );

@@ -42,11 +42,58 @@ function requireFoodRequester(req, res, next) {
   next();
 }
 
+// The collector routes (#82) have the same approval rule as food requests, with a message that
+// fits managing collectors rather than requesting food.
+function requireApprovedCoordinator(req, res, next) {
+  if (!req.user) return next(new ApiError(401, "LOGIN_REQUIRED", "Please log in"));
+  if (req.user.role !== "coordinator") {
+    return next(new ApiError(403, "NOT_ALLOWED", "Only approved coordinators can manage collectors."));
+  }
+  if (req.user.status !== "active") {
+    const message = req.user.status === "rejected"
+      ? "Your account wasn't approved. Please contact an admin."
+      : "Your account is waiting for admin approval";
+    return next(new ApiError(403, "ACCOUNT_NOT_APPROVED", message));
+  }
+  next();
+}
+
+// Pickups (#83) are read by their coordinator or an admin. The controller then limits a
+// coordinator to their own records.
+function requirePickupAccess(req, res, next) {
+  if (!req.user) return next(new ApiError(401, "LOGIN_REQUIRED", "Please log in"));
+  if (req.user.role === "admin") return next();
+  if (req.user.role !== "coordinator") {
+    return next(new ApiError(403, "NOT_ALLOWED", "Only approved coordinators and admins can manage pickups."));
+  }
+  if (req.user.status !== "active") {
+    const message = req.user.status === "rejected"
+      ? "Your account wasn't approved. Please contact an admin."
+      : "Your account is waiting for admin approval";
+    return next(new ApiError(403, "ACCOUNT_NOT_APPROVED", message));
+  }
+  next();
+}
+
+function requirePickupStatusAccess(req, res, next) {
+  if (!req.user) return next(new ApiError(401, "LOGIN_REQUIRED", "Please log in"));
+  if (req.user.role === "collector") {
+    if (req.user.status !== "active") {
+      return next(new ApiError(403, "COLLECTOR_INACTIVE", "This collector account is inactive."));
+    }
+    return next();
+  }
+  return requirePickupAccess(req, res, next);
+}
+
 module.exports = {
   FOOD_POSTER_ROLES,
   canPostFood,
   canRequestFood,
   requireSignedIn,
   requireFoodPoster,
-  requireFoodRequester
+  requireFoodRequester,
+  requireApprovedCoordinator,
+  requirePickupAccess,
+  requirePickupStatusAccess
 };

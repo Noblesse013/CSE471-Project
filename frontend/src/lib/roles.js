@@ -14,6 +14,6 @@ export const COORDINATOR_TYPES = [
 // Vendors and coordinators wait for an admin to check their documents.
 export const NEEDS_VERIFICATION = ['vendor', 'coordinator']
 
-export const ROLE_LABELS = { host: 'Event Host', vendor: 'Vendor', donor: 'Food Donor', coordinator: 'Coordinator', admin: 'Admin' }
+export const ROLE_LABELS = { host: 'Event Host', vendor: 'Vendor', donor: 'Food Donor', coordinator: 'Coordinator', collector: 'Food Collector', admin: 'Admin' }
 
 export const MIN_PASSWORD_LENGTH = 8

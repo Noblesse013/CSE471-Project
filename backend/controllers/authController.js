@@ -12,6 +12,7 @@ const DASHBOARDS = {
   vendor: "/dashboard/vendor",
   donor: "/dashboard/donor",
   coordinator: "/dashboard/coordinator",
+  collector: "/dashboard/collector",
   admin: "/dashboard/admin"
 };
 
@@ -80,6 +81,10 @@ async function login(req, res) {
     : null;
   const valid = await verifyPassword(password.slice(0, MAX_PASSWORD_LENGTH), user ? user.passwordHash : await dummyHash);
   if (!user || !valid) throw new ApiError(401, "INVALID_CREDENTIALS", "Incorrect email or password.");
+  // A deactivated collector must not be able to log in, even with the right password (#82).
+  if (user.isActive === false) {
+    throw new ApiError(403, "ACCOUNT_DISABLED", "This account has been deactivated. Ask your coordinator or an admin to reactivate it.");
+  }
 
   // Replace any session the browser already had.
   await revokeSession(req);

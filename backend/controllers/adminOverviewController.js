@@ -8,7 +8,7 @@ const FoodListing = require("../models/FoodListing");
 const FoodRequest = require("../models/FoodRequest");
 const Reservation = require("../models/Reservation");
 
-const { CONTINUOUS_UNITS } = require("../utils/units");
+const { amountText } = require("../utils/units");
 
 const DAY = 24 * 60 * 60 * 1000;
 // The activity log: the latest of each kind (sign-ups, food posts, reservations, events), merged.
@@ -35,14 +35,6 @@ function foodAmounts(rows) {
   }
   const round = (n) => Math.round(n * 100) / 100;
   return { kg: round(kg), other: Object.fromEntries(Object.entries(counted).map(([unit, n]) => [unit, round(n)])) };
-}
-
-// "20 kg", "1 plate", "15 plates", "25 meal boxes".
-function amountText(quantity, unit) {
-  if (CONTINUOUS_UNITS.includes(unit)) return `${quantity} ${unit}`;
-  const word = unit.replace("_", " ");
-  if (quantity === 1) return `1 ${word}`;
-  return `${quantity} ${/(x|ch|sh|s)$/.test(word) ? `${word}es` : `${word}s`}`;
 }
 
 // Per day for the last `days` days (Dhaka dates, oldest first, every day present):
@@ -110,7 +102,7 @@ async function getOverview(req, res) {
     countBy(Reservation, "status"),
     Reservation.aggregate([
       { $match: { status: { $in: ["active", "completed"] } } },
-      { $group: { _id: "$unit", total: { $sum: "$quantity" } } }
+      { $group: { _id: { unit: "$unit", status: "$status" }, total: { $sum: "$quantity" } } }
     ]),
 
     User.find().sort({ createdAt: -1 }).limit(RECENT_PER_KIND).select("name role coordinatorType status createdAt").lean(),
@@ -197,7 +189,9 @@ async function getOverview(req, res) {
           ...requestsByStatus
         },
         reservations: tally(reservationStatuses, Reservation.RESERVATION_STATUSES),
-        reserved: foodAmounts(reservedFood)
+        // reserved: everything coordinators took (still held or picked up); held: not picked up yet.
+        reserved: foodAmounts(reservedFood.map((r) => ({ _id: r._id.unit, total: r.total }))),
+        held: foodAmounts(reservedFood.filter((r) => r._id.status === "active").map((r) => ({ _id: r._id.unit, total: r.total })))
       },
       activity,
       // For the dashboard's "last 14 days" charts.

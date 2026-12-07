@@ -16,14 +16,16 @@ const mongoose = require("mongoose");
 const FoodListing = require("../models/FoodListing");
 const FoodRequest = require("../models/FoodRequest");
 const Reservation = require("../models/Reservation");
+const Pickup = require("../models/Pickup");
 const User = require("../models/User");
 const { notify } = require("../utils/notify");
 const { ApiError } = require("../utils/apiResponse");
-const { CONTINUOUS_UNITS } = require("../utils/units");
+const { CONTINUOUS_UNITS, amountText } = require("../utils/units");
 const { SKIP_REASONS, checkMatch, convertQuantity, stillNeeded } = require("../utils/matching");
 const { fail, requireObjectBody, rejectUnknownFields, readNumber, readString, readQueryEnum } = require("../utils/eventHelpers");
 const { toPublic: listingToPublic } = require("./foodListingController");
 const { toPublic: requestToPublic, findOwnRequest } = require("./foodRequestController");
+const { pickupSummary } = require("./pickupController");
 
 const MAX_QUANTITY = 10000;
 const round = (expression) => ({ $round: [expression, 6] });
@@ -46,14 +48,6 @@ function toPublic(reservation) {
 
 // ---------- telling the donor, and who to contact ----------
 
-// "20 kg", "1 plate", "15 plates", "25 meal boxes".
-function amountText(quantity, unit) {
-  if (CONTINUOUS_UNITS.includes(unit)) return `${quantity} ${unit}`;
-  const word = unit.replace("_", " ");
-  if (quantity === 1) return `1 ${word}`;
-  return `${quantity} ${/(x|ch|sh|s)$/.test(word) ? `${word}es` : `${word}s`}`;
-}
-
 // The name and email someone on the other side of a reservation can contact.
 function contactOf(user) {
   return user ? { name: user.name, email: user.email } : null;
@@ -61,10 +55,9 @@ function contactOf(user) {
 
 // Puts a note under the donor's bell. The reservation is already saved, so a failed notification
 // is only logged: it must never undo or block the reservation itself.
-async function tellDonor(donorId, coordinatorId, message) {
+async function tellDonor(donorId, coordinatorName, message) {
   try {
-    const coordinator = await User.findById(coordinatorId).select("name").lean();
-    await notify(donorId, message(coordinator ? coordinator.name : "A coordinator"));
+    await notify(donorId, message(coordinatorName || "A coordinator"));
   } catch (error) {
     console.error("Couldn't notify the donor:", error.message);
   }
@@ -238,7 +231,7 @@ async function reserve(req, res) {
   }
 
   const left = takenListing.remainingQuantity;
-  await tellDonor(listing.donor, req.user._id, (who) =>
+  await tellDonor(listing.donor, req.user.name, (who) =>
     `${who} reserved ${amountText(quantity, listing.unit)} of your "${listing.title}". `
     + (left > 0 ? `${amountText(left, listing.unit)} left.` : "All of it is reserved now.")
     + " See who on your dashboard.");
@@ -259,7 +252,7 @@ async function cancelReservation(req, res) {
   if (!mongoose.isValidObjectId(req.params.id)) throw new ApiError(400, "INVALID_ID", "Invalid id.");
   const now = new Date();
   const reservation = await Reservation.findOneAndUpdate(
-    { _id: req.params.id, coordinator: req.user._id, status: "active" },
+    { _id: req.params.id, coordinator: req.user._id, status: "active", pickupLocked: { $ne: true } },
     { $set: { status: "cancelled", cancelledAt: now } },
     { new: true }
   );
@@ -267,6 +260,11 @@ async function cancelReservation(req, res) {
     const existing = await Reservation.findById(req.params.id);
     if (!existing || String(existing.coordinator) !== String(req.user._id)) {
       throw new ApiError(404, "RESERVATION_NOT_FOUND", "Reservation not found.");
+    }
+    if (existing.status === "active" && (
+      existing.pickupLocked || await Pickup.exists({ reservation: existing._id, active: true })
+    )) {
+      throw new ApiError(409, "PICKUP_EXISTS", "Cancel the active pickup before cancelling this reservation.");
     }
     throw new ApiError(409, `RESERVATION_${existing.status.toUpperCase()}`, `This reservation is already ${existing.status}.`);
   }
@@ -276,7 +274,7 @@ async function cancelReservation(req, res) {
     releaseOnRequest(reservation.request, reservation.requestQuantity)
   ]);
   if (listing) {
-    await tellDonor(listing.donor, reservation.coordinator, (who) =>
+    await tellDonor(listing.donor, req.user.name, (who) =>
       `${who} cancelled their reservation of ${amountText(reservation.quantity, reservation.unit)} of your "${listing.title}". `
       + "The food is back on your post for others to reserve.");
   }
@@ -307,10 +305,23 @@ async function listMyReservations(req, res) {
   const donorIds = [...new Set(reservations.filter((r) => r.listing).map((r) => String(r.listing.donor)))];
   const donors = new Map((await User.find({ _id: { $in: donorIds } }).select("name email").lean())
     .map((u) => [String(u._id), u]));
+  const pickups = await Pickup.find({ reservation: { $in: reservations.map((r) => r._id) } })
+    .sort({ createdAt: -1, _id: -1 })
+    .populate("collector", "name")
+    .populate("activity.actor", "name role")
+    .populate("activity.collector", "name")
+    .populate("activity.previousCollector", "name")
+    .lean();
+  const pickupByReservation = new Map();
+  for (const pickup of pickups) {
+    const key = String(pickup.reservation);
+    if (!pickupByReservation.has(key)) pickupByReservation.set(key, pickupSummary(pickup));
+  }
   const data = reservations.map((r) => ({
     ...toPublic(r),
     listing: r.listing ? listingToPublic(r.listing, now) : null,
-    donor: r.listing ? contactOf(donors.get(String(r.listing.donor))) : null
+    donor: r.listing ? contactOf(donors.get(String(r.listing.donor))) : null,
+    pickup: pickupByReservation.get(String(r._id)) || null
   }));
   res.json({ success: true, count: data.length, data });
 }

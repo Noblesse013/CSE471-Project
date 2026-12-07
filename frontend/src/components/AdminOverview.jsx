@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { formatDhaka } from '../lib/events.js'
+import { formatFoodAmounts } from '../lib/food.js'
 import { ROLE_LABELS } from '../lib/roles.js'
 import { FilterSelect, ListPanel, PanelEmpty, Row, RowList } from './Dashboard.jsx'
 
@@ -46,7 +47,6 @@ const ACTIVITY_COLUMNS = 'md:grid-cols-[2rem_minmax(0,1fr)_9rem_11rem]'
 export function OverviewCards({ overview }) {
   if (!overview) return <p className="text-sm text-gray-500">Loading the overview…</p>
   const { users, events, vendors, food } = overview
-  const reservedOther = Object.entries(food.reserved.other).map(([unit, n]) => `${n} ${unit.replace('_', ' ')}`).join(', ')
 
   return (
     <div className="grid gap-3 sm:grid-cols-2">
@@ -102,7 +102,7 @@ export function OverviewCards({ overview }) {
           ['Requests', food.requests.total],
           ['Reservations', food.reservations.active],
           ['Picked up', food.reservations.completed],
-          ['Food held', `${food.reserved.kg} kg${reservedOther ? ` + ${reservedOther}` : ''}`],
+          ['Food held', formatFoodAmounts(food.held)],
           ['Cancelled', food.reservations.cancelled],
         ]}
       />
@@ -119,7 +119,7 @@ const KIND_FILTERS = [
 ]
 const ROLE_FILTERS = [
   { value: 'all', label: 'Everyone' },
-  ...['host', 'donor', 'coordinator', 'vendor', 'admin'].map((role) => ({ value: role, label: ROLE_LABELS[role] })),
+  ...['host', 'donor', 'coordinator', 'collector', 'vendor', 'admin'].map((role) => ({ value: role, label: ROLE_LABELS[role] })),
 ]
 const WHEN_FILTERS = [
   { value: 'all', label: 'Any time' },

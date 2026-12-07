@@ -6,10 +6,13 @@ import {
   DashboardPage, FilterSelect, ListPanel, PanelEmpty, PanelNote, PRIMARY_BUTTON, Row, RowActions, RowList, StatTiles,
 } from '../components/Dashboard.jsx'
 import DietChips from '../components/DietChips.jsx'
+import MyCollectors from '../components/MyCollectors.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
 import { formatDhaka } from '../lib/events.js'
-import { REQUEST_STATUS_STYLES, formatQuantity, useFoodUnits } from '../lib/food.js'
+import {
+  DEADLINE_SOON_MS, PICKUP_SOON_MS, REQUEST_STATUS_STYLES, formatQuantity, timeLeftLabel, useFoodUnits,
+} from '../lib/food.js'
 
 const SHORT = { dateStyle: 'medium', timeStyle: 'short' }
 
@@ -27,6 +30,7 @@ const FILTERS = [
 ]
 
 const COLUMNS = 'md:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1fr)_10rem_9rem_8rem]'
+const MATCH_COLUMNS = 'md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_8rem_minmax(0,1.1fr)_7rem]'
 const REFRESH_MS = 30000
 const suggestedLink = (request) => `/food/requests/${request._id}#suggested-food`
 
@@ -37,9 +41,11 @@ export default function MyFoodRequestsPage() {
   const [requests, setRequests] = useState(null)
   const [error, setError] = useState('')
   const [filter, setFilter] = useState('all')
+  // When the data was last loaded; "ends in 45 min" warnings count from here.
+  const [now, setNow] = useState(() => Date.now())
 
   const loadRequests = useCallback(() => api('/api/food-requests/mine').then(
-    ({ data }) => { setRequests(data); setError('') },
+    ({ data }) => { setRequests(data); setError(''); setNow(Date.now()) },
     (loadError) => setError(loadError.message),
   ), [])
 
@@ -63,7 +69,11 @@ export default function MyFoodRequestsPage() {
     .filter((r) => r.suggestions && r.suggestions.count > 0)
     .sort((a, b) => b.suggestions.best.score - a.suggestions.best.score)
   const shown = (requests || []).filter((r) => filter === 'all' || TILES.find((t) => t.key === filter).statuses.includes(r.status))
-
+  // #27 Every suggested post for every waiting request, best match first (the server sends the top 5 per request).
+  const matchRows = withFood
+    .flatMap((request) => (request.suggestions.top || []).map((match) => ({ match, request })))
+    .sort((a, b) => b.match.score - a.match.score)
+  const notListed = withFood.reduce((sum, r) => sum + r.suggestions.count - (r.suggestions.top || []).length, 0)
   return (
     <DashboardPage
       eyebrow="Coordinator dashboard"
@@ -74,28 +84,67 @@ export default function MyFoodRequestsPage() {
       {error && <div className="mt-6"><NoteBox tone="red" title="Couldn't load your requests">{error}</NoteBox></div>}
 
       {withFood.length > 0 && (
-        <section aria-labelledby="food-available" className="mt-6 rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-4">
-          <h2 id="food-available" className="font-semibold text-emerald-950">
-            🍲 Food is available now for {withFood.length === 1 ? '1 of your requests' : `${withFood.length} of your requests`}
-          </h2>
-          <ul className="mt-2 space-y-1.5 text-sm text-emerald-900">
-            {withFood.slice(0, 3).map((r) => (
-              <li key={r._id} className="flex flex-wrap items-baseline gap-x-2">
-                <span>
-                  <strong>{r.suggestions.best.title}</strong>, {r.suggestions.best.distanceKm < 1 ? r.suggestions.best.distanceKm.toFixed(2) : r.suggestions.best.distanceKm.toFixed(1)} km away
-                  {r.suggestions.best.coversNeed && ', enough for all you need'}
-                  {' '}for your {formatQuantity(r.quantity, r.unit, units)} request
-                  {r.suggestions.count > 1 && ` (+${r.suggestions.count - 1} more)`}
-                </span>
-                <Link to={suggestedLink(r)} className="font-medium text-emerald-800 underline hover:text-emerald-950">See suggestions →</Link>
-              </li>
-            ))}
-          </ul>
-          {withFood.length > 3 && <p className="mt-1 text-xs text-emerald-800">…and {withFood.length - 3} more below.</p>}
-        </section>
+        <a href="#matching-food" className="mt-6 block rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-3 font-semibold text-emerald-950 hover:bg-emerald-100">
+          🍲 Donors have food that fits {withFood.length === 1 ? 'your request' : `${withFood.length} of your requests`}. Reserve it below before someone else does ↓
+        </a>
       )}
 
       <StatTiles tiles={TILES.map((tile) => ({ ...tile, value: requests ? count(tile.statuses) : null }))} />
+
+      {/* #27 The food that matches this coordinator's requests, so they can reserve it from here. */}
+      <div id="matching-food" className="scroll-mt-6">
+        <ListPanel title="Suggested food for you" shown={requests ? matchRows.length : null}>
+          {!requests && !error && <PanelNote>Loading…</PanelNote>}
+          {requests && matchRows.length === 0 && (
+            <PanelNote>
+              Nothing fits your requests yet. As soon as a donor posts food that suits your diet, amount, area and
+              deadline, it appears here, best fit first.
+            </PanelNote>
+          )}
+          {matchRows.length > 0 && (
+            <RowList columns={MATCH_COLUMNS} headings={['Food', 'For your request', 'Match', 'Pickup', 'Actions']}>
+              {matchRows.map(({ match, request }) => {
+                const startsIn = new Date(match.pickupStart) - now
+                const endsIn = new Date(match.pickupEnd) - now
+                return (
+                  <Row key={`${request._id}-${match.listingId}`} columns={MATCH_COLUMNS}>
+                    <span className="min-w-0">
+                      <span className="block font-semibold text-gray-900">{match.title}</span>
+                      <span className="block text-gray-600">{formatQuantity(match.availableQuantity, request.unit, units)} available</span>
+                      <span className="block truncate text-xs text-gray-500" title={match.address}>{match.address}</span>
+                    </span>
+                    <span>
+                      <span className="block text-gray-800">{formatQuantity(request.quantity, request.unit, units)}</span>
+                      <span className="block text-xs text-gray-500">needed by {formatDhaka(request.deadline, SHORT)}</span>
+                      {match.coversNeed && (
+                        <span className="mt-1 inline-block whitespace-nowrap rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">✓ Enough for all of it</span>
+                      )}
+                    </span>
+                    <span>
+                      <span className="block font-semibold text-gray-900">{Math.round(match.score)}<span className="text-xs font-normal text-gray-500"> / 100</span></span>
+                      <span className="block text-xs text-gray-600">{match.distanceKm < 1 ? match.distanceKm.toFixed(2) : match.distanceKm.toFixed(1)} km away</span>
+                    </span>
+                    <span>
+                      <span className="block text-gray-700">{formatDhaka(match.pickupStart, SHORT)} – {formatDhaka(match.pickupEnd, SHORT)}</span>
+                      {startsIn > 0 ? (
+                        <span className="mt-1 block text-xs text-gray-500">Starts in {timeLeftLabel(startsIn)}</span>
+                      ) : endsIn <= PICKUP_SOON_MS ? (
+                        <span className="mt-1 inline-block whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">⏰ Ends in {timeLeftLabel(endsIn)}</span>
+                      ) : (
+                        <span className="mt-1 block text-xs text-emerald-700">Open now · ends in {timeLeftLabel(endsIn)}</span>
+                      )}
+                    </span>
+                    <RowActions>
+                      <Link to={suggestedLink(request)} className="font-medium text-emerald-700 hover:underline">Reserve →</Link>
+                    </RowActions>
+                  </Row>
+                )
+              })}
+            </RowList>
+          )}
+          {notListed > 0 && <PanelNote>{notListed} more {notListed === 1 ? 'match is' : 'matches are'} on the requests&apos; own pages.</PanelNote>}
+        </ListPanel>
+      </div>
 
       <ListPanel
         title="My food requests"
@@ -124,7 +173,19 @@ export default function MyFoodRequestsPage() {
                 </span>
                 <DietChips tags={request.dietaryNeeds} />
                 <span className="truncate text-gray-700" title={request.location.address}>{request.location.address}</span>
-                <span className="text-gray-700">{formatDhaka(request.deadline, SHORT)}</span>
+                <span>
+                  <span className="block text-gray-700">{formatDhaka(request.deadline, SHORT)}</span>
+                  {['pending', 'matched'].includes(request.status) && (() => {
+                    const left = new Date(request.deadline) - now
+                    if (left <= 0 || left > DEADLINE_SOON_MS) return null
+                    const urgent = left <= 3 * 60 * 60 * 1000
+                    return (
+                      <span className={`mt-1 inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${urgent ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800'}`}>
+                        ⏰ Needed in {timeLeftLabel(left)}
+                      </span>
+                    )
+                  })()}
+                </span>
                 <span><StatusBadge status={request.status} styles={REQUEST_STATUS_STYLES} /></span>
                 <RowActions>
                   {request.suggestions && request.suggestions.count > 0 ? (
@@ -141,6 +202,8 @@ export default function MyFoodRequestsPage() {
           </RowList>
         )}
       </ListPanel>
+
+      <MyCollectors />
     </DashboardPage>
   )
 }

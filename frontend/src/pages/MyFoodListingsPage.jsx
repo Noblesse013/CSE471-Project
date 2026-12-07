@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/auth-context.js'
 import { NoteBox } from '../components/ContextCard.jsx'
@@ -6,10 +6,11 @@ import {
   DashboardPage, FilterSelect, ListPanel, Notice, PanelEmpty, PanelNote, PRIMARY_BUTTON, Row, RowActions, RowList, StatTiles,
 } from '../components/Dashboard.jsx'
 import DietChips from '../components/DietChips.jsx'
+import PickupTimeline from '../components/PickupTimeline.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
 import { formatDhaka } from '../lib/events.js'
-import { LISTING_STATUS_STYLES, formatQuantity, useFoodUnits } from '../lib/food.js'
+import { LISTING_STATUS_STYLES, PICKUP_SOON_MS, formatQuantity, timeLeftLabel, useFoodUnits } from '../lib/food.js'
 
 const TIME = { dateStyle: 'medium', timeStyle: 'short' }
 const REFRESH_MS = 20000
@@ -41,6 +42,9 @@ export default function MyFoodListingsPage() {
   const [deletingId, setDeletingId] = useState(null)
   const [rowErrors, setRowErrors] = useState({})
   const [notice, setNotice] = useState('')
+  // Numbers each load; only the latest one may update the page. Bumped by a delete and on unmount,
+  // so a load that started earlier can't bring back a deleted post or update an unmounted page.
+  const loadSeq = useRef(0)
 
   // Deletes a post nobody has reserved (the server checks again, and refuses if anyone ever reserved it).
   async function deletePost(post) {
@@ -50,6 +54,7 @@ export default function MyFoodListingsPage() {
     setNotice('')
     try {
       await api(`/api/food-listings/${post._id}`, { method: 'DELETE' })
+      loadSeq.current += 1
       setListings((current) => current.filter((p) => p._id !== post._id))
       setNotice(`"${post.title}" was deleted.`)
     } catch (deleteError) {
@@ -59,10 +64,13 @@ export default function MyFoodListingsPage() {
     }
   }
 
-  const loadListings = useCallback(() => api('/api/food-listings/mine').then(
-    ({ data }) => { setListings(data); setError(''); setUpdatedAt(new Date()) },
-    (loadError) => setError(loadError.message),
-  ), [])
+  const loadListings = useCallback(() => {
+    const mine = ++loadSeq.current
+    return api('/api/food-listings/mine').then(
+      ({ data }) => { if (mine === loadSeq.current) { setListings(data); setError(''); setUpdatedAt(new Date()) } },
+      (loadError) => { if (mine === loadSeq.current) setError(loadError.message) },
+    )
+  }, [])
 
   // First load, then every REFRESH_MS while the page is visible (no need to poll a hidden tab).
   useEffect(() => {
@@ -75,6 +83,7 @@ export default function MyFoodListingsPage() {
     return () => {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisible)
+      loadSeq.current += 1
     }
   }, [loadListings])
 
@@ -115,7 +124,7 @@ export default function MyFoodListingsPage() {
                     <span className="block font-semibold text-gray-900">{post.title}</span>
                     <span className="text-gray-600">{formatQuantity(post.quantity, post.unit, units)} posted</span>
                   </span>
-                  <span>
+                  <div>
                     <span
                       className="block h-2 overflow-hidden rounded-full bg-gray-100"
                       role="progressbar"
@@ -132,15 +141,31 @@ export default function MyFoodListingsPage() {
                     </span>
                     {/* Who is holding the food, so the donor knows who is coming and can get in touch. */}
                     {(post.reservations || []).map((r) => r.coordinator && (
-                      <span key={r._id} className="mt-1 block text-xs text-gray-600">
+                      <div key={r._id} className="mt-1 text-xs text-gray-600">
                         <span className="font-medium text-gray-800">{r.coordinator.name}</span>
                         {' · '}{formatQuantity(r.quantity, r.unit, units)}
                         {r.status === 'completed' && ' · picked up'}
+                        {r.pickup && r.pickup.collector && r.pickup.status === 'assigned' && (
+                          <> · Collector <span className="font-medium text-gray-800">{r.pickup.collector.name}</span> is coming</>
+                        )}
                         {' · '}<a href={`mailto:${r.coordinator.email}?subject=${encodeURIComponent(`Pickup: ${post.title}`)}`} className="text-emerald-700 hover:underline">{r.coordinator.email}</a>
-                      </span>
+                        <PickupTimeline activity={r.pickup?.activity} />
+                      </div>
                     ))}
+                  </div>
+                  <span>
+                    <span className="block text-gray-700">{formatDhaka(post.pickupStart, TIME)} – {formatDhaka(post.pickupEnd, TIME)}</span>
+                    {/* Food still waiting for a coordinator, and the pickup window is closing. */}
+                    {['open', 'partially_reserved'].includes(post.status) && updatedAt && (() => {
+                      const left = new Date(post.pickupEnd) - updatedAt.getTime()
+                      if (left <= 0 || left > PICKUP_SOON_MS) return null
+                      return (
+                        <span className="mt-1 inline-block whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                          ⏰ Ends in {timeLeftLabel(left)}
+                        </span>
+                      )
+                    })()}
                   </span>
-                  <span className="text-gray-700">{formatDhaka(post.pickupStart, TIME)} – {formatDhaka(post.pickupEnd, TIME)}</span>
                   <span className="truncate text-gray-700" title={post.pickupLocation.address}>{post.pickupLocation.address}</span>
                   <DietChips tags={post.dietaryTags} empty="No diet tags" />
                   <span><StatusBadge status={post.status} styles={LISTING_STATUS_STYLES} /></span>
@@ -148,7 +173,7 @@ export default function MyFoodListingsPage() {
                     {post.status === 'open' && (
                       <Link to={`/food/${post._id}/edit`} className="font-medium text-emerald-700 hover:underline">Edit</Link>
                     )}
-                    {post.reservedQuantity === 0 ? (
+                    {post.canDelete ? (
                       <button
                         type="button"
                         onClick={() => deletePost(post)}
@@ -158,7 +183,12 @@ export default function MyFoodListingsPage() {
                         {deletingId === post._id ? 'Deleting…' : 'Delete'}
                       </button>
                     ) : (
-                      <span className="text-xs text-gray-500" title="Food is reserved, so this post can't be deleted.">Reserved</span>
+                      <span
+                        className="text-xs text-gray-500"
+                        title="A coordinator has reserved food from this post, so it can't be deleted. You can cancel it instead."
+                      >
+                        {post.reservedQuantity > 0 ? 'Reserved' : 'Was reserved'}
+                      </span>
                     )}
                     {rowErrors[post._id] && <span role="alert" className="text-xs text-red-700">{rowErrors[post._id]}</span>}
                   </RowActions>

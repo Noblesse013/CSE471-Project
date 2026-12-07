@@ -1,7 +1,8 @@
 const mongoose = require("mongoose");
 
 // "host" is an Event Host. "admin" accounts are created with scripts/createAdmin.js, never through registration.
-const ROLES = ["host", "vendor", "donor", "coordinator", "admin"];
+// "collector" accounts are created by an approved coordinator (#82), so they are not public sign-up roles.
+const ROLES = ["host", "vendor", "donor", "coordinator", "collector", "admin"];
 const PUBLIC_ROLES = ["host", "vendor", "donor", "coordinator"];
 const ROLES_NEEDING_VERIFICATION = ["vendor", "coordinator"];
 // Orphanage and outreach coordinators are treated differently when accepting food (Module 3).
@@ -41,6 +42,9 @@ const userSchema = new mongoose.Schema({
   // Raised whenever the password or role is reset. A session only works while it carries the
   // current number, so a reset ends every older session even if deleting them fails.
   sessionVersion: { type: Number, default: 0, min: 0 },
+  // A coordinator can deactivate their collectors (#82). Login and loadUser check this, so a
+  // deactivated account cannot keep using an old session.
+  isActive: { type: Boolean, default: true },
   status: {
     type: String,
     enum: USER_STATUSES,

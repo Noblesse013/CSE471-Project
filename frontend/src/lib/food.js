@@ -90,6 +90,13 @@ export const LISTING_STATUS_STYLES = {
 
 // Mirrors convertQuantity() in backend/utils/matching.js: 500 g -> 0.5 kg. null if they can't be compared.
 const BASE_UNITS = { g: { to: 'kg', factor: 0.001 }, ml: { to: 'litre', factor: 0.001 } }
+// The admin overview's food totals, { kg, other: { plate: 30, … } }, as "20 kg + 30 plate".
+export function formatFoodAmounts({ kg, other }) {
+  const counted = Object.entries(other).map(([unit, n]) => `${n} ${unit.replace('_', ' ')}`)
+  if (kg === 0 && counted.length > 0) return counted.join(', ')
+  return [`${kg} kg`, ...counted].join(' + ')
+}
+
 export function convertQuantity(quantity, fromUnit, toUnit) {
   if (fromUnit === toUnit) return quantity
   const base = (unit) => BASE_UNITS[unit] || { to: unit, factor: 1 }
@@ -98,3 +105,18 @@ export function convertQuantity(quantity, fromUnit, toUnit) {
   if (from.to !== to.to) return null
   return Math.round(((quantity * from.factor) / to.factor) * 1e6) / 1e6
 }
+
+// How long until something happens, for "ends in 45 min" warnings: "45 min", "1 h 20 min", "2 days".
+// `ms` must be more than 0 (callers show their own "over" message otherwise).
+export function timeLeftLabel(ms) {
+  const minutes = Math.max(1, Math.round(ms / 60000))
+  if (minutes < 60) return `${minutes} min`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`
+  const days = Math.round(hours / 24)
+  return days === 1 ? '1 day' : `${days} days`
+}
+
+// When the dashboards start warning: pickups ending within 2 hours, requests needed within a day.
+export const PICKUP_SOON_MS = 2 * 60 * 60 * 1000
+export const DEADLINE_SOON_MS = 24 * 60 * 60 * 1000

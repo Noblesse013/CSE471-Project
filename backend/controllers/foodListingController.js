@@ -2,7 +2,9 @@
 const mongoose = require("mongoose");
 const FoodListing = require("../models/FoodListing");
 const Reservation = require("../models/Reservation");
+const Pickup = require("../models/Pickup");
 const Event = require("../models/Event");
+const { pickupSummary } = require("./pickupController");
 const { ApiError } = require("../utils/apiResponse");
 const { CONTINUOUS_UNITS, UNITS } = require("../utils/units");
 const { normalizeDietaryTags } = require("../utils/dietaryTags");
@@ -242,13 +244,28 @@ async function listMyListings(req, res) {
   const now = new Date();
   const listings = await FoodListing.find({ donor: req.user._id }).sort({ createdAt: -1, _id: -1 });
   // Who is holding food from each post (active or picked up), with their name and email, so the
-  // donor knows who is coming and can get in touch. Cancelled reservations aren't listed.
-  const reservations = await Reservation.find({ listing: { $in: listings.map((l) => l._id) }, status: { $ne: "cancelled" } })
+  // donor knows who is coming and can get in touch. Cancelled reservations aren't listed, but they
+  // still stop a post from being deleted (see deleteListing), so canDelete accounts for them.
+  const reservations = await Reservation.find({ listing: { $in: listings.map((l) => l._id) } })
     .sort({ createdAt: 1, _id: 1 })
     .populate("coordinator", "name email coordinatorType")
     .lean();
+  const pickups = await Pickup.find({ reservation: { $in: reservations.map((r) => r._id) } })
+    .sort({ createdAt: -1, _id: -1 })
+    .populate("collector", "name")
+    .populate("activity.actor", "name role")
+    .populate("activity.collector", "name")
+    .populate("activity.previousCollector", "name")
+    .lean();
+  const pickupByReservation = new Map();
+  for (const pickup of pickups) {
+    const key = String(pickup.reservation);
+    if (!pickupByReservation.has(key)) pickupByReservation.set(key, pickupSummary(pickup));
+  }
+  const everReserved = new Set(reservations.map((r) => String(r.listing)));
   const byListing = new Map();
   for (const r of reservations) {
+    if (r.status === "cancelled") continue;
     const list = byListing.get(String(r.listing)) || [];
     list.push({
       _id: r._id,
@@ -256,6 +273,7 @@ async function listMyListings(req, res) {
       unit: r.unit,
       status: r.status,
       createdAt: r.createdAt,
+      pickup: pickupByReservation.get(String(r._id)) || null,
       coordinator: r.coordinator
         ? { name: r.coordinator.name, email: r.coordinator.email, coordinatorType: r.coordinator.coordinatorType }
         : null
@@ -263,7 +281,11 @@ async function listMyListings(req, res) {
     byListing.set(String(r.listing), list);
   }
   const data = listings
-    .map((l) => ({ ...toPublic(l, now), reservations: byListing.get(String(l._id)) || [] }))
+    .map((l) => ({
+      ...toPublic(l, now),
+      reservations: byListing.get(String(l._id)) || [],
+      canDelete: nothingReserved(l) && !everReserved.has(String(l._id))
+    }))
     .filter((l) => !status || l.status === status);
   res.json({ success: true, count: data.length, data });
 }
