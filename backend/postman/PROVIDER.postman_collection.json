@@ -722,7 +722,7 @@
         "method": "GET",
         "header": [],
         "url": {
-          "raw": "{{baseUrl}}/api/search/providers?date={{eventDate}}&guests=200&budget=300000&outsideCatering=true",
+          "raw": "{{baseUrl}}/api/search/providers?location=Gulshan&category=venue&date={{eventDate}}&guestCount=200&budget=300000&outsideCatering=true&preferences=%7B%22halal%22%3Atrue%7D",
           "host": [
             "{{baseUrl}}"
           ],
@@ -733,11 +733,19 @@
           ],
           "query": [
             {
+              "key": "location",
+              "value": "Gulshan"
+            },
+            {
+              "key": "category",
+              "value": "venue"
+            },
+            {
               "key": "date",
               "value": "{{eventDate}}"
             },
             {
-              "key": "guests",
+              "key": "guestCount",
               "value": "200"
             },
             {
@@ -747,9 +755,14 @@
             {
               "key": "outsideCatering",
               "value": "true"
+            },
+            {
+              "key": "preferences",
+              "value": "{\"halal\":true}"
             }
           ]
-        }
+        },
+        "description": "Explicit-submit provider search. Returns up to 10 bookable providers per category, grouped in `results` with `noMatchReasons` for empty categories."
       }
     },
     {
