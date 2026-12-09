@@ -6,7 +6,6 @@ const AiSuggestion = require("../models/AiSuggestion");
 const { readQueryEnum } = require("../utils/eventHelpers");
 const { ApiError } = require("../utils/apiResponse");
 // AI help for hosts (#88). The Gemini calls and the monthly AI request count live in utils/gemini.js.
-const { aiUsage } = require("../utils/gemini");
 
 // GET /api/ai/usage -> { used, limit, resetsOn }: the "AI requests: 4 of 10 this month" line.
 async function getUsage(req, res) {
@@ -39,4 +38,3 @@ async function discardSuggestion(req, res) {
 }
 
 module.exports = { getUsage, listSuggestions, getSuggestion, applySuggestion, discardSuggestion };
-module.exports = { getUsage };

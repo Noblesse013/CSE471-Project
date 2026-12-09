@@ -15,6 +15,4 @@ router.get("/suggestions/:id", host, asyncHandler(ai.getSuggestion));
 router.post("/suggestions/:id/apply", host, asyncHandler(ai.applySuggestion));
 router.post("/suggestions/:id/discard", host, asyncHandler(ai.discardSuggestion));
 
-router.get("/usage", requireRole("host"), asyncHandler(ai.getUsage));
-
 module.exports = router;
