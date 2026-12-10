@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import AiInvitationWording from '../components/AiInvitationWording.jsx'
 import FormField from '../components/FormField.jsx'
 import InvitationCard from '../components/InvitationCard.jsx'
 import { api } from '../lib/api.js'
@@ -276,6 +277,17 @@ export default function InvitationEditorPage() {
           <p className="mt-2 text-xs text-gray-500">
             {'{guest}'} shows as &ldquo;Guest&rdquo; on the shared page, because the same link goes to everyone.
           </p>
+
+          <div className="mt-6">
+            <AiInvitationWording
+              event={event}
+              onApplied={(updated) => {
+                // Applying saved AI's text on the invitation; show it in the editor too.
+                setEvent(updated)
+                if (updated.invitation) set('message', updated.invitation.message)
+              }}
+            />
+          </div>
         </section>
       </div>
     </main>

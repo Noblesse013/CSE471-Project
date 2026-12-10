@@ -1,4 +1,4 @@
-// AI help on one event (#88): budget options (#71), food plans (#72). Each feature asks Gemini once through askGemini
+// AI help on one event (#88): budget options (#71), food plans (#72), invitation wording (#73). Each feature asks Gemini once through askGemini
 // (which counts the request against the plan, #68), checks the answer, and stores what AI proposes
 // as suggestions (#69). Nothing on the event changes until the host applies one.
 // Routes: /api/events/:id/ai/... (routes/api/eventRoutes.js), for the event's owner only.
@@ -11,6 +11,7 @@ const { ApiError } = require("../utils/apiResponse");
 const { assertEditable, buildFoodPlan } = require("./eventController");
 const budget = require("../utils/aiBudget");
 const foodPlan = require("../utils/aiFoodPlan");
+const wording = require("../utils/aiWording");
 
 // The body of a request that takes no options: nothing, or {}.
 function readEmptyBody(body) {
@@ -107,4 +108,44 @@ async function suggestFoodPlan(req, res) {
   });
 }
 
-module.exports = { suggestBudgetOptions, suggestFoodPlan, readEmptyBody, editableEvent };
+// ---------- POST /api/events/:id/ai/invitation-wording (#73)   body: { tone, language? } ----------
+// -> 201 { suggestion, usage }. AI writes or improves the invitation text in the tone asked for
+// (formal, friendly, festive), in English or Bangla. The date, time and venue stay the event's own:
+// the text uses {date} and {venue}. Applying it replaces the invitation message.
+async function suggestInvitationWording(req, res) {
+  const options = wording.readWordingRequest(req.body);
+  const event = await editableEvent(req.params.id);
+  // Applying needs a saved invitation (its RSVP deadline is set there), so check before asking AI.
+  if (!event.invitation) {
+    throw new ApiError(409, "INVITATION_NOT_SET_UP", "Save the invitation once (with its RSVP deadline), then ask AI for wording.");
+  }
+  const facts = wording.wordingFacts(event, options);
+
+  let result;
+  const { usage } = await askGemini(req.user, "wording", wording.wordingPrompt(facts), {
+    event: event._id,
+    check: (json) => {
+      const parsed = wording.parseWording(json, { part: facts.partOfDay });
+      result = parsed.wording;
+      return parsed.problem || null;
+    }
+  });
+
+  const tone = options.tone[0].toUpperCase() + options.tone.slice(1);
+  const suggestion = await createSuggestion({
+    user: req.user,
+    event,
+    kind: "wording",
+    input: facts,
+    output: { ...result, tone: options.tone, language: options.language },
+    changes: { message: result.text },
+    note: `${tone} wording in ${wording.LANGUAGES[options.language]}. The date, time and venue are filled in from your event.`
+  });
+  res.status(201).json({
+    success: true,
+    message: "AI wrote the invitation text. Review it before applying.",
+    data: { suggestion: toPublic(suggestion), usage }
+  });
+}
+
+module.exports = { suggestBudgetOptions, suggestFoodPlan, suggestInvitationWording, readEmptyBody, editableEvent };
