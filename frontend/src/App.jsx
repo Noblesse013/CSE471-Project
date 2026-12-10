@@ -40,6 +40,7 @@ import CoordinatorProofPage from './pages/CoordinatorProofPage.jsx'
 import VendorAvailabilityPage from './pages/VendorAvailabilityPage.jsx'
 import PickupDashboardPage from './pages/PickupDashboardPage.jsx'
 import PickupTrackingPage from './pages/PickupTrackingPage.jsx'
+import PaymentResultPage from './pages/PaymentResultPage.jsx'
 
 // Add each page here. Keep one file per page in src/pages/.
 export default function App() {
@@ -53,6 +54,10 @@ export default function App() {
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/invite/:token" element={<InvitationPage />} />
+            {/* The shared checkout's result pages (#78). The page itself asks for login if needed. */}
+            <Route path="/payment/success" element={<PaymentResultPage result="success" />} />
+            <Route path="/payment/failed" element={<PaymentResultPage result="failed" />} />
+            <Route path="/payment/cancelled" element={<PaymentResultPage result="cancelled" />} />
             {/* Collector accounts (#82): the one-time password setup link a coordinator sends. */}
             <Route path="/collector/setup/:token" element={<CollectorSetupPage />} />
             {/* After login the backend sends each role to /dashboard/<role>. */}
