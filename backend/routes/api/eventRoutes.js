@@ -17,6 +17,8 @@ const owner = [host, requireEventOwner];
 // Feature 1 - Event planning, invitations, RSVPs and food plan
 router.post("/", host, asyncHandler(events.createEvent));
 router.get("/", host, asyncHandler(events.listEvents));
+// "2 of 3 active events" (#70). Before /:id, or "active-limit" would be read as an event id.
+router.get("/active-limit", host, asyncHandler(events.getActiveEventLimit));
 router.get("/:id", owner, asyncHandler(events.getEvent));
 router.patch("/:id", owner, asyncHandler(events.updateEvent));
 router.delete("/:id", owner, asyncHandler(events.deleteEvent));

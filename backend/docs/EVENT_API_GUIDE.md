@@ -103,10 +103,11 @@ POST, PUT and PATCH requests need the header `Content-Type: application/json`. E
 
 | # | Method | URL | Purpose | Statuses |
 |---|---|---|---|---|
-| 1 | POST | `/` | Create an event (starts as `draft`) | 201, 400 |
+| 1 | POST | `/` | Create an event (starts as `draft`). Refused when the plan's active event limit is reached (#70). | 201, 400, 403 |
+| 1b | GET | `/active-limit` | `{ used, limit, plan, canCreate }`: the host's active events and how many their plan allows (#70) | 200, 401, 403 |
 | 2 | GET | `/?when=upcoming\|past&status=&division=&eventType=&q=` | Your events (the dashboard). `when=upcoming` lists from now on, soonest first. `when=past` lists events already held, most recent first. `upcoming=true` still works as the old name for `when=upcoming`. | 200, 400, 401 |
 | 3 | GET | `/:id` | One event with its RSVP summary and dietary summary | 200, 400, 404 |
-| 4 | PATCH | `/:id` | Edit details, reschedule, change guests, budget or menu | 200, 400, 404, 409 |
+| 4 | PATCH | `/:id` | Edit details, reschedule, change guests, budget or menu | 200, 400, 403, 404, 409 |
 | 4b | DELETE | `/:id` | Optional body `{ reason }`. A **draft with no RSVPs** is deleted with its expenses and contributions (`deleted: true`). A **published** event, or one with RSVPs, is **cancelled** instead with the reason (default "Deleted by the host."), so guests' replies are kept (`deleted: false`). Completed and cancelled events can't be deleted. | 200, 400, 404, 409 |
 | 5 | PUT | `/:id/invitation` | Customize the invitation template, message and RSVP deadline | 200, 400, 404, 409 |
 | 5b | POST | `/:id/invitation/cover` | Upload a cover picture (multipart/form-data, field `cover`; JPG, PNG or WebP, up to 2 MB) with the shared upload helper. Returns `{ url }`; save it as `coverImage` with `PUT /:id/invitation`. | 201, 400, 404, 409, 413, 503 |
@@ -329,6 +330,13 @@ draft ──► published ──► completed
 - Applying the plan stores the old and new quantities in `history`.
 - When a guest's reply makes an up-to-date plan out of date, the host gets one notification (the bell in the navbar, `utils/notify.js`). Later replies don't repeat it until the host applies a new plan (rejecting a suggestion keeps the plan out of date, so it sends no new alert). A failed notification never fails the guest's RSVP.
 
+**Active events and the plan (#70):**
+- An event is **active** while it is `draft` or `published` **and** its date hasn't passed. Completed and cancelled events, and events whose date has passed, don't count.
+- Each plan allows a number of active events: Starter 1, Plus 3, Pro 5, Enterprise 10. Creating one more answers `403 PLAN_LIMIT_REACHED` with the limit, the plan and an upgrade hint. Moving a past event's date into the future also counts as adding one.
+- The limit comes from `utils/planCheck.js`, which uses the shared plan check (#76, `utils/planLimits.js`) once it is merged. Until then every account is on **Starter**.
+- Existing events are never hidden or locked by the limit: they stay readable and editable, also after a plan ends.
+- Two events created at the same moment can't go over the limit: the count is checked again after saving, and an event over the limit is removed and refused.
+
 **Expenses and contributions:**
 - Expenses can't be added to cancelled events.
 - An organizer who already has expenses can't be removed from the event (409 ORGANIZER_HAS_EXPENSES).
@@ -348,6 +356,7 @@ draft ──► published ──► completed
 | 400 | `SPLIT_MISMATCH` | Custom shares don't add up to the amount, or percentages don't add up to 100 |
 | 401 | `AUTH_REQUIRED` | Not logged in |
 | 403 | `FORBIDDEN` | The account isn't a `host` |
+| 403 | `PLAN_LIMIT_REACHED` | The plan's active event limit is reached (#70) |
 | 404 | `EVENT_NOT_FOUND` | No event with that id, or it belongs to another host |
 | 404 | `CONTRIBUTION_NOT_FOUND` | No contribution with that id for that event |
 | 404 | `ROUTE_NOT_FOUND` | Unknown `/api` URL (shared middleware) |

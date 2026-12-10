@@ -145,7 +145,7 @@ async function applySuggestion(id, user) {
     let saved;
     let changed = true;
     if (KINDS[suggestion.kind].target === "event") {
-      const result = await events.editEvent(event._id, { version: suggestion.eventVersion, ...suggestion.changes }, { note: APPLIED_NOTE });
+      const result = await events.editEvent(event._id, { version: suggestion.eventVersion, ...suggestion.changes }, { note: APPLIED_NOTE, user });
       saved = result.event;
       changed = result.changes.length > 0;
     } else {
