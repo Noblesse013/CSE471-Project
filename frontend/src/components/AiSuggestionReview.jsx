@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api } from '../lib/api.js'
-import { INVITATION_TEMPLATES, formatTaka } from '../lib/events.js'
+import { INVITATION_TEMPLATES, findFont, findPalette, formatTaka } from '../lib/events.js'
 
 // The one review box for every AI suggestion (#69): what the event has now next to what AI
 // suggests, with Apply and Discard. Nothing changes until the host clicks Apply.
@@ -9,6 +9,7 @@ import { INVITATION_TEMPLATES, formatTaka } from '../lib/events.js'
 //     suggestion={suggestion}                        // from the AI feature's response
 //     onApplied={(event, message) => { setEvent(event); setNotice(message) }}
 //     onDiscarded={(message) => setNotice(message)}
+//     preview={<DesignComparison … />}               // optional: shown instead of the field-by-field view
 //   />
 //
 // Applying uses the same rules as the edit form, so it can still be refused (e.g. the event
@@ -18,7 +19,9 @@ const FIELD_LABELS = {
   budget: 'Budget',
   menu: 'Menu',
   message: 'Invitation message',
-  template: 'Invitation design',
+  template: 'Invitation template',
+  palette: 'Colours',
+  font: 'Font',
 }
 
 const KIND_TITLES = {
@@ -96,17 +99,21 @@ function FoodPlanChanges({ plan }) {
 }
 
 function Value({ field, value }) {
-  if (value === null || value === undefined) return <p className="text-gray-500">Not set</p>
+  if (value === null || value === undefined) {
+    return <p className="text-gray-500">{field === 'palette' || field === 'font' ? "The template's own" : 'Not set'}</p>
+  }
   if (field === 'budget') return <p className="font-medium">{formatTaka(value)}</p>
   if (field === 'menu') return <MenuList menu={value} />
   if (field === 'template') {
     const template = INVITATION_TEMPLATES.find((t) => t.value === value)
     return <p><span className="font-medium">{template ? template.label : value}</span>{template && <span className="text-gray-600">: {template.description}</span>}</p>
   }
+  if (field === 'palette') return <p className="font-medium">{findPalette(value)?.label || value}</p>
+  if (field === 'font') return <p className="font-medium">{findFont(value)?.label || value}</p>
   return <p className="whitespace-pre-line">{String(value)}</p>
 }
 
-export default function AiSuggestionReview({ suggestion, onApplied, onDiscarded }) {
+export default function AiSuggestionReview({ suggestion, onApplied, onDiscarded, preview = null }) {
   const [busy, setBusy] = useState(null) // 'apply' | 'discard' | null
   const [error, setError] = useState('')
   const [status, setStatus] = useState(suggestion.status)
@@ -143,7 +150,9 @@ export default function AiSuggestionReview({ suggestion, onApplied, onDiscarded 
       <h3 className="font-semibold text-gray-900">✨ {KIND_TITLES[suggestion.kind] || 'AI suggestion'}</h3>
       {suggestion.note && <p className="mt-1 text-sm text-gray-700">{suggestion.note}</p>}
 
-      {suggestion.kind === 'food_plan' && suggestion.output && Array.isArray(suggestion.output.items) ? (
+      {preview ? (
+        <div className="mt-3">{preview}</div>
+      ) : suggestion.kind === 'food_plan' && suggestion.output && Array.isArray(suggestion.output.items) ? (
         <div className="mt-3"><FoodPlanChanges plan={suggestion.output} /></div>
       ) : (
       <div className="mt-3 space-y-3">

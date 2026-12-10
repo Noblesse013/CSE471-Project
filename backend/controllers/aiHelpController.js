@@ -1,4 +1,5 @@
-// AI help on one event (#88): budget options (#71), food plans (#72), invitation wording (#73). Each feature asks Gemini once through askGemini
+// AI help on one event (#88): budget options (#71), food plans (#72), invitation wording (#73) and
+// designs (#74). Each feature asks Gemini once through askGemini
 // (which counts the request against the plan, #68), checks the answer, and stores what AI proposes
 // as suggestions (#69). Nothing on the event changes until the host applies one.
 // Routes: /api/events/:id/ai/... (routes/api/eventRoutes.js), for the event's owner only.
@@ -12,6 +13,7 @@ const { assertEditable, buildFoodPlan } = require("./eventController");
 const budget = require("../utils/aiBudget");
 const foodPlan = require("../utils/aiFoodPlan");
 const wording = require("../utils/aiWording");
+const design = require("../utils/aiDesign");
 
 // The body of a request that takes no options: nothing, or {}.
 function readEmptyBody(body) {
@@ -24,6 +26,16 @@ function readEmptyBody(body) {
 async function editableEvent(id) {
   const event = await findEvent(id);
   assertEditable(event);
+  return event;
+}
+
+// An editable event with a saved invitation. AI's invitation suggestions are applied to the saved
+// invitation (it holds the RSVP deadline), so this is checked before asking AI.
+async function eventWithInvitation(id, what) {
+  const event = await editableEvent(id);
+  if (!event.invitation) {
+    throw new ApiError(409, "INVITATION_NOT_SET_UP", `Save the invitation once (with its RSVP deadline), then ask AI for ${what}.`);
+  }
   return event;
 }
 
@@ -114,11 +126,7 @@ async function suggestFoodPlan(req, res) {
 // the text uses {date} and {venue}. Applying it replaces the invitation message.
 async function suggestInvitationWording(req, res) {
   const options = wording.readWordingRequest(req.body);
-  const event = await editableEvent(req.params.id);
-  // Applying needs a saved invitation (its RSVP deadline is set there), so check before asking AI.
-  if (!event.invitation) {
-    throw new ApiError(409, "INVITATION_NOT_SET_UP", "Save the invitation once (with its RSVP deadline), then ask AI for wording.");
-  }
+  const event = await eventWithInvitation(req.params.id, "wording");
   const facts = wording.wordingFacts(event, options);
 
   let result;
@@ -148,4 +156,41 @@ async function suggestInvitationWording(req, res) {
   });
 }
 
-module.exports = { suggestBudgetOptions, suggestFoodPlan, suggestInvitationWording, readEmptyBody, editableEvent };
+// ---------- POST /api/events/:id/ai/invitation-design (#74) ----------
+// -> 201 { suggestion, usage }. AI picks a template, colour palette and font from the app's own
+// lists to fit the event. Applying it changes only those three; the text, picture and deadline stay.
+async function suggestInvitationDesign(req, res) {
+  readEmptyBody(req.body);
+  const event = await eventWithInvitation(req.params.id, "a design");
+  const facts = design.designFacts(event);
+
+  let result;
+  const { usage } = await askGemini(req.user, "template", design.designPrompt(facts), {
+    event: event._id,
+    check: (json) => {
+      const parsed = design.parseDesign(json);
+      result = parsed.design;
+      return parsed.problem || null;
+    }
+  });
+
+  const { reason, ...changes } = result;
+  const suggestion = await createSuggestion({
+    user: req.user,
+    event,
+    kind: "template",
+    input: facts,
+    output: result,
+    changes,
+    note: reason
+  });
+  res.status(201).json({
+    success: true,
+    message: "AI suggested a design. Compare it with your invitation before applying.",
+    data: { suggestion: toPublic(suggestion), usage }
+  });
+}
+
+module.exports = {
+  suggestBudgetOptions, suggestFoodPlan, suggestInvitationWording, suggestInvitationDesign, readEmptyBody, editableEvent
+};

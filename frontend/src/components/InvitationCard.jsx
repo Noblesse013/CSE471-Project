@@ -1,7 +1,11 @@
-import { formatDhaka } from '../lib/events.js'
+import { findFont, findPalette, formatDhaka } from '../lib/events.js'
 
 // One invitation, drawn in its template's style (#12). The guest's page (/invite/:token) and the
 // host's live preview both use this, so the preview looks exactly like what guests will see.
+//
+// palette and font (#74) are ids from the app's own lists (lib/events.js); unknown ids or none keep
+// the template's own colours and font. The colours come from that list, never from saved text.
+// compact: a smaller card, for showing two designs side by side.
 
 const STYLES = {
   classic: {
@@ -33,24 +37,41 @@ const STYLES = {
   },
 }
 
-export default function InvitationCard({ template, title, eventDate, venue, division, message, coverImage }) {
+export default function InvitationCard({
+  template, title, eventDate, venue, division, message, coverImage, palette = null, font = null, compact = false, headingLevel = 1,
+}) {
   const style = STYLES[template] || STYLES.minimal
   const when = eventDate ? formatDhaka(eventDate) : 'Date to be set'
   const where = [venue, division].filter(Boolean).join(', ')
+  const colours = findPalette(palette)
+  const fontFamily = findFont(font)?.family
+  const Heading = `h${headingLevel}`
+
+  // A palette replaces the template's colours: the modern band is drawn in the heading colour with
+  // background-coloured text, the same readable pair the other way round.
+  const on = (styles) => (colours ? styles : undefined)
+  const cardStyle = {
+    ...(colours ? { background: colours.background, borderColor: colours.accent, color: colours.text } : {}),
+    ...(fontFamily ? { fontFamily } : {}),
+  }
+  const titleClass = compact ? style.title.replace(/text-(2xl|3xl)/, 'text-xl') : style.title
 
   const heading = (
     <>
-      {style.ornament && <p aria-hidden="true" className={`text-sm ${style.meta}`}>{style.ornament}</p>}
-      <h1 className={style.title}>{title || 'Your event title'}</h1>
-      <p className={`mt-2 ${style.meta}`}>{when}{where && ` · ${where}`}</p>
+      {style.ornament && <p aria-hidden="true" className={`text-sm ${style.meta}`} style={on({ color: style.band ? colours?.background : colours?.accent })}>{style.ornament}</p>}
+      <Heading className={titleClass} style={on({ color: style.band ? colours?.background : colours?.heading })}>{title || 'Your event title'}</Heading>
+      <p className={`mt-2 ${style.meta}`} style={on({ color: style.band ? colours?.background : colours?.accent })}>{when}{where && ` · ${where}`}</p>
     </>
   )
+  const pad = compact ? 'px-4' : 'px-6'
 
   return (
-    <article className={`rounded-xl ${style.card}`}>
-      {coverImage && <img src={coverImage} alt="" className="max-h-64 w-full rounded-t-xl object-cover" />}
-      {style.band ? <header className={style.band}>{heading}</header> : <header className="px-6 pt-6">{heading}</header>}
-      <p className={`whitespace-pre-wrap px-6 pb-6 ${style.band ? 'pt-5' : 'pt-4'} ${style.message}`}>{message}</p>
+    <article className={`rounded-xl ${style.card} ${compact ? 'text-sm' : ''}`} style={cardStyle}>
+      {coverImage && <img src={coverImage} alt="" className={`${compact ? 'max-h-32' : 'max-h-64'} w-full rounded-t-xl object-cover`} />}
+      {style.band
+        ? <header className={`${style.band} ${compact ? 'px-4! py-3!' : ''}`} style={on({ background: colours?.heading })}>{heading}</header>
+        : <header className={`${pad} ${compact ? 'pt-4' : 'pt-6'}`}>{heading}</header>}
+      <p className={`whitespace-pre-wrap ${pad} ${compact ? 'pb-4' : 'pb-6'} ${style.band ? 'pt-5' : 'pt-4'} ${style.message}`} style={on({ color: colours?.text })}>{message}</p>
     </article>
   )
 }

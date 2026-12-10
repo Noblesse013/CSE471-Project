@@ -47,5 +47,6 @@ router.patch("/:id/contributions/:contributionId", owner, asyncHandler(finance.u
 router.post("/:id/ai/budget-options", owner, asyncHandler(aiHelp.suggestBudgetOptions));
 router.post("/:id/ai/food-plan", owner, asyncHandler(aiHelp.suggestFoodPlan));
 router.post("/:id/ai/invitation-wording", owner, asyncHandler(aiHelp.suggestInvitationWording));
+router.post("/:id/ai/invitation-design", owner, asyncHandler(aiHelp.suggestInvitationDesign));
 
 module.exports = router;

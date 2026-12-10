@@ -31,6 +31,8 @@ const MAX_GUEST_CUSTOM_NEEDS = 5;
 const MAX_CUSTOM_TAG_LENGTH = 40;
 
 const INVITATION_TEMPLATES = ["classic", "floral", "modern", "minimal"];
+// Colours and font on top of the template (#74), from the app's own lists. null = the template's own.
+const { PALETTE_IDS: INVITATION_PALETTES, FONT_IDS: INVITATION_FONTS } = require("../utils/invitationDesign");
 const RSVP_RESPONSES = ["yes", "no", "maybe"];
 const MAX_PARTY_SIZE = 10;
 
@@ -64,6 +66,8 @@ const menuItemSchema = new mongoose.Schema({
 const invitationSchema = new mongoose.Schema(
   {
     template: { type: String, enum: INVITATION_TEMPLATES, required: true },
+    palette: { type: String, enum: [...INVITATION_PALETTES, null], default: null },
+    font: { type: String, enum: [...INVITATION_FONTS, null], default: null },
     message: { type: String, required: true, trim: true, minlength: 10, maxlength: 1000 },
     rsvpDeadline: { type: Date, required: true },
     coverImage: { type: String, trim: true, maxlength: 2048, default: null },
@@ -155,6 +159,8 @@ Object.assign(module.exports, {
   MAX_GUEST_CUSTOM_NEEDS,
   MAX_CUSTOM_TAG_LENGTH,
   INVITATION_TEMPLATES,
+  INVITATION_PALETTES,
+  INVITATION_FONTS,
   RSVP_RESPONSES,
   MAX_PARTY_SIZE
 });

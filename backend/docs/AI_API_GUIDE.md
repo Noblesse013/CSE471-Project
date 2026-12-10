@@ -102,3 +102,22 @@ A suggestion has `kind` (`budget`, `food_plan`, `wording`, `template`), `before`
 - Gemini is told the event type, division, expected guests, the part of the day, the tone and
   language, and the saved message. Never the title, venue, date, guest names or contacts.
 - Completed or cancelled events: `409 EVENT_LOCKED`. A body field other than tone/language: `400`.
+
+## AI invitation designs (#74)
+`POST /api/events/:id/ai/invitation-design` (no body) → `201 { suggestion, usage }`
+
+- AI picks a `template`, a colour `palette` and a `font`, **only by id from the app's own lists**
+  (templates in `models/Event.js`; palettes and fonts in `utils/invitationDesign.js`). Any other
+  id is refused (`502 AI_BAD_ANSWER`, not counted). Anything else in the answer (HTML, CSS, colour
+  codes) is never read, stored or shown; the reason may not contain any either.
+- Every palette keeps the heading, message and date/venue text at a contrast of at least 4.5:1 with
+  its background (WCAG AA), checked in `tests/aiDesign.test.js` and by
+  the frontend's `lib/events.test.js`, which also checks its copy of the list matches the server's.
+- The suggestion (kind `template`) has `changes { template, palette, font }`, `before` with the
+  current three (`null` = the template's own), `output { template, palette, font, reason }`, and
+  the reason as its `note`. Applying changes only the design; the text, cover picture and RSVP
+  deadline stay. The host can also pick colours and font by hand in the invitation editor.
+- The invitation must have been saved once: otherwise `409 INVITATION_NOT_SET_UP`, before AI is
+  asked. Completed or cancelled events: `409 EVENT_LOCKED`.
+- Gemini is told the event type, division, expected guests, the part of the day, whether there is
+  a cover picture, the current design and the allowed lists. Never the title, venue, text or guests.
