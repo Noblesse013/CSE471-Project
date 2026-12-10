@@ -19,7 +19,10 @@ export function navigationFor(user) {
           { to: '/vendors', label: 'Find vendors' },
           { to: '/food/mine', label: 'Leftover food' },
         ],
-        account: [{ to: '/food/new', label: 'Share leftover food' }],
+        account: [
+          { to: '/food/new', label: 'Share leftover food' },
+          { to: '/settings/telegram', label: 'Telegram settings' },
+        ],
       }
     case 'vendor':
       return {
@@ -31,6 +34,7 @@ export function navigationFor(user) {
         account: [
           { to: '/vendor/profile/edit', label: 'Business profile' },
           { to: '/vendor/documents', label: 'Business documents' },
+          { to: '/settings/telegram', label: 'Telegram settings' },
         ],
       }
     case 'donor':
@@ -39,7 +43,7 @@ export function navigationFor(user) {
           { to: '/dashboard/donor', label: 'My food posts' },
           { to: '/food/new', label: 'Post food' },
         ],
-        account: [],
+        account: [{ to: '/settings/telegram', label: 'Telegram settings' }],
       }
     case 'coordinator':
       return canRequestFood(user)
@@ -49,25 +53,37 @@ export function navigationFor(user) {
             { to: '/pickups', label: 'Pickups' },
             { to: '/food/requests/new', label: 'Request food' },
           ],
-          account: [{ to: '/coordinator/proof', label: 'Verification documents' }],
+          account: [
+            { to: '/coordinator/proof', label: 'Verification documents' },
+            { to: '/settings/telegram', label: 'Telegram settings' },
+          ],
         }
         // Waiting for approval: only the dashboard (which explains why) and the documents page.
         : {
           main: [{ to: '/dashboard/coordinator', label: 'Dashboard' }],
-          account: [{ to: '/coordinator/proof', label: 'Verification documents' }],
+          account: [
+            { to: '/coordinator/proof', label: 'Verification documents' },
+            { to: '/settings/telegram', label: 'Telegram settings' },
+          ],
         }
     case 'collector':
-      return { main: [{ to: '/dashboard/collector', label: "Today's pickups" }], account: [] }
+      return {
+        main: [{ to: '/dashboard/collector', label: "Today's pickups" }],
+        account: [{ to: '/settings/telegram', label: 'Telegram settings' }],
+      }
     case 'admin':
       return {
         main: [
           { to: '/dashboard/admin', label: 'Dashboard' },
           { to: '/vendors', label: 'Vendors' },
         ],
-        account: [],
+        account: [{ to: '/settings/telegram', label: 'Telegram settings' }],
       }
     default:
-      return { main: [{ to: `/dashboard/${user.role}`, label: 'Dashboard' }], account: [] }
+      return {
+        main: [{ to: `/dashboard/${user.role}`, label: 'Dashboard' }],
+        account: [{ to: '/settings/telegram', label: 'Telegram settings' }],
+      }
   }
 }
 

@@ -39,6 +39,7 @@ import CollectorDashboardPage from './pages/CollectorDashboardPage.jsx'
 import CollectorSetupPage from './pages/CollectorSetupPage.jsx'
 import CoordinatorProofPage from './pages/CoordinatorProofPage.jsx'
 import VendorAvailabilityPage from './pages/VendorAvailabilityPage.jsx'
+import TelegramSettingsPage from './pages/TelegramSettingsPage.jsx'
 import PickupDashboardPage from './pages/PickupDashboardPage.jsx'
 import PickupTrackingPage from './pages/PickupTrackingPage.jsx'
 import PaymentResultPage from './pages/PaymentResultPage.jsx'
@@ -100,6 +101,8 @@ export default function App() {
             <Route path="/food/requests/new" element={<FoodRequesterOnly><NewFoodRequestPage /></FoodRequesterOnly>} />
             <Route path="/food/requests/:id" element={<FoodRequesterOnly><FoodRequestDetailsPage /></FoodRequesterOnly>} />
             <Route path="/food/requests/:id/edit" element={<FoodRequesterOnly><EditFoodRequestPage /></FoodRequesterOnly>} />
+            <Route path="/settings" element={<Navigate to="/settings/telegram" replace />} />
+            <Route path="/settings/telegram" element={<RoleOnly><TelegramSettingsPage /></RoleOnly>} />
             <Route path="/pickups" element={<FoodRequesterOnly><PickupDashboardPage /></FoodRequesterOnly>} />
             <Route path="/pickups/:id" element={<FoodRequesterOnly><PickupTrackingPage /></FoodRequesterOnly>} />
             <Route path="*" element={<NotFoundPage />} />
