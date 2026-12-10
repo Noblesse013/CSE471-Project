@@ -163,13 +163,10 @@ async function listExpenses(req, res) {
 
 // ---------- API 12 - GET /api/events/:id/balances ----------
 // Who paid what, what each person's fair share is, and the fewest payments that settle everyone.
-async function getBalances(req, res) {
-  const event = await findEvent(req.params.id);
-  const [expenses, received] = await Promise.all([
-    Expense.find({ event: event._id }),
-    Contribution.find({ event: event._id, status: "received", kind: { $in: MONEY_KINDS } })
-  ]);
-
+// Who paid what, each organizer's share, and who should pay whom to settle up. Amounts in BDT.
+// Shared by GET /api/events/:id/balances and the event report (#100), so they always agree.
+//   -> { totalSpent, balances: [{ member, paid, share, net, status }], settlements: [{ from, to, amount }] }
+function computeBalances(event, expenses) {
   const people = new Map();
   const person = (name) => {
     const key = name.toLowerCase();
@@ -209,6 +206,16 @@ async function getBalances(req, res) {
     if (getsBack[0].left === 0) getsBack.shift();
   }
 
+  return { totalSpent: fromCents(spent), balances: balances.map(({ _net, ...b }) => b), settlements };
+}
+
+async function getBalances(req, res) {
+  const event = await findEvent(req.params.id);
+  const [expenses, received] = await Promise.all([
+    Expense.find({ event: event._id }),
+    Contribution.find({ event: event._id, status: "received", kind: { $in: MONEY_KINDS } })
+  ]);
+  const { totalSpent, balances, settlements } = computeBalances(event, expenses);
   const receivedMoney = received.reduce((sum, c) => sum + toCents(c.receivedAmount), 0);
   res.json({
     success: true,
@@ -216,11 +223,11 @@ async function getBalances(req, res) {
       eventId: event._id,
       currency: event.currency,
       expenseCount: expenses.length,
-      totalSpent: fromCents(spent),
-      balances: balances.map(({ _net, ...b }) => b),
+      totalSpent,
+      balances,
       settlements,
       contributionsReceived: fromCents(receivedMoney),
-      netCostAfterContributions: fromCents(spent - receivedMoney)
+      netCostAfterContributions: fromCents(toCents(totalSpent) - receivedMoney)
     }
   });
 }
@@ -377,5 +384,7 @@ module.exports = {
   addContribution,
   listContributions,
   updateContribution,
-  splitCents
+  splitCents,
+  computeBalances,
+  budgetSummary
 };

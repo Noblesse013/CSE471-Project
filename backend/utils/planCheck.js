@@ -1,9 +1,9 @@
 // Plan limits and benefits for AI help, events and reports (#68, #70, #71, #100), asked in one place.
 //
-//   const { checkLimit, hasBenefit, planLimitError } = require("../utils/planCheck");
+//   const { checkLimit, hasBenefit, planLimitError, planBenefitError } = require("../utils/planCheck");
 //   const check = await checkLimit(user, "activeEvents", used);   // { allowed, limit, used, plan }
 //   if (!check.allowed) throw planLimitError(check, "active events");
-//   if (await hasBenefit(user, "downloadableReports")) ...
+//   if (!(await hasBenefit(user, "downloadableReports"))) throw planBenefitError("Downloadable reports", "Plus");
 //
 // The plans themselves belong to #75 (utils/plans.js) and the shared check to #76
 // (utils/planLimits.js: getPlan, checkPlanLimit, hasBenefit). When utils/planLimits.js exists it
@@ -66,4 +66,12 @@ function planLimitError(check, what, { hint = "Upgrade your plan for more." } = 
     `Your ${planLabel(check.plan)} plan allows ${check.limit} ${what}. ${hint}`.trim());
 }
 
-module.exports = { checkLimit, hasBenefit, planLimitError, planLabel, sharedPlanLimits, STARTER };
+// The refusal for a benefit the plan doesn't include (e.g. downloadable reports, #100):
+// 403 PLAN_UPGRADE_REQUIRED, naming the first plan that has it.
+//   planBenefitError("Downloadable reports", "Plus")
+function planBenefitError(what, firstPlan) {
+  return new ApiError(403, "PLAN_UPGRADE_REQUIRED",
+    `${what} come with the ${firstPlan} plan and above. Upgrade your plan to use them.`);
+}
+
+module.exports = { checkLimit, hasBenefit, planLimitError, planBenefitError, planLabel, sharedPlanLimits, STARTER };
