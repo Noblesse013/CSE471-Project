@@ -19,6 +19,16 @@ export const PICKUP_STATUS_STYLES = {
   late: { label: 'Late', className: 'bg-red-50 text-red-700' },
 }
 
+// #87 The problem types a collector can report. Must match backend/models/Pickup.js.
+export const PROBLEM_LABELS = {
+  donor_unavailable: 'Donor not available',
+  less_food: 'Less food than expected',
+  unsafe_food: 'Food looks unsafe',
+  vehicle_issue: 'Vehicle issue or accident',
+  wrong_address: 'Wrong address or destination closed',
+  other: 'Other problem',
+}
+
 export const COLLECTOR_AVAILABILITY = {
   available: { label: 'Available', className: 'bg-emerald-50 text-emerald-800' },
   busy: { label: 'Busy', className: 'bg-amber-50 text-amber-800' },
@@ -104,6 +114,11 @@ export function describeActivity(event) {
       return {
         title: `Delay reported${event.revisedArrivalTime ? ` · revised ETA ${formatTime(event.revisedArrivalTime)}` : ''}`,
         detail: [event.reason, by && `by ${by}`].filter(Boolean).join(' · '),
+      }
+    case 'problem_reported':
+      return {
+        title: `Problem reported · ${PROBLEM_LABELS[event.problemType] || 'Other problem'}`,
+        detail: [event.note, by && `by ${by}`].filter(Boolean).join(' · '),
       }
     default:
       return null

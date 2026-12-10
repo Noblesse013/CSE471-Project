@@ -17,6 +17,15 @@ const NEXT_STEP = {
   in_transit: { status: 'delivered', label: 'Mark delivered' },
 }
 const ACTIVE_STATUSES = ['assigned', 'collected', 'in_transit']
+// #87 The same problem types the API accepts. A report never changes the pickup status.
+const PROBLEM_TYPES = [
+  { value: 'donor_unavailable', label: 'Donor not available' },
+  { value: 'less_food', label: 'Less food than expected' },
+  { value: 'unsafe_food', label: 'Food looks unsafe' },
+  { value: 'vehicle_issue', label: 'Vehicle issue or accident' },
+  { value: 'wrong_address', label: 'Wrong address or destination closed' },
+  { value: 'other', label: 'Other problem' },
+]
 
 export default function CollectorDashboardPage() {
   const { user } = useAuth()
@@ -31,6 +40,11 @@ export default function CollectorDashboardPage() {
   const [delayTime, setDelayTime] = useState('')
   const [delayBusy, setDelayBusy] = useState(false)
   const [delayErrors, setDelayErrors] = useState({})
+  const [problemFor, setProblemFor] = useState(null)
+  const [problemType, setProblemType] = useState('')
+  const [problemNote, setProblemNote] = useState('')
+  const [problemBusy, setProblemBusy] = useState(false)
+  const [problemErrors, setProblemErrors] = useState({})
   const loadSeq = useRef(0)
 
   const load = useCallback(() => {
@@ -116,6 +130,45 @@ export default function CollectorDashboardPage() {
     }
   }
 
+  function openProblem(pickup) {
+    setProblemFor(pickup._id)
+    setProblemType('')
+    setProblemNote('')
+    setProblemErrors((current) => ({ ...current, [pickup._id]: undefined }))
+  }
+
+  async function reportProblem(pickup) {
+    const note = problemNote.trim()
+    if (!problemType) {
+      setProblemErrors((current) => ({ ...current, [pickup._id]: 'Choose what is wrong.' }))
+      return
+    }
+    if (!note) {
+      setProblemErrors((current) => ({
+        ...current,
+        [pickup._id]: 'Describe the problem so your coordinator can act on it.',
+      }))
+      return
+    }
+
+    setProblemBusy(true)
+    setNotice('')
+    setProblemErrors((current) => ({ ...current, [pickup._id]: undefined }))
+    try {
+      const { message } = await api(`/api/pickups/${pickup._id}/problem`, {
+        method: 'POST',
+        body: { type: problemType, note },
+      })
+      setNotice(message || 'Problem reported.')
+      setProblemFor(null)
+      await load()
+    } catch (actionError) {
+      setProblemErrors((current) => ({ ...current, [pickup._id]: actionError.message }))
+    } finally {
+      setProblemBusy(false)
+    }
+  }
+
   return (
     <DashboardPage
       eyebrow="Collector dashboard"
@@ -195,6 +248,16 @@ export default function CollectorDashboardPage() {
                           Report delay
                         </button>
                       )}
+                      {active && (
+                        <button
+                          type="button"
+                          onClick={() => openProblem(pickup)}
+                          disabled={Boolean(busyId) || delayBusy || problemBusy}
+                          className="rounded-md border border-red-300 bg-white px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          Report a problem
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -247,6 +310,62 @@ export default function CollectorDashboardPage() {
                       </div>
                       {delayErrors[pickup._id] && (
                         <p role="alert" className="mt-2 text-sm text-red-700">{delayErrors[pickup._id]}</p>
+                      )}
+                    </div>
+                  )}
+
+                  {problemFor === pickup._id && (
+                    <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-4">
+                      <p className="text-sm font-semibold text-red-950">Report a problem</p>
+                      <p className="mt-0.5 text-xs text-red-800">
+                        The pickup status stays the same. Your coordinator is told right away and decides what to do.
+                      </p>
+                      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                        <label className="block text-xs font-medium text-gray-700">
+                          What is wrong? · required
+                          <select
+                            value={problemType}
+                            onChange={(event) => setProblemType(event.target.value)}
+                            className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm"
+                          >
+                            <option value="">Choose a problem…</option>
+                            {PROBLEM_TYPES.map((problem) => (
+                              <option key={problem.value} value={problem.value}>{problem.label}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="block text-xs font-medium text-gray-700 sm:col-span-2">
+                          What happened? · required
+                          <textarea
+                            value={problemNote}
+                            onChange={(event) => setProblemNote(event.target.value)}
+                            placeholder="The gate was locked and nobody answered the phone."
+                            maxLength={500}
+                            rows={3}
+                            className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm"
+                          />
+                        </label>
+                      </div>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => reportProblem(pickup)}
+                          disabled={problemBusy}
+                          className="rounded-md bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-50"
+                        >
+                          {problemBusy ? 'Saving…' : 'Send report'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setProblemFor(null)}
+                          disabled={problemBusy}
+                          className="rounded-md border border-gray-300 bg-white px-4 py-2 text-sm text-gray-800 hover:bg-gray-50 disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                      {problemErrors[pickup._id] && (
+                        <p role="alert" className="mt-2 text-sm text-red-700">{problemErrors[pickup._id]}</p>
                       )}
                     </div>
                   )}
