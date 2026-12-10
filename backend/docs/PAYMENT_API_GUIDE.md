@@ -1,4 +1,4 @@
-# Payments: the shared SSLCOMMERZ sandbox checkout (#78)
+# Payments: the shared SSLCOMMERZ sandbox checkout (#78) and backend verification (#79)
 
 One checkout for every payment in the app: plans (#80), cash contributions (#97) and booking
 deposits. It uses the **SSLCOMMERZ sandbox**, so **no real money** is charged.
@@ -49,16 +49,16 @@ res.json({ success: true, data: { url } });     // the frontend sends the browse
 ## 3. The Payment record (`models/Payment.js`)
 `user`, `purpose`, `refId`, `amountBdt`, `currency` (BDT), `rateUsed`, `tranId` (unique, sent as
 `tran_id`), `status` (`initiated` → `paid` | `failed` | `cancelled`), `gateway { sessionKey, valId,
-bankTranId, cardType }`, `failureReason`, `paidAt`, and `callbacks` (each success/fail/cancel/ipn
-that reached us).
+bankTranId, cardType }`, `failureReason`, `paidAt`, `fulfilledAt` / `fulfillmentError` (whether the
+purpose's `onPaid` step ran), and `callbacks` (each success/fail/cancel/ipn that reached us).
 
 ## 4. Routes (`/api/payments`)
 | Method | URL | Who | What |
 |---|---|---|---|
-| POST | `/sslcommerz/success` | SSLCOMMERZ (the payer's browser) | Records it and redirects (303) to `CLIENT_URL/payment/success?tran=…` |
+| POST | `/sslcommerz/success` | SSLCOMMERZ (the payer's browser) | Verifies it (below) and redirects (303) to `CLIENT_URL/payment/success?tran=…`, or `/payment/failed` if verification says no |
 | POST | `/sslcommerz/fail` | SSLCOMMERZ | Marks an initiated payment `failed`, redirects to `/payment/failed?tran=…` |
 | POST | `/sslcommerz/cancel` | SSLCOMMERZ | Marks an initiated payment `cancelled`, redirects to `/payment/cancelled?tran=…` |
-| POST | `/sslcommerz/ipn` | SSLCOMMERZ's server | Records it; answers 200 (500 makes the gateway retry) |
+| POST | `/sslcommerz/ipn` | SSLCOMMERZ's server | Verifies it; answers 200, or 502 when the validation API can't be reached so the gateway retries |
 | GET | `/:tranId` | the payer (logged in) | `{ tranId, purpose, amountBdt, currency, status, failureReason, paidAt, createdAt, returnPath }`; anyone else's payment is 404 |
 
 The gateway posts forms without our login cookie, so nothing in them is trusted except `tran_id`
@@ -66,11 +66,34 @@ and `val_id`. **A payment is never marked paid because the browser reached "succ
 backend asks SSLCOMMERZ's validation API first (#79). A paid payment is never changed by a later
 fail or cancel post.
 
+### Verification (#79, `checkout.verifyPayment`)
+1. A success or IPN post with a `val_id` makes the backend call
+   `GET /validator/api/validationserverAPI.php?val_id=…&store_id=…&store_passwd=…&v=1&format=json`.
+2. The answer must have status `VALID` or `VALIDATED`, our `tran_id`, currency BDT and exactly the
+   amount we asked for. Anything else marks the payment `failed` with the reason in `failureReason`
+   (unless it is already paid).
+3. A valid answer moves the payment from `initiated`/`failed`/`cancelled` to `paid` in **one atomic
+   update**, saving `paidAt` (the gateway's `tran_date`, Dhaka time), `bankTranId` and `cardType`.
+   Success and IPN often arrive together; only the one that wins the update continues, so the
+   purpose's `onPaid` runs **once**. A payment cancelled in the browser but confirmed by SSLCOMMERZ
+   is still recorded as paid, because the money arrived.
+4. If `onPaid` throws, the payment stays `paid` (the money is real) and the error is kept in
+   `fulfillmentError` for the team to look at; `fulfilledAt` stays empty.
+5. If the validation API can't be reached, the payment stays `initiated`: the browser sees the
+   "confirming" page, and the IPN answers 502 so SSLCOMMERZ sends it again later.
+
+IPN can't reach `localhost`. Locally the browser's success post is enough, because the check is a
+call **from** our server. To try IPN too, expose the backend with a free tunnel (for example
+`cloudflared tunnel --url http://localhost:1024`), put the tunnel URL in `BACKEND_URL`, and set the
+same `…/api/payments/sslcommerz/ipn` URL as the IPN URL in the sandbox dashboard.
+
 ## 5. Result pages (React)
 `/payment/success`, `/payment/failed`, `/payment/cancelled` show what `GET /api/payments/:tranId`
 says. While the server is still confirming a payment, the success page asks again every 3 seconds
 for about half a minute. "Back" goes to the purpose's `returnPath`.
 
 ## 6. Tests
-`tests/checkout.test.js`: the gateway (`sslcommerz.request`) is replaced, so tests never call
-SSLCOMMERZ.
+`tests/checkout.test.js` (#78) and `tests/verifyPayments.test.js` (#79): the gateway
+(`sslcommerz.request`) is replaced, so tests never call SSLCOMMERZ. The #79 tests cover paid-once
+with overlapping callbacks, wrong amount / tran_id / currency, invalid answers, a validation API that
+is down, a cancelled-then-paid payment and an `onPaid` step that fails.

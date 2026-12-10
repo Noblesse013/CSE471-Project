@@ -113,10 +113,79 @@ function resultUrl(result, tranId) {
   return `${frontendUrl()}/payment/${result}${query}`;
 }
 
-// Hook for #79: checks a payment with SSLCOMMERZ and marks it paid. Until #79 is in, nothing is
-// marked paid: the payment stays "initiated" and its result page says it's being confirmed.
-async function verifyPayment(payment) {
-  return payment;
+// ---------- verifying a payment (#79) ----------
+// A payment counts only after OUR server asks SSLCOMMERZ's validation API about it, never because
+// the browser came back to "success" or because a form says "VALID".
+
+const VALID_STATUSES = ["VALID", "VALIDATED"];
+const toCents = (value) => Math.round(Number(value) * 100);
+
+// What's wrong with SSLCOMMERZ's answer for this payment, or null if it's a good payment.
+function validationProblem(answer, payment) {
+  if (!answer || typeof answer !== "object") return "SSLCOMMERZ gave no answer.";
+  if (!VALID_STATUSES.includes(answer.status)) return `SSLCOMMERZ says the payment is ${String(answer.status || "not valid").toLowerCase()}.`;
+  if (answer.tran_id !== payment.tranId) return "SSLCOMMERZ's answer is for a different payment.";
+  const currency = answer.currency_type || answer.currency;
+  if (currency !== payment.currency) return `The payment was in ${currency || "an unknown currency"}, not ${payment.currency}.`;
+  const amount = answer.currency_amount !== undefined ? answer.currency_amount : answer.amount;
+  if (!Number.isFinite(Number(amount)) || toCents(amount) !== toCents(payment.amountBdt)) {
+    return `The amount paid (${amount}) doesn't match the amount due (${payment.amountBdt.toFixed(2)}).`;
+  }
+  return null;
+}
+
+// Runs the purpose's "paid" step. Only the callback that marked the payment paid calls this, so
+// it runs once. Its failure doesn't undo the payment: it is recorded for review.
+async function fulfil(payment) {
+  const purpose = purposeOf(payment.purpose);
+  try {
+    if (!purpose) throw new Error(`no "${payment.purpose}" purpose is registered`);
+    await purpose.onPaid(payment);
+    await Payment.updateOne({ _id: payment._id }, { $set: { fulfilledAt: new Date(), fulfillmentError: null } });
+  } catch (error) {
+    console.error(`Payment ${payment.tranId} was paid but its ${payment.purpose} step failed:`, error.message);
+    await Payment.updateOne({ _id: payment._id }, { $set: { fulfillmentError: String(error.message).slice(0, 300) } });
+  }
+}
+
+// Checks `payment` with SSLCOMMERZ using its val_id and marks it paid exactly once (one atomic
+// update from an open status to paid, so success and IPN arriving together can't both win).
+// Anything that doesn't match is marked failed with the reason. Returns the payment as it is now.
+// Throws 502 PAYMENT_CHECK_UNAVAILABLE if SSLCOMMERZ can't be asked (nothing changes; try again).
+async function verifyPayment(payment, { valId } = {}) {
+  if (!payment || payment.status === "paid") return payment;
+  const id = valId || payment.gateway.valId;
+  if (!id) return payment; // nothing to check yet
+
+  const answer = await sslcommerz.validatePayment(id);
+  const problem = validationProblem(answer, payment);
+  if (problem) {
+    // A payment already confirmed as paid stays paid; anything else records why it failed.
+    await Payment.updateOne({ _id: payment._id, status: { $ne: "paid" } }, { $set: { status: "failed", failureReason: problem.slice(0, 300) } });
+    return Payment.findById(payment._id);
+  }
+
+  const paid = await Payment.findOneAndUpdate(
+    { _id: payment._id, status: { $in: Payment.OPEN_STATUSES } },
+    {
+      $set: {
+        status: "paid",
+        paidAt: answer.tran_date ? new Date(`${answer.tran_date.replace(" ", "T")}+06:00`) : new Date(),
+        failureReason: null,
+        "gateway.valId": id,
+        "gateway.bankTranId": answer.bank_tran_id || null,
+        "gateway.cardType": answer.card_type || null
+      }
+    },
+    { new: true }
+  );
+  if (!paid) return Payment.findById(payment._id); // another callback marked it paid first
+  if (Number.isNaN(paid.paidAt.getTime())) {
+    paid.paidAt = new Date();
+    await Payment.updateOne({ _id: paid._id }, { $set: { paidAt: paid.paidAt } });
+  }
+  await fulfil(paid);
+  return Payment.findById(paid._id);
 }
 
 // SSLCOMMERZ posted to success, fail, cancel or ipn. Records it and returns the result page URL to
@@ -142,11 +211,20 @@ async function handleGatewayCallback(kind, body = {}) {
     return resultUrl(kind === "fail" ? "failed" : "cancelled", tranId);
   }
 
-  // success or ipn: keep the val_id, then let #79 check it with SSLCOMMERZ.
+  // success or ipn: keep the val_id, then check it with SSLCOMMERZ (#79).
   if (valId && payment.status !== "paid") {
     await Payment.updateOne({ _id: payment._id, status: { $ne: "paid" } }, { $set: { "gateway.valId": valId } });
   }
-  const checked = await module.exports.verifyPayment(await Payment.findById(payment._id), { valId });
+  let checked;
+  try {
+    checked = await module.exports.verifyPayment(await Payment.findById(payment._id), { valId });
+  } catch (error) {
+    // SSLCOMMERZ couldn't be asked. IPN: fail so the gateway retries. Browser: the result page
+    // says it's still being confirmed.
+    if (kind === "ipn") throw error;
+    console.error(`Payment ${tranId} couldn't be checked yet:`, error.message);
+    return resultUrl("success", tranId);
+  }
   if (checked && checked.status === "failed") return resultUrl("failed", tranId);
   return resultUrl("success", tranId);
 }
@@ -173,6 +251,7 @@ module.exports = {
   startCheckout,
   handleGatewayCallback,
   verifyPayment,
+  validationProblem,
   toPublic,
   resultUrl,
   frontendUrl,
