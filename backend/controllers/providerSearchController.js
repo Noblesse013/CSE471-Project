@@ -197,43 +197,42 @@ function estimatePackage(pkg, provider, guests) {
   return packageTotal(pkg, headcount);
 }
 
-// GET /api/search/providers?location=Gulshan&category=venue&budget=300000&date=2026-12-20&guestCount=200&preferences={"halal":true}
-async function searchProviders(req, res) {
-  const locationQuery = req.query.location;
-  const categoryParam = req.query.category;
-  const { shift, area } = req.query;
+// Filters shared by both search endpoints. Each is optional here; searchEventProviders makes
+// location, date, guestCount and budget required before calling this.
+function parseSearchFilters(query) {
+  const categoryParam = query.category;
+  const { shift, area } = query;
   const categories = categoryParam === undefined || categoryParam === ""
     ? CATEGORIES
     : String(categoryParam).split(",").map((c) => c.trim()).filter(Boolean);
   for (const c of categories) {
     if (!CATEGORIES.includes(c)) throw bad(`category must be one of: ${CATEGORIES.join(", ")}.`);
   }
-  const uniqueCategories = [...new Set(categories)];
   if (shift !== undefined && !SHIFT_NAMES.includes(shift)) throw bad(`shift must be one of: ${SHIFT_NAMES.join(", ")}.`);
-  const date = req.query.date === undefined ? undefined : requireDate(req.query.date, "date");
+  const date = query.date === undefined ? undefined : requireDate(query.date, "date");
   if (shift !== undefined && date === undefined) throw bad("shift needs a date.");
-  const guestCountRaw = req.query.guestCount !== undefined ? req.query.guestCount : req.query.guests;
+  const guestCountRaw = query.guestCount !== undefined ? query.guestCount : query.guests;
   const guests = parseQueryInt(guestCountRaw, "guestCount");
   let budget;
-  if (req.query.budget !== undefined) {
-    budget = Number(req.query.budget);
-    if (req.query.budget === "" || !Number.isFinite(budget) || budget <= 0) throw bad("budget must be a number greater than 0.");
+  if (query.budget !== undefined) {
+    budget = Number(query.budget);
+    if (query.budget === "" || !Number.isFinite(budget) || budget <= 0) throw bad("budget must be a number greater than 0.");
     if (guests === undefined) throw bad("guestCount is required when budget is given, so the price can be worked out.");
   }
   // outsideCatering=true: the customer brings their own caterer, so venues and restaurants must allow it.
-  const outsideCatering = parseQueryBool(req.query.outsideCatering, "outsideCatering");
-  const preferences = parsePreferences(req.query.preferences);
+  const outsideCatering = parseQueryBool(query.outsideCatering, "outsideCatering");
+  const preferences = parsePreferences(query.preferences);
   if (outsideCatering !== undefined && preferences.outsideCatering !== undefined && preferences.outsideCatering !== outsideCatering) {
     throw bad("outsideCatering conflicts with preferences.outsideCatering.");
   }
   if (outsideCatering !== undefined) preferences.outsideCatering = outsideCatering;
   if (area !== undefined && (typeof area !== "string" || area.trim().length < 2)) throw bad("area must be at least 2 characters.");
-  if (locationQuery !== undefined && (typeof locationQuery !== "string" || locationQuery.trim().length < 2)) {
-    throw bad("location must be at least 2 characters.");
-  }
+  return { categoryParam, categories: [...new Set(categories)], shift, date, guests, budget, preferences, area };
+}
 
-  const searchedLocation = locationQuery ? await geocodeLocation(locationQuery) : null;
-
+// Matches bookable providers against the filters. With radiusKm, providers farther than that from
+// searchedLocation (or with no coordinates) are left out with the reason OUT_OF_RANGE.
+async function matchProviders({ categories: uniqueCategories, shift, date, guests, budget, preferences, area }, searchedLocation, radiusKm) {
   // Only bookable providers (isBookable, #21) are ever shown to customers.
   const filter = { ...BOOKABLE_FILTER };
   if (uniqueCategories.length === 1) filter.category = uniqueCategories[0];
@@ -255,6 +254,8 @@ async function searchProviders(req, res) {
     const category = provider.category;
     const reasons = [];
     const hosts = HOSTING_CATEGORIES.includes(provider.category);
+    const distance = searchedLocation ? distanceKm(searchedLocation, provider.location) : null;
+    if (radiusKm !== undefined && (distance === null || distance > radiusKm)) reasons.push("OUT_OF_RANGE");
     if (preferences.outsideCatering === true && hosts && !provider.outsideCatering.allowed) reasons.push("OUTSIDE_CATERING_NOT_ALLOWED");
 
     if (guests !== undefined) {
@@ -296,7 +297,6 @@ async function searchProviders(req, res) {
     }
 
     matchingPackages.sort((a, b) => a.estimatedTotal - b.estimatedTotal);
-    const distance = searchedLocation ? distanceKm(searchedLocation, provider.location) : null;
     const { score: finalScore, matchedPreferences: finalMatched } = scorePreferenceMatch(provider, preferences, distance);
 
     byCategory[category].push({
@@ -338,29 +338,71 @@ async function searchProviders(req, res) {
     }
   }
 
-  const flat = Object.values(results).flat().sort((a, b) =>
+  const data = Object.values(results).flat().sort((a, b) =>
     ((a.lowestEstimate ?? Infinity) - (b.lowestEstimate ?? Infinity)) || a.name.localeCompare(b.name)
   );
-
-  res.json({
-    success: true,
-    count,
-    location: searchedLocation,
-    criteria: {
-      location: locationQuery ? locationQuery.trim() : null,
-      date: date ?? null,
-      shift: shift ?? null,
-      guestCount: guests ?? null,
-      budget: budget ?? null,
-      category: uniqueCategories.length === CATEGORIES.length && categoryParam === undefined ? null : (uniqueCategories.length === 1 ? uniqueCategories[0] : uniqueCategories),
-      outsideCatering: preferences.outsideCatering ?? null,
-      preferences,
-      area: area ? area.trim() : null
-    },
-    results,
-    noMatchReasons,
-    data: flat
-  });
+  return { count, results, noMatchReasons, data };
 }
 
-module.exports = { searchLocations, searchProviders, clearLocationCache };
+function criteriaOf(filters, locationQuery) {
+  const { categoryParam, categories, shift, date, guests, budget, preferences, area } = filters;
+  return {
+    location: locationQuery ? locationQuery.trim() : null,
+    date: date ?? null,
+    shift: shift ?? null,
+    guestCount: guests ?? null,
+    budget: budget ?? null,
+    category: categories.length === CATEGORIES.length && categoryParam === undefined ? null : (categories.length === 1 ? categories[0] : categories),
+    outsideCatering: preferences.outsideCatering ?? null,
+    preferences,
+    area: area ? area.trim() : null
+  };
+}
+
+// GET /api/search/providers?location=Gulshan&category=venue&budget=300000&date=2026-12-20&guestCount=200&preferences={"halal":true}
+// Public browse search (used by /vendors, #21): every filter is optional.
+async function searchProviders(req, res) {
+  const locationQuery = req.query.location;
+  const filters = parseSearchFilters(req.query);
+  if (locationQuery !== undefined && (typeof locationQuery !== "string" || locationQuery.trim().length < 2)) {
+    throw bad("location must be at least 2 characters.");
+  }
+  const searchedLocation = locationQuery ? await geocodeLocation(locationQuery) : null;
+  const matched = await matchProviders(filters, searchedLocation);
+  res.json({ success: true, count: matched.count, location: searchedLocation, criteria: criteriaOf(filters, locationQuery),
+    results: matched.results, noMatchReasons: matched.noMatchReasons, data: matched.data });
+}
+
+const DEFAULT_RADIUS_KM = 25;
+
+// GET /api/search/event-providers?location=Gulshan&date=2026-12-20&guestCount=200&budget=300000&radiusKm=10
+// Host-only search for one event (#98). location, date, guestCount and budget are required; the
+// location must be found by Nominatim, and providers farther than radiusKm (default 25) are left out.
+async function searchEventProviders(req, res) {
+  const { query } = req;
+  const location = typeof query.location === "string" ? query.location.trim() : "";
+  if (!location) throw bad("location is required (at least 2 characters).");
+  if (location.length < 2) throw bad("location must be at least 2 characters.");
+  if (location.length > 200) throw bad("location must be at most 200 characters.");
+  requireDate(query.date, "date");
+  if (query.guestCount === undefined || query.guestCount === "") throw bad("guestCount is required (a whole number greater than 0).");
+  parseQueryInt(query.guestCount, "guestCount");
+  if (query.budget === undefined || query.budget === "") throw bad("budget is required (a number greater than 0).");
+  let radiusKm = DEFAULT_RADIUS_KM;
+  if (query.radiusKm !== undefined) {
+    radiusKm = Number(query.radiusKm);
+    if (query.radiusKm === "" || !Number.isFinite(radiusKm) || radiusKm <= 0) throw bad("radiusKm must be a number greater than 0.");
+  }
+  // `guests` is the public endpoint's alias; here only guestCount counts.
+  const filters = parseSearchFilters({ ...query, guests: undefined });
+
+  const searchedLocation = await geocodeLocation(location);
+  if (!searchedLocation) {
+    throw new ApiError(404, "LOCATION_NOT_FOUND", `No place matching "${location}" was found in Bangladesh. Try a more specific place, e.g. "Gulshan, Dhaka".`);
+  }
+  const matched = await matchProviders(filters, searchedLocation, radiusKm);
+  res.json({ success: true, count: matched.count, location: searchedLocation, criteria: { ...criteriaOf(filters, location), radiusKm },
+    results: matched.results, noMatchReasons: matched.noMatchReasons, data: matched.data });
+}
+
+module.exports = { searchLocations, searchProviders, searchEventProviders, clearLocationCache, DEFAULT_RADIUS_KM };
