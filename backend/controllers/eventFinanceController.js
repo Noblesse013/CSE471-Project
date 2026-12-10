@@ -22,7 +22,8 @@ const {
 
 const { EXPENSE_CATEGORIES, SPLIT_TYPES } = Expense;
 const {
-  CONTRIBUTION_KINDS, MONEY_KINDS, CONTRIBUTOR_TYPES, CONTRIBUTION_STATUSES, PAYMENT_METHODS, STATUS_TRANSITIONS
+  CONTRIBUTION_KINDS, MONEY_KINDS, CONTRIBUTOR_TYPES, CONTRIBUTION_STATUSES, PAYMENT_METHODS, STATUS_TRANSITIONS,
+  CHECKOUT_PAYMENT_METHOD, MANUAL_PAYMENT_METHODS
 } = Contribution;
 
 // ---------- helpers ----------
@@ -321,6 +322,10 @@ async function updateContribution(req, res) {
   if (status !== "received" && (receivedAmount !== undefined || paymentMethod)) {
     fail("receivedAmount and paymentMethod are only used when status is received.");
   }
+  // Only the checkout marks a pledge paid online, after the gateway confirmed it (#97, #78).
+  if (paymentMethod === CHECKOUT_PAYMENT_METHOD) {
+    fail(`Online payments are confirmed by the checkout itself, not by hand. Use one of: ${MANUAL_PAYMENT_METHODS.join(", ")}.`);
+  }
 
   const event = await findEvent(req.params.id);
   const contribution = await Contribution.findOne({ _id: req.params.contributionId, event: event._id });
@@ -332,7 +337,7 @@ async function updateContribution(req, res) {
   const isMoney = MONEY_KINDS.includes(contribution.kind);
   if (status === "received" && isMoney) {
     if (receivedAmount === undefined) fail("receivedAmount is required for cash and sponsorship.");
-    if (!paymentMethod) fail(`paymentMethod is required. Use one of: ${PAYMENT_METHODS.join(", ")}.`);
+    if (!paymentMethod) fail(`paymentMethod is required. Use one of: ${MANUAL_PAYMENT_METHODS.join(", ")}.`);
   }
   if (status === "received" && !isMoney && (receivedAmount !== undefined || paymentMethod)) {
     fail("receivedAmount and paymentMethod are not used for in_kind contributions.");
