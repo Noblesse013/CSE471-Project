@@ -70,4 +70,18 @@ async function createSession(fields) {
   return { sessionKey: answer.sessionkey || null, gatewayUrl: answer.GatewayPageURL };
 }
 
-module.exports = { gatewayConfig, request, createSession, SANDBOX_URL };
+// Asks SSLCOMMERZ's validation API about a payment (#79). Returns its answer: status (VALID /
+// VALIDATED for a good payment), tran_id, amount, currency, bank_tran_id, card_type, ...
+// Throws 502 PAYMENT_CHECK_UNAVAILABLE when the gateway can't be asked (try again later).
+async function validatePayment(valId) {
+  const { storeId, storePassword, baseUrl } = gatewayConfig();
+  const query = new URLSearchParams({ val_id: valId, store_id: storeId, store_passwd: storePassword, v: "1", format: "json" });
+  try {
+    return await module.exports.request(`${baseUrl}/validator/api/validationserverAPI.php?${query}`);
+  } catch (error) {
+    console.error("SSLCOMMERZ validation failed:", error.message);
+    throw new ApiError(502, "PAYMENT_CHECK_UNAVAILABLE", "We couldn't check the payment with the bank yet. It will be checked again.");
+  }
+}
+
+module.exports = { gatewayConfig, request, createSession, validatePayment, SANDBOX_URL };

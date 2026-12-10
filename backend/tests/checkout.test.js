@@ -86,6 +86,9 @@ beforeEach(async () => {
   calls = [];
   gatewayAnswer = { status: "SUCCESS", sessionkey: "SESSION123", GatewayPageURL: "https://sandbox.sslcommerz.com/EasyCheckOut/abc" };
   sslcommerz.request = async (url, options) => {
+    // The validation API (#79) is tested in verifyPayments.test.js. Here it can't be reached, so a
+    // success callback leaves the payment as it is.
+    if (url.includes("/validator/")) throw new Error("validation API not reachable in this test");
     calls.push({ url, ...options });
     if (gatewayAnswer instanceof Error) throw gatewayAnswer;
     return gatewayAnswer;

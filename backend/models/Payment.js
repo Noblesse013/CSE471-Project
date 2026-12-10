@@ -39,6 +39,11 @@ const paymentSchema = new mongoose.Schema(
     },
     failureReason: { type: String, trim: true, maxlength: 300, default: null },
     paidAt: { type: Date, default: null },
+    // The purpose's "paid" step (#79), run once by whichever callback marked the payment paid.
+    // If it fails (e.g. the pledge was cancelled meanwhile) the money is still paid: the error is
+    // kept here for someone to review or refund.
+    fulfilledAt: { type: Date, default: null },
+    fulfillmentError: { type: String, trim: true, maxlength: 300, default: null },
     // Each gateway call that reached us (success, fail, cancel, ipn), for checking a payment later.
     callbacks: {
       type: [{ kind: String, status: String, valId: String, at: { type: Date, default: Date.now }, _id: false }],
