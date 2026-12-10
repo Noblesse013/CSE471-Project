@@ -299,7 +299,8 @@ In-kind: `{ "contributorName": "Monir Hossain", "contributorType": "friend", "ki
 ```
 `200`: `{ "message": "Contribution marked as received.", "data": { "pledgedAmount": 50000, "receivedAmount": 45000, "status": "received", ... }, "pledgeCheck": { "pledged": 50000, "received": 45000, "difference": -5000, "fullyReceived": false } }`
 - The pledged amount is **never overwritten**. The received amount is stored next to it.
-- `paymentMethod` can be cash, bank_transfer, mobile_banking or sandbox_checkout. The checkout itself belongs to the shared payment flow and is not part of this assignment.
+- `paymentMethod` can be cash, bank_transfer or mobile_banking. `sandbox_checkout` is refused here (400): a pledge paid online is marked received only by the shared checkout (#78), after the gateway confirmed the payment on the server.
+- **Paid online (#97):** the checkout's "paid" step calls `confirmContributionPayment({ contributionId, tranId, amountBdt })` from `utils/contributionPayments.js`. It sets `status: "received"`, `paymentMethod: "sandbox_checkout"` and `paymentTranId`. Calling it again with the same `tranId` (a repeated gateway callback) changes nothing, so the money is counted once; one payment can't confirm two contributions (409 PAYMENT_ALREADY_USED), and a pledge that is already received or cancelled is never overwritten (409 CONTRIBUTION_NOT_OPEN).
 - In-kind gifts are received with `{ "status": "received" }`. To cancel, send `{ "status": "cancelled", "reason": "..." }`.
 
 ---
