@@ -1992,3 +1992,114 @@ describe("review regressions", () => {
     for (let i = 1; i < starts.length; i++) assert.ok(starts[i] - starts[i - 1] >= 1000);
   });
 });
+
+describe("event provider search for hosts (#98, Nominatim mocked)", () => {
+  const { eventSearches, SEARCH_LIMIT_PER_MINUTE } = require("../routes/api/providerRoutes");
+  const GULSHAN = { display_name: "Gulshan, Dhaka, Bangladesh", lat: "23.7925", lon: "90.4078", type: "suburb", address: { suburb: "Gulshan", city: "Dhaka" } };
+  const full = (extra = "") => `location=Gulshan&date=${day(20)}&guestCount=100&budget=300000${extra}`;
+  const search = (qs, who = "host") => (who ? as(who) : api)("GET", `/api/search/event-providers?${qs}`);
+  let geocodeCalls;
+  // Nominatim answers with `places` (Gulshan by default); counts every call.
+  const mockNominatim = (places = [GULSHAN]) => {
+    geocodeCalls = 0;
+    globalThis.fetch = async () => { geocodeCalls += 1; return { ok: true, status: 200, json: async () => places }; };
+  };
+
+  beforeEach(() => {
+    eventSearches.resetAll();
+    mockNominatim();
+  });
+
+  test("needs a logged-in host: 401 logged out, 403 for other roles", async () => {
+    const out = await search(full(), null);
+    assert.equal(out.status, 401);
+    assert.deepEqual(out.body, { success: false, error: { code: "AUTH_REQUIRED", message: "Log in to continue." } });
+    for (const who of ["GRAND_HALL", "admin"]) {
+      const res = await search(full(), who);
+      assert.equal(res.status, 403, who);
+      assert.equal(res.body.error.code, "FORBIDDEN");
+    }
+    assert.equal(geocodeCalls, 0, "Nominatim is never called for a refused request");
+  });
+
+  test("a host gets matches near the location, grouped by category", async () => {
+    const res = await search(full());
+    assert.equal(res.status, 200);
+    assert.equal(res.body.location.displayName, "Gulshan, Dhaka, Bangladesh");
+    assert.equal(res.body.criteria.radiusKm, 25);
+    assert.equal(res.body.criteria.guestCount, 100);
+    assert.deepEqual(Object.keys(res.body.results).sort(), ["caterer", "event_planner", "restaurant", "venue"]);
+    assert.deepEqual(res.body.results.venue.map((p) => p.name), ["Grand Hall"]);
+    assert.deepEqual(res.body.results.caterer.map((p) => p.name), ["Shahi Dawat"]);
+    for (const p of res.body.data) assert.ok(p.distanceKm <= 25, p.name);
+    assert.deepEqual(res.body.noMatchReasons.event_planner, ["NO_MATCHING_PROVIDERS"], "Elysian is not approved");
+    assert.equal(geocodeCalls, 1);
+  });
+
+  test("radiusKm leaves out farther providers with OUT_OF_RANGE", async () => {
+    // Shahi Dawat (Lalbagh) is about 8 km from Gulshan; Grand Hall is in Gulshan.
+    const near = await search(full("&radiusKm=5"));
+    assert.equal(near.status, 200);
+    assert.equal(near.body.criteria.radiusKm, 5);
+    assert.deepEqual(near.body.results.caterer, []);
+    assert.deepEqual(near.body.noMatchReasons.caterer, ["OUT_OF_RANGE"]);
+    assert.deepEqual(near.body.results.venue.map((p) => p.name), ["Grand Hall"]);
+
+    const wide = await search(full("&radiusKm=10&category=caterer"));
+    assert.deepEqual(wide.body.results.caterer.map((p) => p.name), ["Shahi Dawat"]);
+
+    // A provider with no coordinates can't be shown to be in range.
+    await Provider.updateOne({ _id: PR.SHAHI_DAWAT }, { $set: { "location.lat": null, "location.lon": null } });
+    const unknown = await search(full("&category=caterer"));
+    assert.deepEqual(unknown.body.noMatchReasons.caterer, ["OUT_OF_RANGE"]);
+  });
+
+  test("a location Nominatim can't find is a 404 LOCATION_NOT_FOUND", async () => {
+    mockNominatim([]);
+    const res = await search(full().replace("Gulshan", "Nowhereville"));
+    assert.equal(res.status, 404);
+    assert.equal(res.body.success, false);
+    assert.equal(res.body.error.code, "LOCATION_NOT_FOUND");
+    assert.match(res.body.error.message, /Nowhereville/);
+  });
+
+  test("location, date, guestCount and budget are required and checked before Nominatim", async () => {
+    const date = day(20);
+    const cases = [
+      [`date=${date}&guestCount=100&budget=300000`, /^location is required/],
+      [`location=G&date=${date}&guestCount=100&budget=300000`, /^location must be at least 2/],
+      ["location=Gulshan&guestCount=100&budget=300000", /^date is required/],
+      [`location=Gulshan&date=${day(-1)}&guestCount=100&budget=300000`, /^date cannot be in the past/],
+      [`location=Gulshan&date=${date}&budget=300000`, /^guestCount is required/],
+      [`location=Gulshan&date=${date}&guests=100&budget=300000`, /^guestCount is required/],
+      [`location=Gulshan&date=${date}&guestCount=2.5&budget=300000`, /^guestCount must be a whole number/],
+      [`location=Gulshan&date=${date}&guestCount=100`, /^budget is required/],
+      [`location=Gulshan&date=${date}&guestCount=100&budget=0`, /^budget must be a number greater than 0/],
+      [full("&radiusKm=0"), /^radiusKm must be a number greater than 0/],
+      [full("&radiusKm=far"), /^radiusKm must be a number greater than 0/],
+      [full("&category=florist"), /^category must be one of/],
+      [full("&preferences=%7B%22jacuzzi%22%3Atrue%7D"), /^preferences\.jacuzzi is not supported/]
+    ];
+    for (const [qs, message] of cases) {
+      const res = await search(qs);
+      assert.equal(res.status, 400, qs);
+      assert.equal(res.body.error.code, "VALIDATION_ERROR", qs);
+      assert.match(res.body.error.message, message, qs);
+    }
+    assert.equal(geocodeCalls, 0);
+  });
+
+  test(`limits each host to ${SEARCH_LIMIT_PER_MINUTE} searches a minute`, async () => {
+    for (let i = 0; i < SEARCH_LIMIT_PER_MINUTE; i++) assert.equal((await search(full())).status, 200, `search ${i + 1}`);
+    const limited = await search(full());
+    assert.equal(limited.status, 429);
+    assert.equal(limited.body.error.code, "TOO_MANY_SEARCHES");
+    assert.equal(geocodeCalls, 1, "repeats come from the location cache");
+  });
+
+  test("the public browse search is unchanged: no login and no required fields", async () => {
+    const res = await api("GET", "/api/search/providers");
+    assert.equal(res.status, 200);
+    assert.equal(res.body.count, 3);
+  });
+});
