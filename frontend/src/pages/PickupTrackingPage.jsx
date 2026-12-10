@@ -12,8 +12,8 @@ import { formatDhaka, fromDhakaInput, toDhakaInput } from '../lib/events.js'
 import { formatQuantity, useFoodUnits } from '../lib/food.js'
 import { useNow } from '../lib/useNow.js'
 import {
-  ACTIVE_STATUSES, FINISHED_STATUSES, NEXT_STATUS, describeActivity, formatDateTime, formatTime, formatWindow,
-  isDelayed, pickupRef,
+  ACTIVE_STATUSES, FINISHED_STATUSES, NEXT_STATUS, PROBLEM_LABELS, describeActivity, formatDateTime, formatTime,
+  formatWindow, isDelayed, pickupRef,
 } from '../lib/pickups.js'
 
 // /pickups/:id: Pickup Tracking (#83-#85), laid out like the mockups (Figma): the pickup journey with
@@ -76,6 +76,8 @@ export default function PickupTrackingPage() {
   const expectedArrival = pickup.revisedArrivalTime
     || (pickup.scheduledPickupTime && new Date(new Date(pickup.scheduledPickupTime).getTime() + (pickup.estimatedTravelMinutes || 45) * 60000))
   const requestId = pickup.reservation && pickup.reservation.request
+  const problems = (pickup.activity || []).filter((event) => event.type === 'problem_reported')
+  const latestProblem = problems[problems.length - 1]
   const toggle = (name) => { setNotice(''); setMode((current) => (current === name ? '' : name)) }
 
   return (
@@ -98,6 +100,20 @@ export default function PickupTrackingPage() {
       </div>
 
       <Notice>{notice}</Notice>
+
+      {/* #87 The collector's latest problem report, right at the top so the coordinator acts on it. */}
+      {latestProblem && (
+        <div className="mt-5">
+          <NoteBox tone="red" title={`Problem reported · ${PROBLEM_LABELS[latestProblem.problemType] || 'Other problem'}`}>
+            {latestProblem.note}
+            <span className="mt-1 block text-xs">
+              {formatDateTime(latestProblem.at)} BST
+              {latestProblem.actor && latestProblem.actor.name ? ` · reported by ${latestProblem.actor.name}` : ''}
+              {problems.length > 1 ? ` · ${problems.length} reports in total, all kept in the history below.` : ''}
+            </span>
+          </NoteBox>
+        </div>
+      )}
 
       {/* Pickup journey + actions */}
       <section className={`mt-6 ${CARD}`}>

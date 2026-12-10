@@ -10,7 +10,13 @@ const FoodRequest = require("../models/FoodRequest");
 const { ApiError } = require("../utils/apiResponse");
 const { todayInDhaka, addDays } = require("../utils/availability");
 const { releaseReservationStock } = require("../utils/reservationStock");
-const { notify } = require("../utils/notify");
+const {
+  notifyAssignment,
+  notifyStatusChange,
+  notifyDelay,
+  notifyCancellation,
+  notifyProblem
+} = require("../utils/pickupNotify");
 const {
   fail,
   requireObjectBody,
@@ -20,7 +26,7 @@ const {
   readDate
 } = require("../utils/eventHelpers");
 
-const { PICKUP_STATUSES, STATUS_TRANSITIONS, ACTIVE_STATUSES, TERMINAL_STATUSES, isLate } = Pickup;
+const { PICKUP_STATUSES, STATUS_TRANSITIONS, ACTIVE_STATUSES, TERMINAL_STATUSES, PROBLEM_TYPES, isLate } = Pickup;
 
 // Everything a pickup page needs: the collector to contact, the coordinator who arranged it,
 // the reservation it fulfils, and the names behind the activity log.
@@ -294,6 +300,7 @@ async function assignCollector(req, res) {
     throw new ApiError(409, "COLLECTOR_NOT_ELIGIBLE", "Collector must be active and available.");
   }
 
+  const previousCollectorId = pickup.collector || null;
   const activity = {
     type: reassigning ? "reassigned" : "assigned",
     fromStatus: pickup.status,
@@ -315,6 +322,7 @@ async function assignCollector(req, res) {
   }
 
   const delivery = await ensureDelivery(updated._id);
+  await notifyAssignment(updated, { reassigned: reassigning, previousCollectorId });
   await updated.populate(PICKUP_POPULATE);
   res.json({
     success: true,
@@ -350,6 +358,7 @@ async function updatePickupStatus(req, res) {
     });
     if (revisedArrivalTime) pickup.revisedArrivalTime = revisedArrivalTime;
     await pickup.save();
+    await notifyDelay(pickup, { reason: delayReason, revisedArrivalTime, actor: req.user });
     return res.json({ success: true, message: "Delay reported.", data: pickupView(pickup) });
   }
 
@@ -420,6 +429,12 @@ async function updatePickupStatus(req, res) {
     );
   }
 
+  if (status === "cancelled") {
+    await notifyCancellation(updated, { reason, actor: req.user });
+  } else {
+    await notifyStatusChange(updated, { toStatus: status, actor: req.user });
+  }
+
   res.json({ success: true, message: `Status changed to ${status}.`, data: pickupView(updated) });
 }
 
@@ -462,8 +477,54 @@ async function reportDelay(req, res) {
     throw new ApiError(409, "PICKUP_CHANGED", "This pickup changed a moment ago. Reload it and try again.");
   }
 
+  await notifyDelay(updated, { reason, revisedArrivalTime, actor: req.user });
   await updated.populate(PICKUP_POPULATE);
   res.json({ success: true, message: "Delay reported.", data: { pickup: pickupView(updated) } });
+}
+
+// POST /api/pickups/:id/problem   body: { type, note }
+// #87 The assigned collector reports a problem. The pickup status does not change; the
+// coordinator decides whether to reassign, cancel or contact the donor.
+async function reportProblem(req, res) {
+  const body = requireObjectBody(req.body);
+  rejectUnknownFields(body, ["type", "note"]);
+  const type = readString(body, "type", { required: true, max: 50 });
+  if (!PROBLEM_TYPES.includes(type)) {
+    fail(`type must be one of: ${PROBLEM_TYPES.join(", ")}.`);
+  }
+  const note = readString(body, "note", { required: true, max: 500 });
+
+  const pickup = await findAssignedPickup(req.params.id, req.user);
+  if (!ACTIVE_STATUSES.includes(pickup.status)) {
+    throw new ApiError(409, "PICKUP_NOT_ACTIVE", `A ${pickup.status} pickup can't have a problem reported.`);
+  }
+
+  const updated = await Pickup.findOneAndUpdate(
+    { _id: pickup._id, collector: pickup.collector, status: pickup.status },
+    {
+      $push: {
+        activity: {
+          type: "problem_reported",
+          actor: req.user._id,
+          statusAtEvent: pickup.status,
+          problemType: type,
+          note
+        }
+      }
+    },
+    { new: true }
+  );
+  if (!updated) {
+    throw new ApiError(409, "PICKUP_CHANGED", "This pickup changed a moment ago. Reload it and try again.");
+  }
+
+  await notifyProblem(updated, { type, note });
+  await updated.populate(PICKUP_POPULATE);
+  res.json({
+    success: true,
+    message: "Problem reported. Your coordinator has been told.",
+    data: { pickup: pickupView(updated) }
+  });
 }
 
 // POST /api/pickups/:id/cancel   body: { reason }
@@ -512,21 +573,6 @@ async function cancelPickup(req, res) {
     if (reservation) {
       const released = await releaseReservationStock(reservation, { now, onlyIfWindowOpen: true });
       foodReturned = released.foodReturned;
-      // The donor's dashboard hides cancelled reservations, so the bell is where they see this.
-      if (released.listing && released.listing.donor) {
-        try {
-          await notify(
-            released.listing.donor,
-            `${req.user.name || "A coordinator"} cancelled the pickup for "${updated.foodName}". `
-            + `Reason: ${reason}. `
-            + (foodReturned
-              ? "The food is back on your post for others to reserve."
-              : "The pickup window has ended, so the food was not returned.")
-          );
-        } catch (error) {
-          console.error("Couldn't notify the donor:", error.message);
-        }
-      }
     } else {
       // The reservation was already cancelled or completed; just make sure it isn't left locked.
       await Reservation.updateOne(
@@ -536,6 +582,7 @@ async function cancelPickup(req, res) {
     }
   }
 
+  await notifyCancellation(updated, { reason, foodReturned, actor: req.user });
   await updated.populate(PICKUP_POPULATE);
   res.json({
     success: true,
@@ -575,6 +622,8 @@ function pickupSummary(pickup) {
       statusAtEvent: event.statusAtEvent || null,
       at: event.at,
       reason: event.reason || null,
+      note: event.note || null,
+      problemType: event.problemType || null,
       revisedArrivalTime: event.revisedArrivalTime || null,
       actor: event.actor && event.actor.name !== undefined
         ? { name: event.actor.name, role: event.actor.role }
@@ -596,6 +645,7 @@ module.exports = {
   assignCollector,
   updatePickupStatus,
   reportDelay,
+  reportProblem,
   cancelPickup,
   pickupSummary
 };

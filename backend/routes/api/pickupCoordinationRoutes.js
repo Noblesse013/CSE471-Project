@@ -23,6 +23,8 @@ router.patch("/pickups/:id/assignment", requirePickupAccess, asyncHandler(pickup
 router.patch("/pickups/:id/status", requirePickupStatusAccess, asyncHandler(pickups.updatePickupStatus));
 // #85 Collectors report delays on their own pickups; coordinators cancel their own pickups.
 router.post("/pickups/:id/delay", requirePickupStatusAccess, asyncHandler(pickups.reportDelay));
+// #87 Only the assigned collector can report a problem; it never changes the status.
+router.post("/pickups/:id/problem", requireRole("collector"), asyncHandler(pickups.reportProblem));
 router.post("/pickups/:id/cancel", requirePickupAccess, asyncHandler(pickups.cancelPickup));
 router.get("/collectors", admin, asyncHandler(listCollectors));
 router.get("/notifications/preview", admin, asyncHandler(previewNotification));

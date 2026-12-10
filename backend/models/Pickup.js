@@ -15,7 +15,12 @@ const STATUS_TRANSITIONS = {
 };
 
 const UNITS = ["kg", "g", "litre", "ml", "piece", "packet", "box", "tray", "plate", "meal_box"];
-const ACTIVITY_TYPES = ["created", "assigned", "reassigned", "status_changed", "cancelled", "delay_reported"];
+const ACTIVITY_TYPES = ["created", "assigned", "reassigned", "status_changed", "cancelled", "delay_reported", "problem_reported"];
+// #87 The problems a collector can report. A report never changes the pickup status; the
+// coordinator decides whether to reassign, cancel or contact the donor.
+const PROBLEM_TYPES = ["donor_unavailable", "less_food", "unsafe_food", "vehicle_issue", "wrong_address", "other"];
+// #87 Reminder kinds are written once each by the cron job, so a repeated run sends nothing new.
+const REMINDER_KINDS = ["collector_window", "not_collected", "unassigned", "late"];
 
 const activitySchema = new mongoose.Schema({
   type: { type: String, enum: ACTIVITY_TYPES, required: true },
@@ -29,6 +34,8 @@ const activitySchema = new mongoose.Schema({
   reason: { type: String, trim: true, maxlength: 300 },
   revisedArrivalTime: { type: Date },
   note: { type: String, trim: true, maxlength: 500 },
+  // #87 Only for problem_reported: which kind of problem the collector chose.
+  problemType: { type: String, enum: PROBLEM_TYPES },
   at: { type: Date, default: Date.now, required: true }
 });
 
@@ -62,6 +69,9 @@ const pickupSchema = new mongoose.Schema(
     deliveredAt: { type: Date, default: null },
     cancellationReason: { type: String, trim: true, maxlength: 300, default: null },
     activity: { type: [activitySchema], default: [] },
+    // #87 Reminder kinds already sent for this pickup. Written atomically before sending, so even
+    // two cron runs at the same moment cannot send the same reminder twice.
+    remindersSent: { type: [{ type: String, enum: REMINDER_KINDS }], default: [] },
     seedKey: { type: String, unique: true, sparse: true }
   },
   { timestamps: true, collection: "pickups" }
@@ -99,6 +109,8 @@ Object.assign(module.exports, {
   STATUS_TRANSITIONS,
   UNITS,
   ACTIVITY_TYPES,
+  PROBLEM_TYPES,
+  REMINDER_KINDS,
   estimatedArrival,
   isLate
 });
