@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '../auth/auth-context.js'
 import { NoteBox } from '../components/ContextCard.jsx'
 import { DashboardPage, ListPanel, Notice, PanelEmpty, PanelNote } from '../components/Dashboard.jsx'
+import PickupJourney from '../components/PickupJourney.jsx'
+import PickupStatusBadge from '../components/PickupStatusBadge.jsx'
 import { api } from '../lib/api.js'
 import { formatDhaka, fromDhakaInput, toDhakaInput } from '../lib/events.js'
 import { formatQuantity, useFoodUnits } from '../lib/food.js'
@@ -14,13 +16,6 @@ const NEXT_STEP = {
   in_transit: { status: 'delivered', label: 'Mark delivered' },
 }
 const ACTIVE_STATUSES = ['assigned', 'collected', 'in_transit']
-const STATUS_CLASSES = {
-  assigned: 'bg-blue-100 text-blue-800',
-  collected: 'bg-amber-100 text-amber-800',
-  in_transit: 'bg-violet-100 text-violet-800',
-  delivered: 'bg-emerald-100 text-emerald-800',
-  cancelled: 'bg-gray-100 text-gray-700',
-}
 
 export default function CollectorDashboardPage() {
   const { user } = useAuth()
@@ -147,12 +142,8 @@ export default function CollectorDashboardPage() {
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="font-semibold text-gray-900">{pickup.foodName}</h3>
-                        <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${STATUS_CLASSES[pickup.status] || 'bg-gray-100 text-gray-700'}`}>
-                          {pickup.status.replaceAll('_', ' ')}
-                        </span>
-                        {pickup.late && (
-                          <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-medium text-red-700">Late</span>
-                        )}
+                        <PickupStatusBadge status={pickup.status} />
+                        {pickup.late && <PickupStatusBadge status="late" />}
                       </div>
                       <p className="mt-1 text-sm text-gray-700">{formatQuantity(pickup.quantity, pickup.unit, units)}</p>
                       <p className="mt-1 text-sm text-gray-700">
@@ -167,6 +158,7 @@ export default function CollectorDashboardPage() {
                           <> · Pickup window {formatDhaka(pickup.pickupWindowStart, TIME)} – {formatDhaka(pickup.pickupWindowEnd, TIME)}</>
                         )}
                       </p>
+                      <div className="max-w-xl"><PickupJourney pickup={pickup} compact /></div>
                       {pickup.revisedArrivalTime && active && (
                         <p className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
                           <span className="font-semibold">Delayed</span>

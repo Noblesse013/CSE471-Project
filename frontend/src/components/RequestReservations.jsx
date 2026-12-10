@@ -4,6 +4,8 @@ import { formatDhaka } from '../lib/events.js'
 import { formatQuantity, useFoodUnits } from '../lib/food.js'
 import ConfirmDialog from './ConfirmDialog.jsx'
 import { NoteBox } from './ContextCard.jsx'
+import { Link } from 'react-router-dom'
+import PickupStatusBadge from './PickupStatusBadge.jsx'
 import PickupTimeline from './PickupTimeline.jsx'
 
 const TIME = { dateStyle: 'medium', timeStyle: 'short' }
@@ -186,9 +188,9 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
                   {pickup && (
                     <>
                       <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-gray-700">
-                        <span>
-                          Pickup: <span className="font-medium capitalize">{pickup.status.replaceAll('_', ' ')}</span>
-                          {pickup.collector && <> · Collector <span className="font-medium">{pickup.collector.name}</span></>}
+                        <span className="inline-flex flex-wrap items-center gap-2">
+                          Pickup: <PickupStatusBadge status={pickup.status} />
+                          {pickup.collector && <span>· Collector <span className="font-medium">{pickup.collector.name}</span></span>}
                         </span>
                         {pickup.late && (
                           <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">Late</span>
@@ -203,6 +205,9 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
                         <p className="mt-1 text-xs text-gray-600">Cancellation reason: {pickup.cancellationReason}</p>
                       )}
                       <PickupTimeline activity={pickup.activity} />
+                      <Link to={`/pickups/${pickup._id}`} className="mt-2 inline-block text-sm font-medium text-emerald-700 hover:underline">
+                        Track pickup →
+                      </Link>
                     </>
                   )}
                 </div>
