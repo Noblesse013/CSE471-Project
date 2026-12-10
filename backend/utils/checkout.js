@@ -6,7 +6,7 @@
 //   const checkout = require("../utils/checkout");
 //   checkout.registerPurpose("contribution", {
 //     onPaid: async (payment) => { ... },          // run ONCE, after the backend verified the payment (#79)
-//     returnPath: (payment) => `/events/${...}`    // where the result page sends the user afterwards
+//     returnPath: (payment) => `/events/${...}`    // where the result page sends the user afterwards (may be async)
 //   });
 //   const { url } = await checkout.startCheckout({ user, purpose: "contribution", refId, amountBdt, productName });
 //   res.json({ data: { url } });                   // the browser goes to the SSLCOMMERZ payment page
@@ -230,8 +230,15 @@ async function handleGatewayCallback(kind, body = {}) {
 }
 
 // What the result page may show the payer: never gateway ids or other people's payments.
-function toPublic(payment) {
+// returnPath may be async (a purpose can look up where its record lives, e.g. the event of a pledge).
+async function toPublic(payment) {
   const purpose = purposeOf(payment.purpose);
+  let returnPath = "/";
+  try {
+    if (purpose) returnPath = (await purpose.returnPath(payment)) || "/";
+  } catch (error) {
+    console.error("Payment returnPath failed:", error && error.message);
+  }
   return {
     tranId: payment.tranId,
     purpose: payment.purpose,
@@ -241,7 +248,7 @@ function toPublic(payment) {
     failureReason: payment.status === "paid" ? null : payment.failureReason,
     paidAt: payment.paidAt,
     createdAt: payment.createdAt,
-    returnPath: purpose ? purpose.returnPath(payment) : "/"
+    returnPath
   };
 }
 

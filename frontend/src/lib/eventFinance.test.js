@@ -4,6 +4,7 @@ import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   PAYMENT_METHODS, PAYMENT_METHOD_LABELS, buildContributionBody, buildContributionDecision, buildExpenseBody, toNumber,
+  canPayOnline,
 } from './eventFinance.js'
 
 const expenseForm = (overrides = {}) => ({
@@ -120,5 +121,27 @@ describe('buildContributionDecision', () => {
     assert.deepEqual(buildContributionDecision('receive', goods, decisionForm()), { status: 'received' })
     assert.deepEqual(buildContributionDecision('cancel', cash, decisionForm({ reason: ' Changed plans ' })), { status: 'cancelled', reason: 'Changed plans' })
     assert.throws(() => buildContributionDecision('cancel', cash, decisionForm()), /reason/)
+  })
+})
+
+describe('canPayOnline (#97 Pay online)', () => {
+  const open = (overrides = {}) => ({ status: 'pledged', kind: 'cash', pledgedAmount: 15000, ...overrides })
+  test('open cash and sponsorship pledges the checkout can take', () => {
+    assert.equal(canPayOnline(open()), true)
+    assert.equal(canPayOnline(open({ kind: 'sponsorship' })), true)
+    assert.equal(canPayOnline(open({ pledgedAmount: 10 })), true)
+    assert.equal(canPayOnline(open({ pledgedAmount: 500000 })), true)
+  })
+  test('not for goods, closed pledges, or amounts outside BDT 10 to 500,000', () => {
+    assert.equal(canPayOnline(open({ kind: 'in_kind', pledgedAmount: null })), false)
+    assert.equal(canPayOnline(open({ status: 'received' })), false)
+    assert.equal(canPayOnline(open({ status: 'cancelled' })), false)
+    assert.equal(canPayOnline(open({ pledgedAmount: 9.99 })), false)
+    assert.equal(canPayOnline(open({ pledgedAmount: 500001 })), false)
+    assert.equal(canPayOnline(null), false)
+  })
+  test('a pledge paid online is labelled as such', () => {
+    assert.equal(PAYMENT_METHOD_LABELS.sandbox_checkout, 'Paid online')
+    assert.ok(!PAYMENT_METHODS.some((m) => m.value === 'sandbox_checkout'), 'the host cannot pick it by hand')
   })
 })
