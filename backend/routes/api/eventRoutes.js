@@ -5,6 +5,7 @@ const { requireEventOwner } = require("../../utils/eventHelpers");
 const { receiveFile } = require("../../utils/upload");
 const events = require("../../controllers/eventController");
 const finance = require("../../controllers/eventFinanceController");
+const aiHelp = require("../../controllers/aiHelpController");
 
 // Mounted at /api/events
 const router = express.Router();
@@ -41,5 +42,8 @@ router.get("/:id/balances", owner, asyncHandler(finance.getBalances));
 router.post("/:id/contributions", owner, asyncHandler(finance.addContribution));
 router.get("/:id/contributions", owner, asyncHandler(finance.listContributions));
 router.patch("/:id/contributions/:contributionId", owner, asyncHandler(finance.updateContribution));
+
+// AI help (#88). AI only suggests; the host applies or discards each suggestion with /api/ai/suggestions.
+router.post("/:id/ai/budget-options", owner, asyncHandler(aiHelp.suggestBudgetOptions));
 
 module.exports = router;
