@@ -762,7 +762,93 @@
             }
           ]
         },
-        "description": "Explicit-submit provider search. Returns up to 10 bookable providers per category, grouped in `results` with `noMatchReasons` for empty categories."
+        "description": "Public browse search (used by /vendors). Every filter is optional and no login is needed. Returns up to 10 bookable providers per category, grouped in `results` with `noMatchReasons` for empty categories. For a host planning an event, use 25b."
+      }
+    },
+    {
+      "name": "25a Log in as host",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/auth/login",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "auth",
+            "login"
+          ]
+        },
+        "description": "Any host account, e.g. the demo host from `npm run seed:all` (event.host@example.com). Put the email and password in the collection variables hostEmail / hostPassword (never commit them). Postman keeps the session cookie for 25b.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{hostEmail}}\",\n  \"password\": \"{{hostPassword}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "25b Event search (host only)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/search/event-providers?location=Gulshan&date={{eventDate}}&guestCount=200&budget=300000&radiusKm=25&category=venue&outsideCatering=true&preferences=%7B%22halal%22%3Atrue%7D",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "search",
+            "event-providers"
+          ],
+          "query": [
+            {
+              "key": "location",
+              "value": "Gulshan"
+            },
+            {
+              "key": "date",
+              "value": "{{eventDate}}"
+            },
+            {
+              "key": "guestCount",
+              "value": "200"
+            },
+            {
+              "key": "budget",
+              "value": "300000"
+            },
+            {
+              "key": "radiusKm",
+              "value": "25"
+            },
+            {
+              "key": "category",
+              "value": "venue"
+            },
+            {
+              "key": "outsideCatering",
+              "value": "true"
+            },
+            {
+              "key": "preferences",
+              "value": "{\"halal\":true}"
+            }
+          ]
+        },
+        "description": "Host-only search for one event (#98); run 25a first. location, date, guestCount and budget are required; radiusKm is optional (default 25). 401 logged out, 403 other roles, 404 LOCATION_NOT_FOUND when Nominatim finds no place, 429 TOO_MANY_SEARCHES after 30 searches a minute. Providers farther than radiusKm are left out with the reason OUT_OF_RANGE."
       }
     },
     {
@@ -1079,6 +1165,14 @@
     },
     {
       "key": "adminPassword",
+      "value": ""
+    },
+    {
+      "key": "hostEmail",
+      "value": ""
+    },
+    {
+      "key": "hostPassword",
       "value": ""
     },
     {
