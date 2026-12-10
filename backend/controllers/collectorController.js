@@ -1,5 +1,7 @@
 const { createHash, randomBytes } = require("node:crypto");
 const Collector = require("../models/Collector");
+const Pickup = require("../models/Pickup");
+const { notify } = require("../utils/notify");
 const User = require("../models/User");
 const { ApiError } = require("../utils/apiResponse");
 const { hashPassword, MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH } = require("../utils/password");
@@ -295,7 +297,63 @@ async function completeSetup(req, res) {
   });
 }
 
+// ---------- The logged-in collector's own profile and availability (#119) ----------
+
+const AVAILABILITY_LABELS = { available: "Available", busy: "Busy", off_duty: "Off duty" };
+
+async function findOwnCollector(req) {
+  const collector = await Collector.findOne({ user: req.user._id });
+  if (!collector || !collector.isActive) {
+    throw new ApiError(404, "COLLECTOR_NOT_FOUND", "Collector account not found.");
+  }
+  return collector;
+}
+
+// Pickups the collector is still carrying out, so the dashboard can warn before going off duty.
+const countActivePickups = (collector) =>
+  Pickup.countDocuments({ collector: collector._id, status: { $in: Pickup.ACTIVE_STATUSES } });
+
+// GET /api/collectors/me -> { collector, activePickups }
+async function getMyCollector(req, res) {
+  const collector = await findOwnCollector(req);
+  res.json({ success: true, data: { collector: collectorView(collector), activePickups: await countActivePickups(collector) } });
+}
+
+// PATCH /api/collectors/me/availability   body: { availability: "available" | "busy" | "off_duty" }
+// The collector sets their own working state. Only "available" collectors can be assigned new
+// pickups; pickups they already have are kept. Their coordinator is told about the change.
+async function setMyAvailability(req, res) {
+  const body = req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {};
+  const unknown = Object.keys(body).filter((key) => key !== "availability");
+  if (unknown.length) throw new ApiError(400, "VALIDATION_ERROR", `Unknown field: ${unknown.join(", ")}.`);
+  const { availability } = body;
+  if (!Collector.AVAILABILITY.includes(availability)) {
+    throw new ApiError(400, "VALIDATION_ERROR", `availability must be one of: ${Collector.AVAILABILITY.join(", ")}.`);
+  }
+
+  const collector = await findOwnCollector(req);
+  const changed = collector.availability !== availability;
+  collector.availability = availability;
+  await collector.save();
+
+  const activePickups = await countActivePickups(collector);
+  if (changed && collector.coordinator) {
+    const still = activePickups > 0 && availability !== "available"
+      ? ` They still have ${activePickups} active ${activePickups === 1 ? "pickup" : "pickups"}.`
+      : "";
+    await notify(collector.coordinator, `${collector.name} is now ${AVAILABILITY_LABELS[availability].toLowerCase()}.${still}`);
+  }
+
+  res.json({
+    success: true,
+    message: `You are now ${AVAILABILITY_LABELS[availability].toLowerCase()}.`,
+    data: { collector: collectorView(collector), activePickups }
+  });
+}
+
 module.exports = {
+  getMyCollector,
+  setMyAvailability,
   listCollectors,
   listMyCollectors,
   createCollector,
