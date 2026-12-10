@@ -11,6 +11,9 @@ const foodRequestRoutes = require("./foodRequestRoutes");
 const reservationRoutes = require("./reservationRoutes");
 const adminRoutes = require("./adminRoutes");
 const aiRoutes = require("./aiRoutes");
+const paymentRoutes = require("./paymentRoutes");
+// Every feature that takes money registers its payment purpose here, before any gateway callback.
+require("../../utils/paymentPurposes");
 const { listDietaryTags } = require("../../controllers/dietaryTagController");
 const { listFoodUnits } = require("../../controllers/foodUnitController");
 const events = require("../../controllers/eventController");
@@ -30,6 +33,7 @@ router.use("/food-requests", foodRequestRoutes);
 router.use("/reservations", reservationRoutes);
 router.use("/admin", adminRoutes); // /admin/overview
 router.use("/ai", aiRoutes); // AI help for hosts (#88)
+router.use("/payments", paymentRoutes); // the shared SSLCOMMERZ sandbox checkout (#78)
 router.get("/dietary-tags", listDietaryTags); // the shared diet list, no login needed (#11)
 router.get("/food-units", listFoodUnits); // the shared unit list, no login needed (#24)
 router.get("/invitations/:token", asyncHandler(events.getPublicInvitation));
