@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { useAuth } from '../auth/auth-context.js'
 import FormField from '../components/FormField.jsx'
 import LoadError from '../components/LoadError.jsx'
 import SelectField from '../components/SelectField.jsx'
@@ -19,6 +20,7 @@ function placeLabel(location) {
 // an admin approved (isBookable), so nothing is hidden here in the browser. Results are fetched
 // fresh every time (never saved), so a vendor whose approval was revoked is gone on the next load.
 export default function VendorsPage() {
+  const { user } = useAuth()
   const [params, setParams] = useSearchParams()
   const category = params.get('category') || ''
   const area = params.get('area') || ''
@@ -68,6 +70,13 @@ export default function VendorsPage() {
       <p className="text-sm text-gray-500">Vendors</p>
       <h1 className="text-2xl font-semibold text-gray-900">Find vendors for your event</h1>
       <p className="mt-1 text-sm text-gray-600">Venues, restaurants, caterers and planners. Every vendor here was checked by an admin.</p>
+      {user && user.role === 'host' && (
+        <p className="mt-2 text-sm">
+          <Link to="/vendors/search" className="font-medium text-emerald-700 hover:underline">
+            Search by your event's location, date, guests and budget →
+          </Link>
+        </p>
+      )}
 
       <form onSubmit={search} noValidate className="mt-6 grid gap-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:grid-cols-[1fr_1fr_auto] sm:items-end">
         <SelectField
