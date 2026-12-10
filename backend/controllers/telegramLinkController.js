@@ -11,7 +11,17 @@ const START_HELP = "Open Settings → Telegram in Utshob, press the link button,
 const INVALID_CODE = "That link code is invalid or has expired. Open Settings → Telegram in Utshob to get a new one.";
 const STOPPED = "Reminders are off. Send /start from Settings to turn them back on.";
 const ALREADY_LINKED = "This Telegram account is already linked to an Utshob account. Unlink it there first.";
-const UNKNOWN_COMMAND = "Send /start <code> from Settings → Telegram in Utshob, or /stop to turn reminders off.";
+const UNKNOWN_COMMAND = "I don't know that command. Send /help to see what I can do.";
+const NOT_LINKED = "This Telegram account is not linked to Utshob. Open Settings → Telegram in Utshob and press the link button.";
+const HELP = [
+  "Utshob bot commands:",
+  "/status - which Utshob account this chat is linked to, and whether reminders are on",
+  "/stop - turn reminders off",
+  "/help - show this list",
+  "",
+  "To link this chat or turn reminders back on, open Settings → Telegram in Utshob."
+].join("\n");
+const ROLE_NAMES = { coordinator: "coordinator", collector: "collector", donor: "donor", host: "host", vendor: "vendor", admin: "admin" };
 
 function botUsername() {
   return (process.env.TELEGRAM_BOT_USERNAME || "").trim().replace(/^@/, "");
@@ -172,12 +182,43 @@ async function handleStart(chatId, code) {
 async function handleStop(chatId) {
   const user = await User.findOne({ telegramChatId: String(chatId) }).select("+telegramChatId");
   if (!user) {
-    await sendMessage(chatId, "This Telegram account is not linked to Utshob.");
+    await sendMessage(chatId, NOT_LINKED);
     return;
   }
   user.telegramReminders = false;
   await user.save();
   await sendMessage(chatId, STOPPED);
+}
+
+// /status: which account this chat belongs to and whether reminders are on. Shows the name and role
+// only (no email or phone), since anyone holding this chat already receives that account's updates.
+async function handleStatus(chatId) {
+  const user = await User.findOne({ telegramChatId: String(chatId) }).select("+telegramChatId");
+  if (!user) {
+    await sendMessage(chatId, NOT_LINKED);
+    return;
+  }
+
+  let reminders;
+  if (!hasTelegramReminders(user)) {
+    reminders = "Reminders: off. Telegram reminders need a paid plan for your account.";
+  } else if (user.telegramReminders) {
+    reminders = "Reminders: on. Send /stop to turn them off.";
+  } else {
+    reminders = "Reminders: off. Turn them on in Settings → Telegram in Utshob.";
+  }
+
+  const lines = [`Linked to ${user.name} (${ROLE_NAMES[user.role] || user.role}).`, reminders];
+  if (user.telegramLinkedAt) {
+    const since = new Date(user.telegramLinkedAt).toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: "Asia/Dhaka"
+    });
+    lines.push(`Linked since ${since}.`);
+  }
+  await sendMessage(chatId, lines.join("\n"));
 }
 
 async function handleMessage(message) {
@@ -191,9 +232,13 @@ async function handleMessage(message) {
     return;
   }
 
-  const [command, ...rest] = text.split(/\s+/);
+  // Telegram may send "/status@BotName" when a command is picked from the menu; drop the bot name.
+  const [word, ...rest] = text.split(/\s+/);
+  const command = word.split("@")[0].toLowerCase();
   if (command === "/start") return handleStart(chatId, rest[0]);
   if (command === "/stop") return handleStop(chatId);
+  if (command === "/status") return handleStatus(chatId);
+  if (command === "/help") return sendMessage(chatId, HELP);
   return sendMessage(chatId, UNKNOWN_COMMAND);
 }
 
