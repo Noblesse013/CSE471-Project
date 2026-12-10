@@ -40,7 +40,7 @@ async function getPayment(req, res) {
   if (!payment || String(payment.user) !== String(req.user._id)) {
     throw new ApiError(404, "PAYMENT_NOT_FOUND", "Payment not found.");
   }
-  res.json({ success: true, data: checkout.toPublic(payment) });
+  res.json({ success: true, data: await checkout.toPublic(payment) });
 }
 
 module.exports = { gatewayReturn, gatewayIpn, getPayment };

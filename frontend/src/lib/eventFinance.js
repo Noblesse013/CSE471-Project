@@ -53,6 +53,17 @@ export const PAYMENT_METHOD_LABELS = {
 export const MONEY_KINDS = ['cash', 'sponsorship']
 export const isMoneyKind = (kind) => MONEY_KINDS.includes(kind)
 
+// A pledge can be paid online through the shared SSLCOMMERZ sandbox checkout (#78) when it is
+// still open, carries money, and its amount is one the checkout takes (BDT 10 to 500,000, the same
+// limits as backend/utils/checkout.js). The amount charged is always the pledged amount.
+export const ONLINE_PAYMENT_MIN_BDT = 10
+export const ONLINE_PAYMENT_MAX_BDT = 500000
+export function canPayOnline(contribution) {
+  if (!contribution || contribution.status !== 'pledged' || !isMoneyKind(contribution.kind)) return false
+  const amount = Number(contribution.pledgedAmount)
+  return Number.isFinite(amount) && amount >= ONLINE_PAYMENT_MIN_BDT && amount <= ONLINE_PAYMENT_MAX_BDT
+}
+
 // Sponsorships come from sponsors or organizations (eventFinanceController.addContribution).
 export const SPONSOR_TYPES = ['sponsor', 'organization']
 

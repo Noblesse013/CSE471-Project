@@ -45,6 +45,9 @@ res.json({ success: true, data: { url } });     // the frontend sends the browse
 - A gateway that refuses or doesn't answer: `502 CHECKOUT_UNAVAILABLE`; the payment is kept as
   `failed` with the reason.
 - Purposes: `subscription`, `contribution`, `booking_deposit`.
+- Registered so far: `contribution` (#97, `utils/contributionPayments.js`): paying a cash or
+  sponsorship pledge with `POST /api/events/:id/contributions/:contributionId/checkout`
+  (`EVENT_API_GUIDE.md`, API 16). Its `onPaid` marks the pledge received; its `returnPath` is the event.
 
 ## 3. The Payment record (`models/Payment.js`)
 `user`, `purpose`, `refId`, `amountBdt`, `currency` (BDT), `rateUsed`, `tranId` (unique, sent as
