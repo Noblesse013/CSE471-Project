@@ -45,5 +45,6 @@ router.patch("/:id/contributions/:contributionId", owner, asyncHandler(finance.u
 
 // AI help (#88). AI only suggests; the host applies or discards each suggestion with /api/ai/suggestions.
 router.post("/:id/ai/budget-options", owner, asyncHandler(aiHelp.suggestBudgetOptions));
+router.post("/:id/ai/food-plan", owner, asyncHandler(aiHelp.suggestFoodPlan));
 
 module.exports = router;

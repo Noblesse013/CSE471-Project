@@ -55,3 +55,28 @@ A suggestion has `kind` (`budget`, `food_plan`, `wording`, `template`), `before`
 - Gemini is told the event type, division, guest count and expected headcount, the current budget,
   the menu with prices, the estimated food cost and what has been spent so far, by category.
 - Completed or cancelled events: `409 EVENT_LOCKED`, before AI is asked.
+
+## Improve food planning (#72)
+`POST /api/events/:id/ai/food-plan` (no body) → `201 { suggestion, usage }`
+
+- AI plans how much of each dish to make for the **planning headcount** — the same headcount as the
+  food plan (#14): confirmed guests and maybe-guests, each with the people they bring.
+- The answer is one `food_plan` suggestion. `output` is
+  `{ headcount, summary, items, newDishes }`:
+  - `items`: every menu dish exactly once — `{ dish, unit, quantity, portionPerGuest, nowPlanned, reason }`.
+    `quantity` is in the dish's own unit (AI may answer in g for a kg dish; it is converted and
+    rounded up like any plan). `nowPlanned` is what the menu plans today, for the "now → AI" view.
+  - `newDishes`: at most 5, and only for a diet that no menu dish covers —
+    `{ name, category, unit, quantity, portionPerGuest, unitPrice, dietaryTags, reason }`.
+- `changes` is `{ menu }`, the whole menu with the new portions per guest (and any new dishes).
+  Applying it is the normal menu edit (same validation), planned for `output.headcount`, so the
+  menu ends up with exactly the quantities shown.
+- The diets that must be covered are the host's diets for the event plus every diet a guest who is
+  coming (yes or maybe) asked for. After the plan every one of them must be served by at least one
+  dish. An answer that misses a dish, lists one twice, uses a unit that doesn't fit the dish, gives
+  an unreasonable amount, or leaves a diet uncovered is refused (`502 AI_BAD_ANSWER`, not counted).
+- Gemini is told the event type, the headcount and how it was worked out, the RSVP counts, the
+  diets with how many people need each, and the menu with units, prices and diet tags. Never the
+  title, guest names or contacts.
+- Errors before AI is asked: `409 MENU_EMPTY` (no dishes yet), `409 NO_GUESTS_TO_PLAN` (headcount
+  is 0), `409 EVENT_LOCKED` (completed or cancelled).

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import AiBudgetOptions from '../components/AiBudgetOptions.jsx'
+import AiFoodPlan from '../components/AiFoodPlan.jsx'
 import ConfirmDialog from '../components/ConfirmDialog.jsx'
 import EventLeftovers from '../components/EventLeftovers.jsx'
 import EventStatusActions from '../components/EventStatusActions.jsx'
@@ -171,7 +172,10 @@ export default function EventDetailsPage() {
       />
 
       {!locked && (
-        <AiBudgetOptions event={event} onApplied={(updated, message) => { setEvent(updated); setNotice(message) }} />
+        <>
+          <AiFoodPlan event={event} onApplied={(updated, message) => { setEvent(updated); setNotice(message) }} />
+          <AiBudgetOptions event={event} onApplied={(updated, message) => { setEvent(updated); setNotice(message) }} />
+        </>
       )}
 
       <DietarySummaryCard summary={event.dietarySummary} hasMenu={event.menu.length > 0} />

@@ -1,4 +1,4 @@
-// AI help on one event (#88): budget options (#71). Each feature asks Gemini once through askGemini
+// AI help on one event (#88): budget options (#71), food plans (#72). Each feature asks Gemini once through askGemini
 // (which counts the request against the plan, #68), checks the answer, and stores what AI proposes
 // as suggestions (#69). Nothing on the event changes until the host applies one.
 // Routes: /api/events/:id/ai/... (routes/api/eventRoutes.js), for the event's owner only.
@@ -7,8 +7,10 @@ const { askGemini } = require("../utils/gemini");
 const { createSuggestion, toPublic } = require("../utils/aiSuggestions");
 const { checkLimit } = require("../utils/planCheck");
 const { findEvent, requireObjectBody, rejectUnknownFields } = require("../utils/eventHelpers");
-const { assertEditable } = require("./eventController");
+const { ApiError } = require("../utils/apiResponse");
+const { assertEditable, buildFoodPlan } = require("./eventController");
 const budget = require("../utils/aiBudget");
+const foodPlan = require("../utils/aiFoodPlan");
 
 // The body of a request that takes no options: nothing, or {}.
 function readEmptyBody(body) {
@@ -67,4 +69,42 @@ async function suggestBudgetOptions(req, res) {
   });
 }
 
-module.exports = { suggestBudgetOptions, readEmptyBody, editableEvent };
+// ---------- POST /api/events/:id/ai/food-plan (#72) ----------
+// -> 201 { suggestion, usage }. How much of each dish to make for the planning headcount (the same
+// headcount as the food plan), covering every diet. Applying it updates the menu quantities.
+async function suggestFoodPlan(req, res) {
+  readEmptyBody(req.body);
+  const event = await editableEvent(req.params.id);
+  if (event.menu.length === 0) throw new ApiError(409, "MENU_EMPTY", "Add dishes to the menu first, then ask AI to plan the amounts.");
+  const { headcount } = buildFoodPlan(event);
+  if (headcount === 0) throw new ApiError(409, "NO_GUESTS_TO_PLAN", "Nobody is coming yet, so there is no food to plan.");
+  const facts = foodPlan.foodPlanFacts(event);
+
+  let plan;
+  const { usage } = await askGemini(req.user, "food_plan", foodPlan.foodPlanPrompt(facts), {
+    event: event._id,
+    check: (json) => {
+      const result = foodPlan.parseFoodPlan(json, event, headcount);
+      plan = result.plan;
+      return result.problem || null;
+    }
+  });
+
+  const { menu, ...output } = plan;
+  const suggestion = await createSuggestion({
+    user: req.user,
+    event,
+    kind: "food_plan",
+    input: facts,
+    output,
+    changes: { menu },
+    note: output.summary || `Planned for ${headcount} people.`
+  });
+  res.status(201).json({
+    success: true,
+    message: `AI planned the food for ${headcount} people. Review it before applying.`,
+    data: { suggestion: toPublic(suggestion), usage }
+  });
+}
+
+module.exports = { suggestBudgetOptions, suggestFoodPlan, readEmptyBody, editableEvent };

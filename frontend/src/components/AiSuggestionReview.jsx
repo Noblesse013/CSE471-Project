@@ -45,6 +45,56 @@ function MenuList({ menu }) {
   )
 }
 
+const amount = (quantity, unit) => `${quantity} ${String(unit).replace('_', ' ')}`
+
+// A food plan (#72): each dish's planned amount now next to AI's, why, and any dish AI adds for a diet.
+function FoodPlanChanges({ plan }) {
+  return (
+    <div className="space-y-3 text-sm">
+      <p className="text-gray-700">For <strong>{plan.headcount}</strong> {plan.headcount === 1 ? 'person' : 'people'}.</p>
+      <div className="overflow-x-auto rounded-md border border-gray-200 bg-white">
+        <table className="w-full min-w-[30rem] text-left">
+          <thead className="border-b border-gray-200 bg-gray-50 text-xs text-gray-600">
+            <tr>
+              <th scope="col" className="px-3 py-2 font-medium">Dish</th>
+              <th scope="col" className="px-3 py-2 text-right font-medium">Now</th>
+              <th scope="col" className="px-3 py-2 text-right font-medium text-violet-700">AI suggests</th>
+              <th scope="col" className="px-3 py-2 font-medium">Why</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-gray-100">
+            {plan.items.map((item) => (
+              <tr key={item.dish}>
+                <td className="px-3 py-2 font-medium text-gray-900">{item.dish}</td>
+                <td className="px-3 py-2 text-right text-gray-600">{amount(item.nowPlanned, item.unit)}</td>
+                <td className="px-3 py-2 text-right font-medium text-gray-900">{amount(item.quantity, item.unit)}</td>
+                <td className="px-3 py-2 text-gray-600">{item.reason}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {plan.newDishes.length > 0 && (
+        <div>
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-gray-600">Dishes AI adds for a diet</h4>
+          <ul className="mt-1 space-y-1">
+            {plan.newDishes.map((dish) => (
+              <li key={dish.name}>
+                <span className="font-medium">{dish.name}</span>{' '}
+                <span className="text-gray-600">
+                  {amount(dish.quantity, dish.unit)} · {dish.dietaryTags.join(', ')}
+                  {dish.unitPrice ? ` · ${formatTaka(dish.unitPrice)} per ${String(dish.unit).replace('_', ' ')}` : ''}
+                  {dish.reason ? ` · ${dish.reason}` : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function Value({ field, value }) {
   if (value === null || value === undefined) return <p className="text-gray-500">Not set</p>
   if (field === 'budget') return <p className="font-medium">{formatTaka(value)}</p>
@@ -93,6 +143,9 @@ export default function AiSuggestionReview({ suggestion, onApplied, onDiscarded 
       <h3 className="font-semibold text-gray-900">✨ {KIND_TITLES[suggestion.kind] || 'AI suggestion'}</h3>
       {suggestion.note && <p className="mt-1 text-sm text-gray-700">{suggestion.note}</p>}
 
+      {suggestion.kind === 'food_plan' && suggestion.output && Array.isArray(suggestion.output.items) ? (
+        <div className="mt-3"><FoodPlanChanges plan={suggestion.output} /></div>
+      ) : (
       <div className="mt-3 space-y-3">
         {fields.map((field) => (
           <div key={field}>
@@ -110,6 +163,7 @@ export default function AiSuggestionReview({ suggestion, onApplied, onDiscarded 
           </div>
         ))}
       </div>
+      )}
 
       {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
 

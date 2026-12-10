@@ -19,6 +19,12 @@ export function latestBatch(list, kind) {
   return list.filter((s) => s.batch === newest.batch).reverse()
 }
 
+// The newest pending suggestion of one kind (e.g. the last food plan the host hasn't decided on), or
+// null. `list` is GET /api/ai/suggestions?event=…&status=pending (newest first).
+export function latestPending(list, kind) {
+  return list.find((s) => s.kind === kind && s.status === 'pending') || null
+}
+
 // Errors from the AI buttons that need more than their message: the plan's limit (show an upgrade
 // link) and an answer AI couldn't give (try again).
 export const isPlanLimit = (error) => Boolean(error && error.code === 'PLAN_LIMIT_REACHED')
