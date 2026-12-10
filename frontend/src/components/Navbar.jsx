@@ -49,6 +49,7 @@ export default function Navbar() {
             {user ? (
               <>
                 <NavLink to={`/dashboard/${user.role}`} className={linkClass}>Dashboard</NavLink>
+                <NavLink to="/settings/telegram" className={linkClass}>Settings</NavLink>
                 <NotificationBell />
                 <span className="hidden px-2 text-sm text-gray-600 md:inline">
                   {user.name}

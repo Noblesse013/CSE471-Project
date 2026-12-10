@@ -10,6 +10,7 @@ const { ApiError } = require("../utils/apiResponse");
 const START_HELP = "Open Settings → Telegram in Utshob, press the link button, then send /start again.";
 const INVALID_CODE = "That link code is invalid or has expired. Open Settings → Telegram in Utshob to get a new one.";
 const STOPPED = "Reminders are off. Send /start from Settings to turn them back on.";
+const ALREADY_LINKED = "This Telegram account is already linked to an Utshob account. Unlink it there first.";
 const UNKNOWN_COMMAND = "Send /start <code> from Settings → Telegram in Utshob, or /stop to turn reminders off.";
 
 function botUsername() {
@@ -129,7 +130,7 @@ async function handleStart(chatId, code) {
   const chatIdText = String(chatId);
   const alreadyLinked = await User.exists({ telegramChatId: chatIdText });
   if (alreadyLinked) {
-    await sendMessage(chatId, "This Telegram account is already linked to an Utshob account. Unlink it there first.");
+    await sendMessage(chatId, ALREADY_LINKED);
     return;
   }
 
@@ -149,7 +150,16 @@ async function handleStart(chatId, code) {
   user.telegramChatId = chatIdText;
   user.telegramReminders = reminders;
   user.telegramLinkedAt = new Date();
-  await user.save();
+  try {
+    await user.save();
+  } catch (error) {
+    // Another account linked this chat between the check above and this save (unique index).
+    if (error && error.code === 11000) {
+      await sendMessage(chatId, ALREADY_LINKED);
+      return;
+    }
+    throw error;
+  }
 
   await sendMessage(
     chatId,

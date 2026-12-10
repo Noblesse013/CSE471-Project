@@ -242,6 +242,18 @@ describe("Telegram linking (#86)", () => {
     assert.equal(donor.telegramChatId, undefined);
   });
 
+  test("the database refuses a second account on the same chat (two links at once)", async () => {
+    await User.init(); // make sure the unique index exists before testing it
+    await User.updateOne({ _id: users.host._id }, { $set: { telegramChatId: "999" } });
+    await assert.rejects(
+      User.updateOne({ _id: users.donor._id }, { $set: { telegramChatId: "999" } }),
+      (error) => error.code === 11000
+    );
+    // Unlinked users have no chat id, and any number of them is fine (sparse index).
+    await User.updateOne({ _id: users.host._id }, { $unset: { telegramChatId: 1 } });
+    assert.equal(await User.countDocuments({ telegramChatId: "999" }), 0);
+  });
+
   test("settings can toggle reminders, unlink, and validate input", async () => {
     const data = await issueCode(cookies.collector);
     await webhook(startUpdate(888, `/start ${data.code}`));
