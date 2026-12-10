@@ -49,6 +49,10 @@ const OTHER_COLLECTOR_USER = { _id: "64e000000000000000000006", name: "Rafiq Col
 
 const HOUR = 60 * 60 * 1000;
 const inHours = (n) => new Date(Date.now() + n * HOUR);
+// `/api/pickups/assigned` lists only pickups scheduled for today in Dhaka. A window that is open
+// now and closes 23 hours later keeps the default scheduled time at "now", so a test run after
+// 23:00 no longer pushes the pickup into tomorrow.
+const openTodayWindow = () => ({ pickupStart: inHours(-1), pickupEnd: inHours(23) });
 const MIRPUR = { address: "Hope Orphanage, Road 3, Mirpur 10, Dhaka", lat: 23.8069, lon: 90.3687 };
 const NEARBY = { address: "Road 7, Mirpur 2, Dhaka", lat: 23.8103, lon: 90.355 };
 
@@ -454,7 +458,7 @@ describe("#84 collector pickup status", () => {
       coordinator: HOPE._id
     });
 
-    const todayPost = await listing();
+    const todayPost = await listing(openTodayWindow());
     const todayRequest = await request(HOPE);
     const todayReservation = await reserve(todayPost, todayRequest, 5);
     const todayPickup = await api("POST", `/api/reservations/${todayReservation.body.data.reservation._id}/pickup`, {}, HOPE);
@@ -559,8 +563,8 @@ describe("#85 pickup delays and cancellations", () => {
     });
   }
 
-  async function arrangePickup({ assign = true, quantity = 4 } = {}) {
-    const post = await listing({ quantity: 10 });
+  async function arrangePickup({ assign = true, quantity = 4, listing: listingOverrides = {} } = {}) {
+    const post = await listing({ quantity: 10, ...listingOverrides });
     const req = await request(HOPE);
     const reserved = await reserve(post, req, quantity);
     const reservationId = reserved.body.data.reservation._id;
@@ -578,7 +582,7 @@ describe("#85 pickup delays and cancellations", () => {
   }
 
   test("a collector reports a delay on their own pickup, and both dashboards show it", async () => {
-    const { post, req, pickupId } = await arrangePickup();
+    const { post, req, pickupId } = await arrangePickup({ listing: openTodayWindow() });
     await ensureCollector(OTHER_COLLECTOR_USER);
     const revised = inHours(2);
 

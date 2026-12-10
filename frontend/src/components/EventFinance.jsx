@@ -4,16 +4,17 @@ import { formatDhaka, formatTaka } from '../lib/events.js'
 import {
   EXPENSE_CATEGORIES, EXPENSE_CATEGORY_LABELS, SPLIT_TYPES, SPLIT_TYPE_LABELS,
   CONTRIBUTOR_TYPES, CONTRIBUTOR_TYPE_LABELS, CONTRIBUTION_KINDS, CONTRIBUTION_KIND_LABELS,
-  PAYMENT_METHODS, PAYMENT_METHOD_LABELS, MAX_SHARE_MEMBERS, isMoneyKind,
+  PAYMENT_METHODS, PAYMENT_METHOD_LABELS, MAX_SHARE_MEMBERS, isMoneyKind, canPayOnline,
   buildExpenseBody, buildContributionBody, buildContributionDecision,
 } from '../lib/eventFinance.js'
 
 // Event finances (#97): expenses with equal/custom/percentage splits and a budget summary, who owes
 // whom (#financial balances), and cash/in-kind/sponsorship contributions whose pledges stay separate
 // from the money actually received. Everything calls the owner-only event finance API from
-// backend/controllers/eventFinanceController.js. A pledge paid online is marked received by the shared
-// checkout (#78) itself, never here: the host can only record money that arrived by cash, bank or mobile
-// banking, so nothing here invents a second payment flow. The form checks live in lib/eventFinance.js.
+// backend/controllers/eventFinanceController.js. "Pay online" sends a cash or sponsorship pledge to the
+// shared SSLCOMMERZ sandbox checkout (#78); the backend marks it received only after it validated the
+// payment (#79), never this page. By hand the host can only record money that arrived by cash, bank or
+// mobile banking. The form checks live in lib/eventFinance.js.
 
 const CONTRIBUTION_STATUS_STYLES = {
   pledged: 'bg-amber-100 text-amber-800',
@@ -421,6 +422,22 @@ function ContributionsPanel({ event, readOnly, onChanged }) {
     setActionForm({ receivedAmount: '', paymentMethod: 'cash', reason: '', note: '' })
   }
 
+  // The backend charges the pledged amount and returns the sandbox payment page. The result page
+  // (/payment/success etc.) brings the host back here afterwards.
+  async function payOnline(contribution) {
+    setError('')
+    setNotice('')
+    setAction(null)
+    setBusy(true)
+    try {
+      const { data } = await api(`/api/events/${event._id}/contributions/${contribution._id}/checkout`, { method: 'POST' })
+      window.location.assign(data.url)
+    } catch (payError) {
+      setError(payError.message)
+      setBusy(false)
+    }
+  }
+
   async function confirmAction(actionEvent) {
     actionEvent.preventDefault()
     setError('')
@@ -548,6 +565,11 @@ function ContributionsPanel({ event, readOnly, onChanged }) {
 
                   {!readOnly && contribution.status === 'pledged' && (
                     <div className="mt-2 flex flex-wrap gap-2">
+                      {canPayOnline(contribution) && (
+                        <button type="button" onClick={() => payOnline(contribution)} disabled={busy} className={primaryButton} title="Pay the pledged amount through the SSLCOMMERZ sandbox (no real money)">
+                          Pay online
+                        </button>
+                      )}
                       <button type="button" onClick={() => startReceive(contribution)} disabled={busy} className={smallButton}>Mark received</button>
                       <button type="button" onClick={() => startCancel(contribution)} disabled={busy} className={smallButton}>Cancel pledge</button>
                     </div>

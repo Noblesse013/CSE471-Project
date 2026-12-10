@@ -13,6 +13,9 @@ const adminRoutes = require("./adminRoutes");
 const aiRoutes = require("./aiRoutes");
 const telegramRoutes = require("./telegramRoutes");
 const cronRoutes = require("./cronRoutes");
+const paymentRoutes = require("./paymentRoutes");
+// Every feature that takes money registers its payment purpose here, before any gateway callback.
+require("../../utils/paymentPurposes");
 const { listDietaryTags } = require("../../controllers/dietaryTagController");
 const { listFoodUnits } = require("../../controllers/foodUnitController");
 const events = require("../../controllers/eventController");
@@ -34,6 +37,7 @@ router.use("/admin", adminRoutes); // /admin/overview
 router.use("/ai", aiRoutes); // AI help for hosts (#88)
 router.use("/telegram", telegramRoutes); // Telegram linking and webhook (#86)
 router.use("/cron", cronRoutes); // scheduled pickup reminders (#87)
+router.use("/payments", paymentRoutes); // the shared SSLCOMMERZ sandbox checkout (#78)
 router.get("/dietary-tags", listDietaryTags); // the shared diet list, no login needed (#11)
 router.get("/food-units", listFoodUnits); // the shared unit list, no login needed (#24)
 router.get("/invitations/:token", asyncHandler(events.getPublicInvitation));

@@ -2,6 +2,9 @@
 const Expense = require("../models/Expense");
 const Contribution = require("../models/Contribution");
 const { ApiError } = require("../utils/apiResponse");
+const checkout = require("../utils/checkout");
+// Registers the "contribution" purpose with the checkout, so a pledge can be paid online.
+require("../utils/contributionPayments");
 const {
   fail,
   withPrefix,
@@ -375,6 +378,45 @@ async function updateContribution(req, res) {
   res.json(response);
 }
 
+// ---------- API 16 - POST /api/events/:id/contributions/:contributionId/checkout ----------
+// No body. Starts the shared SSLCOMMERZ sandbox checkout (#78) for a pledged cash or sponsorship
+// contribution and returns the payment page URL. The amount is the pledged amount from the
+// database, never a number from the browser. The pledge becomes "received" only once the backend
+// has validated the payment with SSLCOMMERZ (#79), by utils/contributionPayments.js.
+async function startContributionCheckout(req, res) {
+  if (req.body !== undefined && !(isPlainObject(req.body) && Object.keys(req.body).length === 0)) {
+    fail("This request takes no body: the amount charged is always the pledged amount.");
+  }
+  const event = await findEvent(req.params.id);
+  if (event.status === "cancelled") {
+    throw new ApiError(409, "EVENT_CANCELLED", "Contributions to a cancelled event cannot be paid.");
+  }
+  if ((event.currency || "BDT") !== "BDT") {
+    throw new ApiError(400, "CURRENCY_NOT_SUPPORTED", "Online payments are taken in BDT only.");
+  }
+  const contribution = await Contribution.findOne({ _id: req.params.contributionId, event: event._id });
+  if (!contribution) throw new ApiError(404, "CONTRIBUTION_NOT_FOUND", "Contribution not found for this event.");
+  if (!MONEY_KINDS.includes(contribution.kind)) {
+    throw new ApiError(400, "NOT_A_MONEY_CONTRIBUTION", "Only cash and sponsorship pledges can be paid online. Mark in-kind contributions received instead.");
+  }
+  if (contribution.status !== "pledged") {
+    throw new ApiError(409, "CONTRIBUTION_NOT_OPEN", `This contribution is already ${contribution.status}.`);
+  }
+
+  const { payment, url } = await checkout.startCheckout({
+    user: req.user,
+    purpose: "contribution",
+    refId: contribution._id,
+    amountBdt: contribution.pledgedAmount,
+    productName: `Contribution from ${contribution.contributorName} to ${event.title}`.slice(0, 100)
+  });
+  res.status(201).json({
+    success: true,
+    message: "Payment page ready. The pledge counts as received once the payment is confirmed.",
+    data: { url, payment: await checkout.toPublic(payment) }
+  });
+}
+
 module.exports = {
   addExpense,
   listExpenses,
@@ -382,5 +424,6 @@ module.exports = {
   addContribution,
   listContributions,
   updateContribution,
+  startContributionCheckout,
   splitCents
 };
