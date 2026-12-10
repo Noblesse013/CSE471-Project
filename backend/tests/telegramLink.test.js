@@ -347,3 +347,58 @@ describe("Telegram linking (#86)", () => {
     }
   });
 });
+
+describe("Telegram /help and /status", () => {
+  test("/help lists the commands, and an unknown command points to /help", async () => {
+    let res = await webhook(startUpdate(123, "/help"));
+    assert.equal(res.status, 200);
+    const help = lastReply();
+    for (const command of ["/status", "/stop", "/help"]) assert.ok(help.includes(command), `help lists ${command}`);
+
+    res = await webhook(startUpdate(123, "/whatever"));
+    assert.equal(res.status, 200);
+    assert.match(lastReply(), /\/help/);
+  });
+
+  test("/status in an unlinked chat says how to link", async () => {
+    const res = await webhook(startUpdate(321, "/status"));
+    assert.equal(res.status, 200);
+    assert.match(lastReply(), /not linked to Utshob/);
+    assert.match(lastReply(), /Settings → Telegram/);
+  });
+
+  test("/status shows the linked account and follows /stop", async () => {
+    const data = await issueCode(cookies.coord);
+    await webhook(startUpdate(654, `/start ${data.code}`));
+
+    await webhook(startUpdate(654, "/status"));
+    let reply = lastReply();
+    assert.match(reply, /Linked to Coordinator One \(coordinator\)/);
+    assert.match(reply, /Reminders: on/);
+    assert.match(reply, /Linked since /);
+    assert.ok(!reply.includes("coord@test.org"), "status never shows the email");
+
+    await webhook(startUpdate(654, "/stop"));
+    await webhook(startUpdate(654, "/status"));
+    reply = lastReply();
+    assert.match(reply, /Reminders: off/);
+    assert.match(reply, /Turn them on in Settings/);
+  });
+
+  test("/status for a host says reminders need a paid plan (#76)", async () => {
+    const data = await issueCode(cookies.host);
+    await webhook(startUpdate(987, `/start ${data.code}`));
+    await webhook(startUpdate(987, "/status"));
+    assert.match(lastReply(), /Linked to Host One \(host\)/);
+    assert.match(lastReply(), /need a paid plan/);
+  });
+
+  test("commands picked from the menu with the bot's name still work", async () => {
+    const data = await issueCode(cookies.donor);
+    await webhook(startUpdate(246, `/start ${data.code}`));
+    await webhook(startUpdate(246, `/STATUS@${BOT}`));
+    assert.match(lastReply(), /Linked to Donor One \(donor\)/);
+    await webhook(startUpdate(246, `/help@${BOT}`));
+    assert.match(lastReply(), /Utshob bot commands/);
+  });
+});
