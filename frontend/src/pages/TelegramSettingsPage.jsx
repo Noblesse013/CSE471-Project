@@ -8,6 +8,7 @@ import { formatDhaka } from '../lib/events.js'
 import {
   createLinkCode, messageTypesFor, getTelegramStatus, setTelegramReminders, timeLeft, unlinkTelegram,
 } from '../lib/telegram.js'
+import { telegramLinks } from '../lib/telegramLinks.js'
 import { useNow } from '../lib/useNow.js'
 
 // /settings/telegram (#86): link a Telegram chat with a one-time code, turn reminders on or off,
@@ -165,8 +166,19 @@ function PlaneIcon() {
   )
 }
 
+// "Open Telegram" opens the app directly; the small link below is for when the app isn't installed.
+function WebFallback({ href }) {
+  return (
+    <p className="text-xs text-gray-500">
+      Nothing opened? <a href={href} target="_blank" rel="noreferrer" className="font-medium text-emerald-700 underline">Open it in the browser</a> or on your phone.
+    </p>
+  )
+}
+
 function ConnectionCard({ status, linkCode, codeLeft, busy, onGetCode, onCheckAgain, onUnlink }) {
   const setUp = Boolean(status.botUsername)
+  const chat = telegramLinks(status.botUsername)
+  const start = linkCode ? telegramLinks(linkCode.botUsername, linkCode.code) : null
   return (
     <section className={CARD}>
       <h2 className="text-lg font-semibold text-gray-900">Telegram connection</h2>
@@ -184,9 +196,13 @@ function ConnectionCard({ status, linkCode, codeLeft, busy, onGetCode, onCheckAg
             Your Telegram chat is linked{status.linkedAt && <> since {formatDhaka(status.linkedAt, { dateStyle: 'medium', timeStyle: 'short' })}</>}.
             Send <code className="rounded bg-gray-100 px-1">/stop</code> to the bot to pause reminders.
           </p>
-          <button type="button" onClick={onUnlink} disabled={Boolean(busy)} className={`mt-4 ${DANGER_BUTTON}`}>
-            Unlink Telegram
-          </button>
+          <div className="mt-4 flex flex-wrap gap-3">
+            {chat && <a href={chat.app} className={PRIMARY_BUTTON}>Open Telegram</a>}
+            <button type="button" onClick={onUnlink} disabled={Boolean(busy)} className={DANGER_BUTTON}>
+              Unlink Telegram
+            </button>
+          </div>
+          {chat && <div className="mt-3"><WebFallback href={chat.web} /></div>}
         </>
       ) : !setUp ? (
         <div className="mt-4">
@@ -200,11 +216,12 @@ function ConnectionCard({ status, linkCode, codeLeft, busy, onGetCode, onCheckAg
             The link works once and expires in {codeLeft}. This page updates by itself when you're linked.
           </NoteBox>
           <div className="flex flex-wrap gap-3">
-            <a href={linkCode.startUrl} target="_blank" rel="noreferrer" className={PRIMARY_BUTTON}>Open Telegram</a>
+            <a href={start ? start.app : linkCode.startUrl} className={PRIMARY_BUTTON}>Open Telegram</a>
             <button type="button" onClick={onCheckAgain} disabled={Boolean(busy)} className={SECONDARY_BUTTON}>
               {busy === 'check' ? 'Checking…' : 'Check again'}
             </button>
           </div>
+          <WebFallback href={linkCode.startUrl} />
           <p className="text-xs text-gray-500">
             On another device? Send <code className="rounded bg-gray-100 px-1">/start {linkCode.code}</code> to @{linkCode.botUsername}.
           </p>
