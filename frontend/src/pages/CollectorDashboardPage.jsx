@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '../auth/auth-context.js'
+import AvailabilitySwitch from '../components/AvailabilitySwitch.jsx'
 import { NoteBox } from '../components/ContextCard.jsx'
 import { DashboardPage, ListPanel, Notice, PanelEmpty, PanelNote } from '../components/Dashboard.jsx'
 import { api } from '../lib/api.js'
@@ -125,6 +126,7 @@ export default function CollectorDashboardPage() {
       eyebrow="Collector dashboard"
       title={`Hello, ${user.name || 'collector'}`}
       subtitle="Your pickups scheduled for today. All times are Dhaka time (BST)."
+      actions={<AvailabilitySwitch />}
     >
       <Notice>{notice}</Notice>
       {error && <div className="mt-6"><NoteBox tone="red" title="Couldn't load your pickups">{error}</NoteBox></div>}
