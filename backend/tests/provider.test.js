@@ -1732,6 +1732,168 @@ describe("provider matching", () => {
     assert.equal((await search("outsideCatering=maybe")).status, 400);
     assert.equal((await search("area=a")).status, 400);
   });
+
+  test("caps results at 10 per category and groups by category", async () => {
+    const originals = await Provider.find({ "credential.status": "approved", isActive: true, category: "venue" }).lean();
+    const template = originals[0];
+    const extras = [];
+    for (let i = 0; i < 12; i++) {
+      extras.push({
+        ...template,
+        _id: new mongoose.Types.ObjectId(),
+        owner: new mongoose.Types.ObjectId(),
+        name: `Extra Venue ${String(i).padStart(2, "0")}`,
+        email: `extra.venue.${i}@example.com`,
+        seedKey: undefined,
+        notifications: [],
+        credential: { status: "approved", documents: [] },
+        packages: [{ name: "Pkg", pricingType: "flat", price: 50000 + i, minGuests: 1, maxGuests: 1000, inclusions: ["Hall"], isActive: true }]
+      });
+    }
+    await Provider.insertMany(extras);
+    await User.insertMany(extras.map((p, i) => ({
+      _id: p.owner,
+      name: `Extra Venue Owner ${i}`,
+      email: `extra.venue.owner.${i}@example.com`,
+      passwordHash: "hash",
+      role: "vendor",
+      status: "active"
+    })));
+
+    const res = await search("category=venue&guestCount=100&date=" + day(20));
+    assert.equal(res.status, 200);
+    assert.ok(Array.isArray(res.body.results.venue));
+    assert.equal(res.body.results.venue.length, 10);
+    assert.ok(res.body.count <= 10);
+    assert.equal(res.body.criteria.guestCount, 100);
+    assert.equal(res.body.criteria.category, "venue");
+  });
+
+  test("preferences are validated and affect ranking using existing provider fields", async () => {
+    assert.equal((await search('guestCount=60&preferences=not-json')).status, 400);
+    assert.equal((await search('guestCount=60&preferences={"halal":"yes"}')).status, 400);
+    assert.equal((await search('guestCount=60&preferences={"unknown":true}')).status, 400);
+
+    await Provider.updateOne({ _id: PR.SHAHI_DAWAT }, { $set: { description: "Traditional halal Mughlai catering." } });
+    await Provider.updateOne({ _id: PR.SPICE_GARDEN }, { $set: { description: "Family restaurant." } });
+
+    const res = await search(`guestCount=60&category=restaurant,caterer&preferences=${encodeURIComponent(JSON.stringify({ halal: true }))}`);
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.results.caterer.map((p) => p.name), ["Shahi Dawat"]);
+    assert.equal(res.body.results.caterer[0].matchScore, 1);
+    assert.deepEqual(res.body.results.caterer[0].matchedPreferences, ["halal"]);
+    assert.equal(res.body.results.restaurant[0].matchScore, 0);
+  });
+
+  test("preference text matching uses whole words and ignores negation", async () => {
+    // "ac" must not match inside package/place/space, but must match AC / air conditioned.
+    await Provider.updateOne({ _id: PR.GRAND_HALL }, { $set: { description: "Spacious palace with premium package space." } });
+    await Provider.updateOne({ _id: PR.SHAHI_DAWAT }, { $set: { description: "Air conditioned catering setup with AC hall." } });
+    let res = await search(`guestCount=200&category=venue,caterer&preferences=${encodeURIComponent(JSON.stringify({ ac: true }))}`);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.results.venue[0].matchScore, 0);
+    assert.deepEqual(res.body.results.venue[0].matchedPreferences, []);
+    assert.equal(res.body.results.caterer[0].matchScore, 1);
+    assert.deepEqual(res.body.results.caterer[0].matchedPreferences, ["ac"]);
+
+    // "veg" inside "vegan" must not count as vegetarian; explicit vegetarian does.
+    await Provider.updateOne({ _id: PR.SHAHI_DAWAT }, { $set: { description: "Vegan menu options." } });
+    await Provider.updateOne({ _id: PR.SPICE_GARDEN }, { $set: { description: "Vegetarian friendly family restaurant." } });
+    res = await search(`guestCount=60&category=restaurant,caterer&preferences=${encodeURIComponent(JSON.stringify({ vegetarian: true }))}`);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.results.caterer[0].name, "Shahi Dawat");
+    assert.equal(res.body.results.caterer[0].matchScore, 0);
+    assert.equal(res.body.results.restaurant[0].name, "Spice Garden");
+    assert.equal(res.body.results.restaurant[0].matchScore, 1);
+
+    // Negated phrase does not score.
+    await Provider.updateOne({ _id: PR.SPICE_GARDEN }, { $set: { description: "Family restaurant with no parking available." } });
+    res = await search(`guestCount=60&category=restaurant&preferences=${encodeURIComponent(JSON.stringify({ parking: true }))}`);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.results.restaurant[0].matchScore, 0);
+  });
+
+  test("text-only false preference does not match missing words and ac aliases do not double-score", async () => {
+    await Provider.updateOne({ _id: PR.SPICE_GARDEN }, { $set: { description: "Simple family restaurant." } });
+    let res = await search(`guestCount=60&category=restaurant&preferences=${encodeURIComponent(JSON.stringify({ halal: false, wifi: false }))}`);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.results.restaurant[0].matchScore, 0);
+    assert.deepEqual(res.body.results.restaurant[0].matchedPreferences, []);
+
+    await Provider.updateOne({ _id: PR.SPICE_GARDEN }, { $set: { description: "Air conditioned restaurant." } });
+    res = await search(`guestCount=60&category=restaurant&preferences=${encodeURIComponent(JSON.stringify({ ac: true, airConditioning: true }))}`);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.results.restaurant[0].matchScore, 1);
+    assert.deepEqual(res.body.results.restaurant[0].matchedPreferences, ["ac"]);
+  });
+
+  test("structured preference field is authoritative and ranks over text-only absence", async () => {
+    // outsideCatering is the only structured preference field on Provider.
+    await Provider.updateOne({ _id: PR.GRAND_HALL }, { $set: { outsideCatering: { allowed: true, fee: 0 } } });
+    await Provider.updateOne({ _id: PR.SPICE_GARDEN }, { $set: { outsideCatering: { allowed: false, fee: 0 }, description: "Restaurant mentions outside catering in text." } });
+    const res = await search(`guestCount=120&category=venue,restaurant&preferences=${encodeURIComponent(JSON.stringify({ outsideCatering: false }))}`);
+    assert.equal(res.status, 200);
+    // Grand Hall allows outside catering, so it should NOT match wanted=false.
+    const venue = res.body.results.venue[0];
+    const restaurant = res.body.results.restaurant[0];
+    assert.ok(venue, "venue result expected");
+    assert.ok(restaurant, "restaurant result expected");
+    // outsideCatering is a hard/rule-style preference and not added to ranking score.
+    assert.equal(venue.matchScore, 0);
+    assert.equal(restaurant.matchScore, 0);
+    assert.deepEqual(venue.matchedPreferences, []);
+    assert.deepEqual(restaurant.matchedPreferences, []);
+  });
+
+  test("returns helpful no-match reasons instead of an error", async () => {
+    const budget = await search(`date=${day(20)}&guestCount=200&budget=1000&category=venue`);
+    assert.equal(budget.status, 200);
+    assert.deepEqual(budget.body.results.venue, []);
+    assert.ok(budget.body.noMatchReasons.venue.includes("OVER_BUDGET"));
+
+    const capacity = await search(`date=${day(20)}&guestCount=5000&category=venue`);
+    assert.equal(capacity.status, 200);
+    assert.deepEqual(capacity.body.results.venue, []);
+    assert.ok(capacity.body.noMatchReasons.venue.includes("CAPACITY_TOO_SMALL"));
+
+    const unavailable = await search(`date=${day(10)}&guestCount=200&category=venue`);
+    assert.equal(unavailable.status, 200);
+    assert.deepEqual(unavailable.body.results.venue, []);
+    assert.ok(unavailable.body.noMatchReasons.venue.includes("UNAVAILABLE_ON_DATE"));
+
+    const outside = await search(`date=${day(20)}&guestCount=60&category=restaurant&preferences=${encodeURIComponent(JSON.stringify({ outsideCatering: true }))}`);
+    assert.equal(outside.status, 200);
+    assert.deepEqual(outside.body.results.restaurant, []);
+    assert.ok(outside.body.noMatchReasons.restaurant.includes("OUTSIDE_CATERING_NOT_ALLOWED"));
+  });
+
+  test("accepts location and geocodes it with Nominatim (mocked)", async () => {
+    const calls = [];
+    globalThis.fetch = async (url, options) => {
+      calls.push({ url: String(url), options });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [{
+          display_name: "Gulshan, Dhaka, Bangladesh",
+          lat: "23.7925",
+          lon: "90.4078",
+          type: "suburb",
+          osm_type: "relation",
+          osm_id: 123,
+          address: { suburb: "Gulshan", city: "Dhaka" }
+        }]
+      };
+    };
+
+    const res = await search(`location=Gulshan&category=venue&guestCount=200&date=${day(20)}`);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.location.displayName, "Gulshan, Dhaka, Bangladesh");
+    assert.equal(res.body.criteria.location, "Gulshan");
+    assert.equal(calls.length, 1);
+    assert.match(calls[0].options.headers["User-Agent"], /UTSHOB/);
+    assert.ok(res.body.results.venue[0].distanceKm !== undefined);
+  });
 });
 
 // Pause both writes after their reads/validation, making stale-revision races deterministic.
