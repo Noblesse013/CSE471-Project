@@ -28,6 +28,7 @@ import NewProviderPage from './pages/NewProviderPage.jsx'
 import EditProviderPage from './pages/EditProviderPage.jsx'
 import ProviderProfilePage from './pages/ProviderProfilePage.jsx'
 import VendorsPage from './pages/VendorsPage.jsx'
+import ProviderSearchPage from './pages/ProviderSearchPage.jsx'
 import MyPackagesPage from './pages/MyPackagesPage.jsx'
 import PackageEditorPage from './pages/PackageEditorPage.jsx'
 import BusinessDocumentsPage from './pages/BusinessDocumentsPage.jsx'
@@ -82,6 +83,8 @@ export default function App() {
             <Route path="/vendor/documents" element={<VendorOnly><BusinessDocumentsPage /></VendorOnly>} />
             <Route path="/vendor/availability" element={<VendorOnly><VendorAvailabilityPage /></VendorOnly>} />
             <Route path="/vendors" element={<VendorsPage />} />
+            {/* Provider search for an event (#98): hosts only. */}
+            <Route path="/vendors/search" element={<HostOnly><ProviderSearchPage /></HostOnly>} />
             <Route path="/providers/:id" element={<ProviderProfilePage />} />
             {/* Packages (#17): vendors manage their own. */}
             <Route path="/vendor/packages" element={<VendorOnly><MyPackagesPage /></VendorOnly>} />
@@ -98,10 +101,10 @@ export default function App() {
             <Route path="/food/requests/new" element={<FoodRequesterOnly><NewFoodRequestPage /></FoodRequesterOnly>} />
             <Route path="/food/requests/:id" element={<FoodRequesterOnly><FoodRequestDetailsPage /></FoodRequesterOnly>} />
             <Route path="/food/requests/:id/edit" element={<FoodRequesterOnly><EditFoodRequestPage /></FoodRequesterOnly>} />
-            <Route path="/pickups" element={<FoodRequesterOnly><PickupDashboardPage /></FoodRequesterOnly>} />
-            <Route path="/pickups/:id" element={<FoodRequesterOnly><PickupTrackingPage /></FoodRequesterOnly>} />
             <Route path="/settings" element={<Navigate to="/settings/telegram" replace />} />
             <Route path="/settings/telegram" element={<RoleOnly><TelegramSettingsPage /></RoleOnly>} />
+            <Route path="/pickups" element={<FoodRequesterOnly><PickupDashboardPage /></FoodRequesterOnly>} />
+            <Route path="/pickups/:id" element={<FoodRequesterOnly><PickupTrackingPage /></FoodRequesterOnly>} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </div>
