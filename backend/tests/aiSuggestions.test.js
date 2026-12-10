@@ -170,6 +170,30 @@ describe("applying", () => {
     assert.deepEqual(saved.menu.map((m) => [m.name, m.plannedQuantity]), [["Beef tehari", 12.5], ["Borhani", 10]]);
   });
 
+  test("a suggestion that matches the event already is applied without saving anything", async () => {
+    const event = await withInvitation(await newEvent());
+    const sameBudget = await suggest(event, "budget", { budget: 100000 });
+    const res = await apply(sameBudget);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.changed, false);
+    assert.match(res.body.message, /already matched/);
+    assert.equal(res.body.data.suggestion.status, "applied", "it can't be applied again");
+
+    const fresh = await Event.findById(event._id);
+    const sameTemplate = await suggest(fresh, "template", { template: "classic" });
+    const again = await apply(sameTemplate);
+    assert.equal(again.status, 200);
+    assert.equal(again.body.data.changed, false);
+    assert.equal(again.body.data.event.inviteToken, undefined);
+    const saved = await Event.findById(event._id);
+    assert.equal(saved.__v, event.__v, "nothing was saved");
+    assert.equal(saved.history.length, event.history.length, "no empty history entry");
+
+    const real = await apply(await suggest(saved, "budget", { budget: 90000 }));
+    assert.equal(real.body.data.changed, true);
+    assert.match(real.body.message, /was applied/);
+  });
+
   test("if the event changed since, applying is refused and the suggestion stays pending", async () => {
     const event = await newEvent();
     const s = await suggest(event, "budget", { budget: 90000 });

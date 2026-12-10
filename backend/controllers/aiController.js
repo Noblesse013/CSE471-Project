@@ -5,7 +5,6 @@ const suggestions = require("../utils/aiSuggestions");
 const AiSuggestion = require("../models/AiSuggestion");
 const { readQueryEnum } = require("../utils/eventHelpers");
 const { ApiError } = require("../utils/apiResponse");
-// AI help for hosts (#88). The Gemini calls and the monthly AI request count live in utils/gemini.js.
 
 // GET /api/ai/usage -> { used, limit, resetsOn }: the "AI requests: 4 of 10 this month" line.
 async function getUsage(req, res) {
@@ -27,8 +26,12 @@ async function getSuggestion(req, res) {
 
 // POST /api/ai/suggestions/:id/apply -> { suggestion, event }
 async function applySuggestion(req, res) {
-  const { suggestion, event } = await suggestions.applySuggestion(req.params.id, req.user);
-  res.json({ success: true, message: "AI's suggestion was applied.", data: { suggestion: suggestions.toPublic(suggestion), event } });
+  const { suggestion, event, changed } = await suggestions.applySuggestion(req.params.id, req.user);
+  res.json({
+    success: true,
+    message: changed ? "AI's suggestion was applied." : "Your event already matched AI's suggestion, so nothing changed.",
+    data: { suggestion: suggestions.toPublic(suggestion), event, changed }
+  });
 }
 
 // POST /api/ai/suggestions/:id/discard -> the discarded suggestion. The event doesn't change.

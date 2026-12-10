@@ -60,6 +60,8 @@ export default function AiSuggestionReview({ suggestion, onApplied, onDiscarded 
   const [busy, setBusy] = useState(null) // 'apply' | 'discard' | null
   const [error, setError] = useState('')
   const [status, setStatus] = useState(suggestion.status)
+  // false when applying changed nothing because the event already had AI's values.
+  const [changed, setChanged] = useState(true)
 
   async function decide(action) {
     setBusy(action)
@@ -68,6 +70,7 @@ export default function AiSuggestionReview({ suggestion, onApplied, onDiscarded 
       const { data, message } = await api(`/api/ai/suggestions/${suggestion._id}/${action}`, { method: 'POST' })
       if (action === 'apply') {
         setStatus('applied')
+        setChanged(data.changed !== false)
         if (onApplied) onApplied(data.event, message)
       } else {
         setStatus('discarded')
@@ -132,7 +135,9 @@ export default function AiSuggestionReview({ suggestion, onApplied, onDiscarded 
         </div>
       ) : (
         <p className="mt-4 text-sm text-gray-600">
-          {status === 'applied' ? '✓ Applied to your event.' : 'Discarded. Nothing was changed.'}
+          {status === 'discarded'
+            ? 'Discarded. Nothing was changed.'
+            : changed ? '✓ Applied to your event.' : 'Your event already matched this suggestion, so nothing changed.'}
         </p>
       )}
     </section>

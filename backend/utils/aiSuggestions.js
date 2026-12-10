@@ -122,8 +122,10 @@ async function listSuggestions(user, eventId, status) {
 }
 
 // Applies a pending suggestion once, only if the event hasn't changed since it was made.
-// Returns { suggestion, event }. If the change is refused (e.g. the event is locked, or the
-// value breaks a rule), the suggestion stays pending and the same error as a manual edit is thrown.
+// Returns { suggestion, event, changed }. changed is false when the event already had AI's values:
+// the suggestion still counts as applied (it can't be applied again), but nothing was saved.
+// If the change is refused (e.g. the event is locked, or the value breaks a rule), the suggestion
+// stays pending and the same error as a manual edit is thrown.
 async function applySuggestion(id, user) {
   const suggestion = await findOwnSuggestion(id, user);
   if (suggestion.status !== "pending") throw alreadyDecided(suggestion.status);
@@ -141,12 +143,21 @@ async function applySuggestion(id, user) {
 
   try {
     let saved;
+    let changed = true;
     if (KINDS[suggestion.kind].target === "event") {
-      ({ event: saved } = await events.editEvent(event._id, { version: suggestion.eventVersion, ...suggestion.changes }, { note: APPLIED_NOTE }));
+      const result = await events.editEvent(event._id, { version: suggestion.eventVersion, ...suggestion.changes }, { note: APPLIED_NOTE });
+      saved = result.event;
+      changed = result.changes.length > 0;
     } else {
       const invitation = event.invitation;
       if (!invitation) {
         throw new ApiError(409, "INVITATION_NOT_SET_UP", "Set up the invitation first, then apply AI's suggestion.");
+      }
+      if (Object.entries(suggestion.changes).every(([field, value]) => invitation[field] === value)) {
+        // Saving would only add an empty history entry, so nothing is saved.
+        const current = await Event.findById(event._id);
+        const data = events.withSummary(current);
+        return { suggestion: claimed, event: data, changed: false };
       }
       // The saved invitation as the editor would send it, with only AI's field changed.
       saved = await events.saveInvitation(event._id, {
@@ -160,7 +171,7 @@ async function applySuggestion(id, user) {
     // Same as GET /api/events/:id, minus the raw invite token.
     const data = events.withSummary(saved);
     delete data.inviteToken;
-    return { suggestion: claimed, event: data };
+    return { suggestion: claimed, event: data, changed };
   } catch (error) {
     await AiSuggestion.updateOne({ _id: claimed._id, status: "applied" }, { $set: { status: "pending", decidedAt: null } });
     if (error.code === "EVENT_CHANGED") throw outdated();
