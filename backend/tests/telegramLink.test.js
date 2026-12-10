@@ -399,6 +399,6 @@ describe("Telegram /help and /status", () => {
     await webhook(startUpdate(246, `/STATUS@${BOT}`));
     assert.match(lastReply(), /Linked to Donor One \(donor\)/);
     await webhook(startUpdate(246, `/help@${BOT}`));
-    assert.match(lastReply(), /Utshob bot commands/);
+    assert.match(lastReply(), /Here's what I can do/);
   });
 });
