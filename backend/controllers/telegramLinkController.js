@@ -7,19 +7,29 @@ const { hasTelegramReminders } = require("../utils/telegramAccess");
 const { isConfigured, sendMessage } = require("../utils/telegram");
 const { ApiError } = require("../utils/apiResponse");
 
-const START_HELP = "Open Settings → Telegram in Utshob, press the link button, then send /start again.";
-const INVALID_CODE = "That link code is invalid or has expired. Open Settings → Telegram in Utshob to get a new one.";
-const STOPPED = "Reminders are off. Send /start from Settings to turn them back on.";
-const ALREADY_LINKED = "This Telegram account is already linked to an Utshob account. Unlink it there first.";
-const UNKNOWN_COMMAND = "I don't know that command. Send /help to see what I can do.";
-const NOT_LINKED = "This Telegram account is not linked to Utshob. Open Settings → Telegram in Utshob and press the link button.";
+// Ushi, the bot's voice: warm, short and clear, with a little emoji. Every reply still says plainly
+// what happened and what to do next, so it works for someone reading it in a hurry on the road.
+const START_HELP = [
+  "Hi, I'm Ushi 👋 Utshob's pickup helper.",
+  "To connect us, open Settings → Telegram in Utshob and tap Link Telegram. I'll take it from there!"
+].join("\n");
+const INVALID_CODE = "Hmm, that link is invalid or has expired 🤔 Grab a fresh one from Settings → Telegram in Utshob and try again.";
+const STOPPED = [
+  "Okay, I'll stay quiet 🤫 Reminders are off.",
+  "You'll still see everything under the bell in Utshob. Turn me back on any time in Settings → Telegram."
+].join("\n");
+const ALREADY_LINKED = "This Telegram is already linked to another Utshob account 🙂 Unlink it there first, then come back to me.";
+const UNKNOWN_COMMAND = "Sorry, I didn't catch that 😅 Send /help to see what I can do.";
+const NOT_LINKED = "I don't know this chat yet 🙂 It's not linked to Utshob. Open Settings → Telegram in Utshob and tap Link Telegram to connect us.";
+const NOT_ACTIVE = "This Utshob account isn't active right now. An admin can help you with that 🙏";
+const PRIVATE_ONLY = "I only chat one-to-one 🙂 Open a private chat with me to link your Utshob account.";
 const HELP = [
-  "Utshob bot commands:",
-  "/status - which Utshob account this chat is linked to, and whether reminders are on",
-  "/stop - turn reminders off",
+  "Here's what I can do 🍱",
+  "/status - see which account I'm linked to, and whether reminders are on",
+  "/stop - pause reminders (everything stays under the bell in Utshob)",
   "/help - show this list",
   "",
-  "To link this chat or turn reminders back on, open Settings → Telegram in Utshob."
+  "To link me or turn reminders back on, open Settings → Telegram in Utshob."
 ].join("\n");
 const ROLE_NAMES = { coordinator: "coordinator", collector: "collector", donor: "donor", host: "host", vendor: "vendor", admin: "admin" };
 
@@ -152,7 +162,7 @@ async function handleStart(chatId, code) {
 
   const user = await User.findById(link.user).select("+telegramChatId");
   if (!user || user.isActive === false) {
-    await sendMessage(chatId, "This account is not active. Ask an admin for help.");
+    await sendMessage(chatId, NOT_ACTIVE);
     return;
   }
 
@@ -171,11 +181,19 @@ async function handleStart(chatId, code) {
     throw error;
   }
 
+  const hello = `🎉 Telegram linked! Hi ${user.name}, I'm Ushi.`;
   await sendMessage(
     chatId,
     reminders
-      ? "Telegram linked. Reminders are on. Send /stop to turn them off."
-      : "Telegram linked. Telegram reminders need a paid plan; upgrade, then turn them on in Settings."
+      ? [
+        hello,
+        "I'll message you here about your pickups: new assignments, reminders, delays and cancellations, so no food gets left behind.",
+        "Reminders are on. Send /help to see what I can do, or /stop to take a break."
+      ].join("\n")
+      : [
+        hello,
+        "Telegram reminders need a paid plan for hosts. Once you upgrade, turn them on in Settings → Telegram and I'll start sending updates."
+      ].join("\n")
   );
 }
 
@@ -201,14 +219,14 @@ async function handleStatus(chatId) {
 
   let reminders;
   if (!hasTelegramReminders(user)) {
-    reminders = "Reminders: off. Telegram reminders need a paid plan for your account.";
+    reminders = "🔕 Reminders: off. Telegram reminders need a paid plan for hosts.";
   } else if (user.telegramReminders) {
-    reminders = "Reminders: on. Send /stop to turn them off.";
+    reminders = "🔔 Reminders: on. I'll message you about your pickups. Send /stop to pause.";
   } else {
-    reminders = "Reminders: off. Turn them on in Settings → Telegram in Utshob.";
+    reminders = "🔕 Reminders: off. Turn them on in Settings → Telegram whenever you're ready.";
   }
 
-  const lines = [`Linked to ${user.name} (${ROLE_NAMES[user.role] || user.role}).`, reminders];
+  const lines = ["Here's how things look 📋", `👤 Linked to ${user.name} (${ROLE_NAMES[user.role] || user.role})`, reminders];
   if (user.telegramLinkedAt) {
     const since = new Date(user.telegramLinkedAt).toLocaleDateString("en-GB", {
       day: "numeric",
@@ -216,7 +234,7 @@ async function handleStatus(chatId) {
       year: "numeric",
       timeZone: "Asia/Dhaka"
     });
-    lines.push(`Linked since ${since}.`);
+    lines.push(`📅 Linked since ${since}`);
   }
   await sendMessage(chatId, lines.join("\n"));
 }
@@ -228,7 +246,7 @@ async function handleMessage(message) {
   if (!chatId || !text) return;
 
   if (chatType !== "private") {
-    await sendMessage(chatId, "Open a private chat with this bot to link your Utshob account.");
+    await sendMessage(chatId, PRIVATE_ONLY);
     return;
   }
 
