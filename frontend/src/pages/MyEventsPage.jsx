@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth/auth-context.js'
+import { BentoGrid, BigTile, Strip, Tile } from '../components/Bento.jsx'
 import {
-  DashboardPage, FilterSelect, ListPanel, Notice, PanelEmpty, PanelError, PanelNote, PRIMARY_BUTTON, Row, RowActions, RowList,
-  SECONDARY_BUTTON, StatTiles,
+  DashboardPage, FilterSelect, ListPanel, Notice, PanelEmpty, PanelError, PanelNote, PRIMARY_BUTTON, SECONDARY_BUTTON,
 } from '../components/Dashboard.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
+import { dayWord, daysAway, hostBento } from '../lib/dashboards.js'
 import { EVENT_TYPE_LABELS, formatDhaka } from '../lib/events.js'
 
-// Each filter (and count tile) picks events by when they are or by status.
+// Each filter picks events by when they are or by status.
 const GROUPS = {
   upcoming: (event) => event.when === 'upcoming',
   past: (event) => event.when === 'past',
@@ -17,13 +18,6 @@ const GROUPS = {
   completed: (event) => event.status === 'completed',
   cancelled: (event) => event.status === 'cancelled',
 }
-
-const TILES = [
-  { key: 'upcoming', label: 'Upcoming', hint: 'Still to happen', tone: 'text-emerald-700' },
-  { key: 'draft', label: 'Drafts', hint: 'Not published yet', tone: 'text-amber-700' },
-  { key: 'completed', label: 'Completed', hint: 'Held and closed', tone: 'text-blue-700' },
-  { key: 'cancelled', label: 'Cancelled', hint: 'Called off', tone: 'text-gray-900' },
-]
 
 const FILTERS = [
   { value: 'all', label: 'All events' },
@@ -34,8 +28,15 @@ const FILTERS = [
   { value: 'cancelled', label: 'Cancelled' },
 ]
 
-const COLUMNS = 'md:grid-cols-[minmax(0,1.3fr)_11rem_minmax(0,1fr)_6rem_8rem_7rem]'
-const SHORT = { dateStyle: 'medium', timeStyle: 'short' }
+// "Shapla Convention Hall, Mirpur 1, Dhaka": the division is added only when the venue doesn't
+// already end with it (so it never reads "Dhaka, Dhaka").
+const placeOf = (event) => {
+  const venue = String(event.venue || '').trim()
+  const division = String(event.division || '').trim()
+  if (!division || venue.toLowerCase().endsWith(division.toLowerCase())) return venue
+  return venue ? `${venue}, ${division}` : division
+}
+const clock = (date) => formatDhaka(date, { hour: 'numeric', minute: '2-digit', hour12: true })
 
 // The host's dashboard (/dashboard/host): their own events, upcoming and past.
 export default function MyEventsPage() {
@@ -64,7 +65,8 @@ export default function MyEventsPage() {
     return () => { active = false }
   }, [attempt])
 
-  const count = (key) => (events || []).filter(GROUPS[key]).length
+  const bento = events ? hostBento(events) : null
+  const lastCompleted = (events || []).find((event) => event.status === 'completed')
   const shown = (events || []).filter((event) => filter === 'all' || GROUPS[filter](event))
 
   return (
@@ -82,7 +84,21 @@ export default function MyEventsPage() {
     >
       <Notice>{notice}</Notice>
 
-      <StatTiles tiles={TILES.map((tile) => ({ ...tile, value: events ? count(tile.key) : null }))} />
+      <BentoGrid label="Your events at a glance">
+        <NextEvent bento={bento} />
+        <Tile label="Upcoming" value={bento ? bento.upcoming : '–'} hint="Still to happen" />
+        <Tile label="Drafts" value={bento ? bento.drafts : '–'} hint="Not published yet" warn={Boolean(bento && bento.drafts)} />
+        <Tile label="Guests coming" value={bento ? bento.attending : '–'} hint="Said yes, upcoming events" />
+        <Tile label="Completed" value={bento ? bento.completed : '–'} hint="Held and closed" />
+        <Strip dot={Boolean(lastCompleted)}>
+          {lastCompleted ? (
+            <span className="flex flex-wrap items-center justify-between gap-2">
+              <span>Food left over from <span className="font-semibold">{lastCompleted.title}</span>? Share it with an orphanage nearby.</span>
+              <Link to={`/events/${lastCompleted._id}`} className="font-semibold text-emerald-700 hover:underline">Share leftovers →</Link>
+            </span>
+          ) : 'After an event is completed, you can share its leftover food with orphanages from the event page.'}
+        </Strip>
+      </BentoGrid>
 
       <ListPanel
         title="My events"
@@ -99,26 +115,70 @@ export default function MyEventsPage() {
         {events && events.length > 0 && shown.length === 0 && <PanelNote>No events here.</PanelNote>}
 
         {shown.length > 0 && (
-          <RowList columns={COLUMNS} headings={['Event', 'Date', 'Venue', 'Guests', 'Status', 'Actions']}>
-            {shown.map((event) => (
-              <Row key={event._id} columns={COLUMNS}>
-                <span>
-                  <span className="block font-semibold text-gray-900">{event.title}</span>
-                  <span className="text-gray-600">{EVENT_TYPE_LABELS[event.eventType] || event.eventType}</span>
-                </span>
-                <span className="text-gray-700">{formatDhaka(event.eventDate, SHORT)}</span>
-                <span className="truncate text-gray-700" title={`${event.venue}, ${event.division}`}>{event.venue}, {event.division}</span>
-                <span className="text-gray-700">{event.guestCount}</span>
-                <span><StatusBadge status={event.status} /></span>
-                <RowActions>
-                  <Link to={`/events/${event._id}`} className="font-medium text-emerald-700 hover:underline">Open event →</Link>
-                  <Link to={`/events/${event._id}/guests`} className="text-emerald-700 hover:underline">Guest list</Link>
-                </RowActions>
-              </Row>
-            ))}
-          </RowList>
+          <ul className="space-y-3 p-4">
+            {shown.map((event) => <EventCard key={event._id} event={event} />)}
+          </ul>
         )}
       </ListPanel>
     </DashboardPage>
+  )
+}
+
+// The big tile: the next event, when it is, and who is coming.
+function NextEvent({ bento }) {
+  if (!bento) return <BigTile title="Next event" value="–" />
+  const event = bento.next
+  if (!event) {
+    return <BigTile title="Next event" detail="No upcoming event yet." action={{ to: '/events/new', label: 'Create an event' }} />
+  }
+  const rsvp = event.rsvpSummary || {}
+  return (
+    <BigTile
+      title={`Next event · ${daysAway(event.eventDate) || 'soon'}`}
+      action={{ to: `/events/${event._id}`, label: 'Open event' }}
+    >
+      <p className="text-3xl font-bold leading-tight">{event.title}</p>
+      <p className="mt-1 text-sm text-emerald-50">
+        {dayWord(event.eventDate)}, {clock(event.eventDate)} · {event.venue}
+      </p>
+      <p className="mt-3 text-sm font-semibold">
+        {event.status === 'draft'
+          ? 'Draft: add an invitation and publish it so guests can reply.'
+          : `${rsvp.attending || 0} coming · ${rsvp.maybe || 0} maybe · ${rsvp.awaitingReply || 0} not replied yet`}
+      </p>
+    </BigTile>
+  )
+}
+
+// One event as a card: a calendar-style date, the title, where, and the replies so far.
+function EventCard({ event }) {
+  const rsvp = event.rsvpSummary || {}
+  const showReplies = event.when === 'upcoming' && event.status === 'published'
+  return (
+    <li className="flex gap-4 rounded-xl border border-gray-200 bg-white p-4">
+      <div aria-hidden="true" className="flex h-16 w-14 shrink-0 flex-col items-center justify-center rounded-lg bg-emerald-50 text-emerald-900">
+        <span className="text-xs font-semibold uppercase">{formatDhaka(event.eventDate, { month: 'short' })}</span>
+        <span className="text-2xl font-bold leading-none">{formatDhaka(event.eventDate, { day: 'numeric' })}</span>
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <h3 className="text-lg font-semibold text-gray-900">{event.title}</h3>
+          <StatusBadge status={event.status} />
+        </div>
+        <p className="text-sm text-gray-600">
+          {EVENT_TYPE_LABELS[event.eventType] || event.eventType} · {dayWord(event.eventDate)}, {clock(event.eventDate)}
+        </p>
+        <p className="truncate text-sm text-gray-600" title={placeOf(event)}>{placeOf(event)}</p>
+        <p className="mt-1 text-sm text-gray-800">
+          {showReplies
+            ? <><span className="font-semibold">{rsvp.attending || 0} coming</span> of {event.guestCount} invited · {rsvp.awaitingReply || 0} not replied</>
+            : <>{event.guestCount} guests</>}
+        </p>
+        <div className="mt-2 flex flex-wrap gap-4 text-sm">
+          <Link to={`/events/${event._id}`} className="font-medium text-emerald-700 hover:underline">Open event →</Link>
+          <Link to={`/events/${event._id}/guests`} className="text-emerald-700 hover:underline">Guest list</Link>
+        </div>
+      </div>
+    </li>
   )
 }

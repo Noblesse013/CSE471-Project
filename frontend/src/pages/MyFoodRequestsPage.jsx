@@ -1,22 +1,24 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/auth-context.js'
+import { BentoGrid, BigTile, Strip, Tile } from '../components/Bento.jsx'
 import { NoteBox } from '../components/ContextCard.jsx'
 import {
-  DashboardPage, FilterSelect, ListPanel, PanelEmpty, PanelNote, PRIMARY_BUTTON, Row, RowActions, RowList, StatTiles,
+  DashboardPage, FilterSelect, ListPanel, PanelEmpty, PanelNote, PRIMARY_BUTTON, Row, RowActions, RowList,
 } from '../components/Dashboard.jsx'
 import DietChips from '../components/DietChips.jsx'
 import MyCollectors from '../components/MyCollectors.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
+import { coordinatorBento, coordinatorTodos } from '../lib/dashboards.js'
 import { formatDhaka } from '../lib/events.js'
 import {
-  DEADLINE_SOON_MS, PICKUP_SOON_MS, REQUEST_STATUS_STYLES, formatQuantity, timeLeftLabel, useFoodUnits,
+  DEADLINE_SOON_MS, REQUEST_STATUS_STYLES, formatQuantity, timeLeftLabel, useFoodUnits,
 } from '../lib/food.js'
 
 const SHORT = { dateStyle: 'medium', timeStyle: 'short' }
 
-// The count tiles along the top, like the Pickup Dashboard mockup.
+// The request statuses, for the summary line and the list's filter.
 const TILES = [
   { key: 'pending', label: 'Waiting for food', hint: 'Can still be edited', statuses: ['pending'], tone: 'text-amber-700' },
   { key: 'matched', label: 'Food reserved', hint: 'A donor’s food is held for you', statuses: ['matched'], tone: 'text-emerald-700' },
@@ -29,17 +31,14 @@ const FILTERS = [
   ...TILES.map((tile) => ({ value: tile.key, label: tile.label })),
 ]
 
-// #85 The pickup counts beside the request counts, like the Pickup Dashboard mockup.
-const ACTIVE_PICKUP_STATUSES = ['assigned', 'collected', 'in_transit']
-const PICKUP_TILES = [
-  { key: 'active', label: 'Active pickups', hint: 'Assigned or on the way', tone: 'text-emerald-700', match: (pickup) => ACTIVE_PICKUP_STATUSES.includes(pickup.status) },
-  { key: 'delayed', label: 'Delayed', hint: 'Revised ETA shared', tone: 'text-amber-700', match: (pickup) => Boolean(pickup.revisedArrivalTime) && ACTIVE_PICKUP_STATUSES.includes(pickup.status) },
-  { key: 'late', label: 'Late', hint: 'Window ended, not collected', tone: 'text-red-700', match: (pickup) => pickup.late },
-  { key: 'cancelled', label: 'Cancelled', hint: 'Pickup called off', tone: 'text-gray-900', match: (pickup) => pickup.status === 'cancelled' },
-]
+const TODO_TONES = {
+  red: 'bg-red-500',
+  amber: 'bg-amber-500',
+  emerald: 'bg-emerald-600',
+}
+const TODO_LIMIT = 6
 
 const COLUMNS = 'md:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1fr)_10rem_9rem_8rem]'
-const MATCH_COLUMNS = 'md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_8rem_minmax(0,1.1fr)_7rem]'
 const REFRESH_MS = 30000
 const suggestedLink = (request) => `/food/requests/${request._id}#suggested-food`
 
@@ -49,6 +48,9 @@ export default function MyFoodRequestsPage() {
   const { units } = useFoodUnits()
   const [requests, setRequests] = useState(null)
   const [pickups, setPickups] = useState(null)
+  const [reservations, setReservations] = useState(null)
+  const [collectors, setCollectors] = useState(null)
+  const [showAllTodos, setShowAllTodos] = useState(false)
   const [error, setError] = useState('')
   const [filter, setFilter] = useState('all')
   // When the data was last loaded; "ends in 45 min" warnings count from here.
@@ -57,10 +59,14 @@ export default function MyFoodRequestsPage() {
   const loadData = useCallback(() => Promise.all([
     api('/api/food-requests/mine'),
     api('/api/pickups'),
+    api('/api/reservations/mine'),
+    api('/api/collectors/mine'),
   ]).then(
-    ([{ data: requestData }, { data: pickupData }]) => {
+    ([{ data: requestData }, { data: pickupData }, { data: reservationData }, { data: collectorData }]) => {
+      setCollectors(collectorData)
       setRequests(requestData)
       setPickups(pickupData)
+      setReservations(reservationData)
       setError('')
       setNow(Date.now())
     },
@@ -81,17 +87,11 @@ export default function MyFoodRequestsPage() {
     }
   }, [loadData])
 
-  const count = (statuses) => (requests || []).filter((r) => statuses.includes(r.status)).length
-  // #27 Requests that have food waiting for them right now, best match first.
-  const withFood = (requests || [])
-    .filter((r) => r.suggestions && r.suggestions.count > 0)
-    .sort((a, b) => b.suggestions.best.score - a.suggestions.best.score)
   const shown = (requests || []).filter((r) => filter === 'all' || TILES.find((t) => t.key === filter).statuses.includes(r.status))
-  // #27 Every suggested post for every waiting request, best match first (the server sends the top 5 per request).
-  const matchRows = withFood
-    .flatMap((request) => (request.suggestions.top || []).map((match) => ({ match, request })))
-    .sort((a, b) => b.match.score - a.match.score)
-  const notListed = withFood.reduce((sum, r) => sum + r.suggestions.count - (r.suggestions.top || []).length, 0)
+  const loaded = Boolean(requests && pickups && reservations)
+  const todos = loaded ? coordinatorTodos({ requests, reservations, pickups }) : []
+  const todosShown = showAllTodos ? todos : todos.slice(0, TODO_LIMIT)
+  const bento = loaded && collectors ? coordinatorBento({ pickups, requests, collectors, now }) : null
   return (
     <DashboardPage
       eyebrow="Coordinator dashboard"
@@ -101,77 +101,44 @@ export default function MyFoodRequestsPage() {
     >
       {error && <div className="mt-6"><NoteBox tone="red" title="Couldn't load your dashboard">{error}</NoteBox></div>}
 
-      {withFood.length > 0 && (
-        <a href="#matching-food" className="mt-6 block rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-3 font-semibold text-emerald-950 hover:bg-emerald-100">
-          🍲 Donors have food that fits {withFood.length === 1 ? 'your request' : `${withFood.length} of your requests`}. Reserve it below before someone else does ↓
-        </a>
-      )}
+      <Bento bento={bento} />
 
-      <StatTiles tiles={TILES.map((tile) => ({ ...tile, value: requests ? count(tile.statuses) : null }))} />
+      {/* What needs the coordinator now, most urgent first, each with one button. */}
+      <ListPanel title="To do" shown={loaded ? todos.length : null}>
+        {!loaded && !error && <PanelNote>Loading…</PanelNote>}
+        {loaded && todos.length === 0 && (
+          <PanelEmpty title="You're all caught up">
+            New food that fits your requests, pickups to arrange and late collectors will show up here.
+          </PanelEmpty>
+        )}
+        {todos.length > 0 && (
+          <ul className="divide-y divide-gray-100">
+            {todosShown.map((todo) => (
+              <li key={todo.key} className="flex flex-wrap items-center gap-3 px-5 py-3 sm:flex-nowrap">
+                <span aria-hidden="true" className={`h-2.5 w-2.5 shrink-0 rounded-full ${TODO_TONES[todo.tone]}`} />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-gray-900">{todo.title}</span>
+                  <span className="block truncate text-xs text-gray-600">{todo.detail}</span>
+                </span>
+                <Link
+                  to={todo.to}
+                  className="w-full shrink-0 rounded-md bg-emerald-700 px-4 py-2 text-center text-sm font-medium text-white hover:bg-emerald-800 sm:w-auto"
+                >
+                  {todo.action}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+        {todos.length > TODO_LIMIT && (
+          <div className="border-t border-gray-100 px-5 py-3">
+            <button type="button" onClick={() => setShowAllTodos((all) => !all)} className="text-sm font-medium text-emerald-700 hover:underline">
+              {showAllTodos ? 'Show fewer' : `Show all ${todos.length}`}
+            </button>
+          </div>
+        )}
+      </ListPanel>
 
-      <div className="mt-10">
-        <h2 className="text-lg font-semibold text-gray-900">Pickup status</h2>
-        <p className="text-sm text-gray-600">Live status of the pickups you arranged for your requests.</p>
-        <StatTiles tiles={PICKUP_TILES.map((tile) => ({
-          ...tile,
-          value: pickups ? pickups.filter(tile.match).length : null,
-        }))} />
-      </div>
-
-      {/* #27 The food that matches this coordinator's requests, so they can reserve it from here. */}
-      <div id="matching-food" className="scroll-mt-6">
-        <ListPanel title="Suggested food for you" shown={requests ? matchRows.length : null}>
-          {!requests && !error && <PanelNote>Loading…</PanelNote>}
-          {requests && matchRows.length === 0 && (
-            <PanelNote>
-              Nothing fits your requests yet. As soon as a donor posts food that suits your diet, amount, area and
-              deadline, it appears here, best fit first.
-            </PanelNote>
-          )}
-          {matchRows.length > 0 && (
-            <RowList columns={MATCH_COLUMNS} headings={['Food', 'For your request', 'Match', 'Pickup', 'Actions']}>
-              {matchRows.map(({ match, request }) => {
-                const startsIn = new Date(match.pickupStart) - now
-                const endsIn = new Date(match.pickupEnd) - now
-                return (
-                  <Row key={`${request._id}-${match.listingId}`} columns={MATCH_COLUMNS}>
-                    <span className="min-w-0">
-                      <span className="block font-semibold text-gray-900">{match.title}</span>
-                      <span className="block text-gray-600">{formatQuantity(match.availableQuantity, request.unit, units)} available</span>
-                      <span className="block truncate text-xs text-gray-500" title={match.address}>{match.address}</span>
-                    </span>
-                    <span>
-                      <span className="block text-gray-800">{formatQuantity(request.quantity, request.unit, units)}</span>
-                      <span className="block text-xs text-gray-500">needed by {formatDhaka(request.deadline, SHORT)}</span>
-                      {match.coversNeed && (
-                        <span className="mt-1 inline-block whitespace-nowrap rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">✓ Enough for all of it</span>
-                      )}
-                    </span>
-                    <span>
-                      <span className="block font-semibold text-gray-900">{Math.round(match.score)}<span className="text-xs font-normal text-gray-500"> / 100</span></span>
-                      <span className="block text-xs text-gray-600">{match.distanceKm < 1 ? match.distanceKm.toFixed(2) : match.distanceKm.toFixed(1)} km away</span>
-                    </span>
-                    <span>
-                      <span className="block text-gray-700">{formatDhaka(match.pickupStart, SHORT)} – {formatDhaka(match.pickupEnd, SHORT)}</span>
-                      {startsIn > 0 ? (
-                        <span className="mt-1 block text-xs text-gray-500">Starts in {timeLeftLabel(startsIn)}</span>
-                      ) : endsIn <= PICKUP_SOON_MS ? (
-                        <span className="mt-1 inline-block whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">⏰ Ends in {timeLeftLabel(endsIn)}</span>
-                      ) : (
-                        <span className="mt-1 block text-xs text-emerald-700">Open now · ends in {timeLeftLabel(endsIn)}</span>
-                      )}
-                    </span>
-                    <RowActions>
-                      <Link to={suggestedLink(request)} className="font-medium text-emerald-700 hover:underline">Reserve →</Link>
-                    </RowActions>
-                  </Row>
-                )
-              })}
-            </RowList>
-          )}
-          {notListed > 0 && <PanelNote>{notListed} more {notListed === 1 ? 'match is' : 'matches are'} on the requests&apos; own pages.</PanelNote>}
-        </ListPanel>
-      </div>
 
       <ListPanel
         title="My food requests"
@@ -232,5 +199,30 @@ export default function MyFoodRequestsPage() {
 
       <MyCollectors />
     </DashboardPage>
+  )
+}
+
+// The bento box at the top. Today's pickups is the biggest because it matters most; late pickups
+// turn amber only when there are some.
+function Bento({ bento }) {
+  const n = (value) => (bento ? value : '–')
+  return (
+    <BentoGrid label="Today at a glance">
+      <BigTile
+        title="Today's pickups"
+        value={n(bento && bento.today)}
+        detail={bento && `${bento.waiting} need a collector · ${bento.moving} with a collector · ${bento.delivered} delivered`}
+      />
+      <Tile label="Late" value={n(bento && bento.late)} hint={bento && bento.late ? 'Window ended, not collected' : 'Nothing late'} warn={Boolean(bento && bento.late)} />
+      <Tile label="Delivered today" value={n(bento && bento.delivered)} hint="Food that reached you" />
+      <Tile label="Waiting for food" value={n(bento && bento.needFood)} hint="Requests with nothing reserved" />
+      <Tile label="Food reserved" value={n(bento && bento.reserved)} hint="Held for you by a donor" />
+      <Strip dot={Boolean(bento && bento.available.length)}>
+        {!bento ? 'Loading collectors…'
+          : bento.available.length
+            ? <><span className="font-semibold">Available now:</span> {bento.available.join(', ')}</>
+            : 'No collector is available right now.'}
+      </Strip>
+    </BentoGrid>
   )
 }

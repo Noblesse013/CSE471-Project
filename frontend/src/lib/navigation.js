@@ -10,21 +10,21 @@ export function navigationFor(user) {
     return { main: [{ to: '/vendors', label: 'Find vendors' }], account: [] }
   }
 
+  // Rule: no link here repeats a button that is already on the role's own dashboard.
+  const telegram = { to: '/settings/telegram', label: 'Telegram alerts' }
   switch (user.role) {
     case 'host':
       return {
+        // "+ Create event" and "My food posts" are buttons on the dashboard, so they aren't repeated here.
         main: [
           { to: '/dashboard/host', label: 'My events' },
-          { to: '/events/new', label: 'New event' },
           { to: '/vendors', label: 'Find vendors' },
-          { to: '/food/mine', label: 'Leftover food' },
+          { to: '/food/new', label: 'Share leftovers' },
         ],
-        account: [
-          { to: '/food/new', label: 'Share leftover food' },
-          { to: '/settings/telegram', label: 'Telegram settings' },
-        ],
+        account: [telegram],
       }
     case 'vendor':
+      // The dashboard keeps only Edit profile and View public profile; the rest lives here.
       return {
         main: [
           { to: '/dashboard/vendor', label: 'Dashboard' },
@@ -32,44 +32,44 @@ export function navigationFor(user) {
           { to: '/vendor/availability', label: 'Availability' },
         ],
         account: [
-          { to: '/vendor/profile/edit', label: 'Business profile' },
           { to: '/vendor/documents', label: 'Business documents' },
-          { to: '/settings/telegram', label: 'Telegram settings' },
+          telegram,
         ],
       }
     case 'donor':
+      // "Post surplus food" is the dashboard's big button, so it isn't repeated here.
+      // History and My impact are planned for Module 3; their pages say so.
       return {
         main: [
-          { to: '/dashboard/donor', label: 'My food posts' },
-          { to: '/food/new', label: 'Post food' },
+          { to: '/dashboard/donor', label: 'Dashboard' },
+          { to: '/donor/history', label: 'History' },
+          { to: '/donor/impact', label: 'My impact' },
         ],
-        account: [{ to: '/settings/telegram', label: 'Telegram settings' }],
+        account: [telegram],
       }
     case 'coordinator':
       return canRequestFood(user)
         ? {
+          // "Request food" is the Overview's main button, so it isn't repeated here.
           main: [
             { to: '/dashboard/coordinator', label: 'Overview' },
             { to: '/pickups', label: 'Pickups' },
-            { to: '/food/requests/new', label: 'Request food' },
           ],
           account: [
             { to: '/coordinator/proof', label: 'Verification documents' },
-            { to: '/settings/telegram', label: 'Telegram settings' },
+            telegram,
           ],
         }
-        // Waiting for approval: only the dashboard (which explains why) and the documents page.
+        // Waiting for approval: the dashboard explains why and links to the documents page.
         : {
           main: [{ to: '/dashboard/coordinator', label: 'Dashboard' }],
-          account: [
-            { to: '/coordinator/proof', label: 'Verification documents' },
-            { to: '/settings/telegram', label: 'Telegram settings' },
-          ],
+          account: [telegram],
         }
     case 'collector':
+      // New pickups reach a collector's phone through Telegram, so it is one tap away.
       return {
-        main: [{ to: '/dashboard/collector', label: "Today's pickups" }],
-        account: [{ to: '/settings/telegram', label: 'Telegram settings' }],
+        main: [{ to: '/dashboard/collector', label: "Today's pickups" }, telegram],
+        account: [],
       }
     case 'admin':
       return {
@@ -77,12 +77,12 @@ export function navigationFor(user) {
           { to: '/dashboard/admin', label: 'Dashboard' },
           { to: '/vendors', label: 'Vendors' },
         ],
-        account: [{ to: '/settings/telegram', label: 'Telegram settings' }],
+        account: [telegram],
       }
     default:
       return {
         main: [{ to: `/dashboard/${user.role}`, label: 'Dashboard' }],
-        account: [{ to: '/settings/telegram', label: 'Telegram settings' }],
+        account: [telegram],
       }
   }
 }

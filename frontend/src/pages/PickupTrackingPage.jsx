@@ -119,7 +119,7 @@ export default function PickupTrackingPage() {
       <section className={`mt-6 ${CARD}`}>
         <h2 className="text-lg font-semibold text-gray-900">Pickup journey</h2>
         <p className="mt-0.5 text-sm text-gray-600">{amount} · {pickup.foodName} → {pickup.destination}</p>
-        <PickupJourney pickup={pickup} expectedArrival={active || pickup.status === 'pending' ? expectedArrival : null} />
+        <PickupJourney pickup={pickup} showCollector expectedArrival={active || pickup.status === 'pending' ? expectedArrival : null} />
 
         {isDelayed(pickup) && (
           <div className="mt-5"><NoteBox tone="amber" title={`Delayed · revised ETA ${formatTime(pickup.revisedArrivalTime)} BST`}>

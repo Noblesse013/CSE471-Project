@@ -4,6 +4,7 @@ import FoodPosterOnly from './components/FoodPosterOnly.jsx'
 import FoodRequesterOnly from './components/FoodRequesterOnly.jsx'
 import HostOnly from './components/HostOnly.jsx'
 import Navbar from './components/Navbar.jsx'
+import BottomTabs from './components/BottomTabs.jsx'
 import DashboardPage from './pages/DashboardPage.jsx'
 import EditEventPage from './pages/EditEventPage.jsx'
 import EditFoodRequestPage from './pages/EditFoodRequestPage.jsx'
@@ -36,6 +37,7 @@ import RoleOnly from './components/RoleOnly.jsx'
 import AdminDashboardPage from './pages/AdminDashboardPage.jsx'
 import AdminReviewPage from './pages/AdminReviewPage.jsx'
 import CollectorDashboardPage from './pages/CollectorDashboardPage.jsx'
+import ComingSoonPage from './pages/ComingSoonPage.jsx'
 import CollectorSetupPage from './pages/CollectorSetupPage.jsx'
 import CoordinatorProofPage from './pages/CoordinatorProofPage.jsx'
 import VendorAvailabilityPage from './pages/VendorAvailabilityPage.jsx'
@@ -101,6 +103,19 @@ export default function App() {
             <Route path="/food/requests/new" element={<FoodRequesterOnly><NewFoodRequestPage /></FoodRequesterOnly>} />
             <Route path="/food/requests/:id" element={<FoodRequesterOnly><FoodRequestDetailsPage /></FoodRequesterOnly>} />
             <Route path="/food/requests/:id/edit" element={<FoodRequesterOnly><EditFoodRequestPage /></FoodRequesterOnly>} />
+            {/* Donor pages planned for Module 3: they say so instead of showing anything made up. */}
+            <Route path="/donor/history" element={<RoleOnly role="donor"><ComingSoonPage
+              eyebrow="Food Donor" title="History"
+              summary="Your past food posts will move here once they are delivered, expired or cancelled, so your dashboard only shows what is happening now."
+              points={['Every finished post, newest first', 'Who reserved each one and when it was delivered', 'Search and filter by month']}
+              backTo="/dashboard/donor" backLabel="Back to dashboard"
+            /></RoleOnly>} />
+            <Route path="/donor/impact" element={<RoleOnly role="donor"><ComingSoonPage
+              eyebrow="Food Donor" title="My impact"
+              summary="This page will show what your shared food has done, using only real deliveries."
+              points={['How much food you have shared, month by month', 'How many organizations received it', 'A list of your deliveries']}
+              backTo="/dashboard/donor" backLabel="Back to dashboard"
+            /></RoleOnly>} />
             <Route path="/settings" element={<Navigate to="/settings/telegram" replace />} />
             <Route path="/settings/telegram" element={<RoleOnly><TelegramSettingsPage /></RoleOnly>} />
             <Route path="/pickups" element={<FoodRequesterOnly><PickupDashboardPage /></FoodRequesterOnly>} />
@@ -108,6 +123,7 @@ export default function App() {
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </div>
+        <BottomTabs />
       </div>
     </AuthProvider>
   )

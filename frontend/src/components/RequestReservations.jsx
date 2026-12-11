@@ -24,6 +24,8 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
   const [collectorError, setCollectorError] = useState('')
   const [assigningId, setAssigningId] = useState(null)
   const [selectedCollectors, setSelectedCollectors] = useState({})
+  // The note for the collector, typed when a new pickup is arranged (sent as `instructions`).
+  const [pickupNotes, setPickupNotes] = useState({})
   const [pickupBusyId, setPickupBusyId] = useState(null)
   const [pickupErrors, setPickupErrors] = useState({})
   const [notice, setNotice] = useState('')
@@ -118,7 +120,8 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
     try {
       let pickup = reservation.pickup
       if (!pickup || !pickup.active) {
-        const created = await api(`/api/reservations/${reservation._id}/pickup`, { method: 'POST', body: {} })
+        const note = (pickupNotes[reservation._id] || '').trim()
+        const created = await api(`/api/reservations/${reservation._id}/pickup`, { method: 'POST', body: note ? { instructions: note } : {} })
         pickup = created.data.pickup
       }
 
@@ -262,6 +265,20 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
                           ))}
                         </select>
                       </label>
+                      {canArrange && (
+                        <label className="block w-full text-xs font-medium text-gray-700">
+                          Note for the collector · optional
+                          <textarea
+                            value={pickupNotes[reservation._id] || ''}
+                            onChange={(event) => setPickupNotes((current) => ({ ...current, [reservation._id]: event.target.value }))}
+                            maxLength={1000}
+                            rows={2}
+                            placeholder="Where exactly to go and who to ask for, e.g. back gate, ask for the kitchen manager."
+                            className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm"
+                          />
+                          <span className="mt-0.5 block font-normal text-gray-500">The collector sees this on their pickup card. You know the donor from this reservation; the collector doesn&apos;t.</span>
+                        </label>
+                      )}
                       <button
                         type="button"
                         onClick={() => arrangePickup(reservation)}
