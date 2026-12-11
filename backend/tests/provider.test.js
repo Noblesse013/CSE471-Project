@@ -2102,4 +2102,16 @@ describe("event provider search for hosts (#98, Nominatim mocked)", () => {
     assert.equal(res.status, 200);
     assert.equal(res.body.count, 3);
   });
+
+  test("search results carry the first profile photo url for the vendor card, never its Cloudinary id", async () => {
+    await Provider.updateOne({ _id: PR.GRAND_HALL }, { $set: { photos: [
+      { url: "https://res.cloudinary.com/demo/image/upload/hall-front.jpg", publicId: "utshob/hall-front" },
+      { url: "https://res.cloudinary.com/demo/image/upload/hall-stage.jpg", publicId: "utshob/hall-stage" }
+    ] } });
+    const res = await api("GET", "/api/search/providers");
+    const hall = res.body.data.find((p) => p._id === PR.GRAND_HALL);
+    assert.equal(hall.photo, "https://res.cloudinary.com/demo/image/upload/hall-front.jpg");
+    assert.ok(!JSON.stringify(res.body).includes("utshob/hall-front"), "the Cloudinary id is never sent");
+    assert.ok(res.body.data.filter((p) => p._id !== PR.GRAND_HALL).every((p) => p.photo === null), "no photo -> null");
+  });
 });
