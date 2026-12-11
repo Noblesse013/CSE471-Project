@@ -5,6 +5,7 @@ const User = require("../models/User");
 const TelegramLinkCode = require("../models/TelegramLinkCode");
 const { hasTelegramReminders } = require("../utils/telegramAccess");
 const { isConfigured, sendMessage } = require("../utils/telegram");
+const { helpText, setChatMenu, clearChatMenu, matchPlainWords, runCommand, isCommand } = require("../utils/telegramCommands");
 const { ApiError } = require("../utils/apiResponse");
 
 // Ushi, the bot's voice: warm, short and clear, with a little emoji. Every reply still says plainly
@@ -16,12 +17,15 @@ const START_HELP = [
 const INVALID_CODE = "Hmm, that link is invalid or has expired 🤔 Grab a fresh one from Settings → Telegram in Utshob and try again.";
 const STOPPED = [
   "Okay, I'll stay quiet 🤫 Reminders are off.",
-  "You'll still see everything under the bell in Utshob. Turn me back on any time in Settings → Telegram."
+  "You'll still see everything under the bell in Utshob, or send /updates. Send /resume to turn me back on."
 ].join("\n");
 const ALREADY_LINKED = "This Telegram is already linked to another Utshob account 🙂 Unlink it there first, then come back to me.";
 const UNKNOWN_COMMAND = "Sorry, I didn't catch that 😅 Send /help to see what I can do.";
 const NOT_LINKED = "I don't know this chat yet 🙂 It's not linked to Utshob. Open Settings → Telegram in Utshob and tap Link Telegram to connect us.";
 const NOT_ACTIVE = "This Utshob account isn't active right now. An admin can help you with that 🙏";
+const RESUMED = "Welcome back 🔔 Reminders are on again. I'll message you about your pickups.";
+const ALREADY_ON = "Reminders are already on 🔔 Send /stop if you need a break.";
+const RESUME_NEEDS_PLAN = "Telegram reminders need a paid plan for hosts. Once you upgrade, send /resume again 🙂";
 const PRIVATE_ONLY = "I only chat one-to-one 🙂 Open a private chat with me to link your Utshob account.";
 const HELP = [
   "Here's what I can do 🍱",
@@ -104,10 +108,13 @@ async function createLinkCode(req, res) {
 
 // POST /api/telegram/unlink -> forget the chat id and turn reminders off.
 async function unlink(req, res) {
+  const before = await freshUser(req.user._id);
   await User.updateOne(
     { _id: req.user._id },
     { $unset: { telegramChatId: 1 }, $set: { telegramReminders: false, telegramLinkedAt: null } }
   );
+  // The old chat goes back to the default menu. Best-effort: never fails the unlink.
+  if (before && before.telegramChatId) await clearChatMenu(before.telegramChatId);
   res.json({ success: true, message: "Telegram unlinked.", data: { linked: false, reminders: false } });
 }
 
@@ -181,6 +188,8 @@ async function handleStart(chatId, code) {
     throw error;
   }
 
+  // The menu first, so the welcome is the last message and the menu already shows the user's commands.
+  await setChatMenu(chatId, user.role);
   const hello = `🎉 Telegram linked! Hi ${user.name}, I'm Ushi.`;
   await sendMessage(
     chatId,
@@ -223,7 +232,7 @@ async function handleStatus(chatId) {
   } else if (user.telegramReminders) {
     reminders = "🔔 Reminders: on. I'll message you about your pickups. Send /stop to pause.";
   } else {
-    reminders = "🔕 Reminders: off. Turn them on in Settings → Telegram whenever you're ready.";
+    reminders = "🔕 Reminders: off. Turn them on in Settings → Telegram, or send /resume, whenever you're ready.";
   }
 
   const lines = ["Here's how things look 📋", `👤 Linked to ${user.name} (${ROLE_NAMES[user.role] || user.role})`, reminders];
@@ -239,6 +248,52 @@ async function handleStatus(chatId) {
   await sendMessage(chatId, lines.join("\n"));
 }
 
+async function linkedUser(chatId) {
+  return User.findOne({ telegramChatId: String(chatId) }).select("+telegramChatId");
+}
+
+async function handleResume(chatId, user) {
+  if (!hasTelegramReminders(user)) return sendMessage(chatId, RESUME_NEEDS_PLAN);
+  if (user.telegramReminders) return sendMessage(chatId, ALREADY_ON);
+  user.telegramReminders = true;
+  await user.save();
+  return sendMessage(chatId, RESUMED);
+}
+
+// /help for a linked chat lists that role's commands and refreshes the chat's menu, so a role
+// change (or a menu set before this feature) catches up the next time someone asks for help.
+async function handleHelp(chatId) {
+  const user = await linkedUser(chatId);
+  if (!user) return sendMessage(chatId, HELP);
+  await setChatMenu(chatId, user.role);
+  return sendMessage(chatId, helpText(user));
+}
+
+// Everything except /start and /help needs a linked, active account.
+async function handleLinkedCommand(chatId, command) {
+  if (!["/stop", "/status", "/resume"].includes(command) && !isCommand(command)) {
+    return sendMessage(chatId, UNKNOWN_COMMAND);
+  }
+  const user = await linkedUser(chatId);
+  if (!user) return sendMessage(chatId, NOT_LINKED);
+  if (user.isActive === false) return sendMessage(chatId, NOT_ACTIVE);
+  if (command === "/stop") return handleStop(chatId);
+  if (command === "/status") return handleStatus(chatId);
+  if (command === "/resume") return handleResume(chatId, user);
+  const reply = await runCommand(command, user);
+  return sendMessage(chatId, reply || UNKNOWN_COMMAND);
+}
+
+// Typed words instead of a command ("what is my update?").
+async function handlePlainWords(chatId, text) {
+  const user = await linkedUser(chatId);
+  const command = matchPlainWords(text, user && user.role);
+  if (command === "/help") return handleHelp(chatId);
+  if (!user) return sendMessage(chatId, command ? NOT_LINKED : START_HELP);
+  if (!command) return sendMessage(chatId, UNKNOWN_COMMAND);
+  return handleLinkedCommand(chatId, command);
+}
+
 async function handleMessage(message) {
   const chatId = message && message.chat && message.chat.id;
   const chatType = message && message.chat && message.chat.type;
@@ -250,14 +305,14 @@ async function handleMessage(message) {
     return;
   }
 
+  if (!text.startsWith("/")) return handlePlainWords(chatId, text);
+
   // Telegram may send "/status@BotName" when a command is picked from the menu; drop the bot name.
   const [word, ...rest] = text.split(/\s+/);
   const command = word.split("@")[0].toLowerCase();
   if (command === "/start") return handleStart(chatId, rest[0]);
-  if (command === "/stop") return handleStop(chatId);
-  if (command === "/status") return handleStatus(chatId);
-  if (command === "/help") return sendMessage(chatId, HELP);
-  return sendMessage(chatId, UNKNOWN_COMMAND);
+  if (command === "/help") return handleHelp(chatId);
+  return handleLinkedCommand(chatId, command);
 }
 
 // POST /api/telegram/webhook -> Telegram calls this. The secret header proves the request is real.
