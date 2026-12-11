@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/auth-context.js'
 import AvailabilitySwitch from '../components/AvailabilitySwitch.jsx'
 import { NoteBox } from '../components/ContextCard.jsx'
@@ -6,8 +7,11 @@ import { DashboardPage, ListPanel, Notice, PanelEmpty, PanelNote } from '../comp
 import PickupJourney from '../components/PickupJourney.jsx'
 import PickupStatusBadge from '../components/PickupStatusBadge.jsx'
 import { api } from '../lib/api.js'
+import { mapsLink, nextPickup, windowCountdown } from '../lib/dashboards.js'
 import { formatDhaka, fromDhakaInput, toDhakaInput } from '../lib/events.js'
 import { formatQuantity, useFoodUnits } from '../lib/food.js'
+import { getTelegramStatus } from '../lib/telegram.js'
+import { useNow } from '../lib/useNow.js'
 
 const TIME = { dateStyle: 'medium', timeStyle: 'short' }
 const REFRESH_MS = 20000
@@ -46,6 +50,14 @@ export default function CollectorDashboardPage() {
   const [problemBusy, setProblemBusy] = useState(false)
   const [problemErrors, setProblemErrors] = useState({})
   const loadSeq = useRef(0)
+  const now = useNow(30000)
+  const [telegram, setTelegram] = useState(null)
+
+  useEffect(() => {
+    let live = true
+    getTelegramStatus().then((status) => { if (live) setTelegram(status) }, () => {})
+    return () => { live = false }
+  }, [])
 
   const load = useCallback(() => {
     const mine = ++loadSeq.current
@@ -169,6 +181,8 @@ export default function CollectorDashboardPage() {
     }
   }
 
+  const upNextPickup = nextPickup(pickups)
+
   return (
     <DashboardPage
       eyebrow="Collector dashboard"
@@ -184,15 +198,36 @@ export default function CollectorDashboardPage() {
         {pickups && pickups.length === 0 && (
           <PanelEmpty title="No pickups scheduled for today">
             Pickups assigned to you for today will appear here.
+            {telegram && (telegram.linked ? (
+              <span className="mt-3 block text-emerald-800">Your Telegram is linked, so new pickups also reach your phone.</span>
+            ) : (
+              <span className="mt-3 block">
+                <Link to="/settings/telegram" className="font-medium text-emerald-700 underline">Link Telegram</Link> to get new pickups on your phone.
+              </span>
+            ))}
           </PanelEmpty>
         )}
         {pickups && pickups.length > 0 && (
-          <ul className="divide-y divide-gray-100">
+          <ul className="space-y-4 p-4">
             {pickups.map((pickup) => {
               const next = NEXT_STEP[pickup.status]
               const active = ACTIVE_STATUSES.includes(pickup.status)
+              const upNext = upNextPickup && upNextPickup._id === pickup._id
+              const countdown = active ? windowCountdown(pickup, now) : ''
+              const coordinator = pickup.coordinator && typeof pickup.coordinator === 'object' ? pickup.coordinator : null
               return (
-                <li key={pickup._id} className="px-5 py-4">
+                <li
+                  key={pickup._id}
+                  className={`rounded-xl border p-4 ${upNext ? 'border-emerald-300 bg-emerald-50/40 ring-1 ring-emerald-200' : 'border-gray-200'} ${active ? '' : 'opacity-80'}`}
+                >
+                  {(upNext || countdown) && (
+                    <p className="mb-2 flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wide">
+                      {upNext && <span className="text-emerald-800">Next up</span>}
+                      {countdown && (
+                        <span className={countdown === 'Window ended' ? 'text-red-700' : 'text-gray-600'}>{countdown}</span>
+                      )}
+                    </p>
+                  )}
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
@@ -201,12 +236,16 @@ export default function CollectorDashboardPage() {
                         {pickup.late && <PickupStatusBadge status="late" />}
                       </div>
                       <p className="mt-1 text-sm text-gray-700">{formatQuantity(pickup.quantity, pickup.unit, units)}</p>
-                      <p className="mt-1 text-sm text-gray-700">
-                        <span className="font-medium">Pickup from:</span> {pickup.pickupLocation}
-                      </p>
-                      <p className="text-sm text-gray-700">
-                        <span className="font-medium">Deliver to:</span> {pickup.destination}
-                      </p>
+                      <PlaceLine label="Pickup from" address={pickup.pickupLocation} />
+                      <PlaceLine label="Deliver to" address={pickup.destination} />
+                      {pickup.instructions && (
+                        <div className="mt-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-950">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-sky-800">
+                            Note from {(coordinator && coordinator.name) || 'your coordinator'}
+                          </p>
+                          <p className="mt-0.5 whitespace-pre-line">{pickup.instructions}</p>
+                        </div>
+                      )}
                       <p className="mt-1 text-sm text-gray-600">
                         Scheduled {formatDhaka(pickup.scheduledPickupTime, TIME)}
                         {pickup.pickupWindowStart && pickup.pickupWindowEnd && (
@@ -223,17 +262,24 @@ export default function CollectorDashboardPage() {
                       {pickup.status === 'cancelled' && pickup.cancellationReason && (
                         <p className="mt-2 text-xs text-gray-600">Cancelled: {pickup.cancellationReason}</p>
                       )}
+                      {coordinator && coordinator.email && active && (
+                        <p className="mt-2 text-sm">
+                          <a href={`mailto:${coordinator.email}`} className="font-medium text-emerald-700 hover:underline">
+                            Email {coordinator.name || 'your coordinator'}
+                          </a>
+                        </p>
+                      )}
                       {actionErrors[pickup._id] && (
                         <p role="alert" className="mt-2 text-sm text-red-700">{actionErrors[pickup._id]}</p>
                       )}
                     </div>
-                    <div className="flex flex-col items-stretch gap-2">
+                    <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto">
                       {next && (
                         <button
                           type="button"
                           onClick={() => advancePickup(pickup)}
                           disabled={Boolean(busyId)}
-                          className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+                          className="rounded-md bg-emerald-700 px-4 py-3 text-base font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 sm:py-2 sm:text-sm"
                         >
                           {busyId === pickup._id ? 'Updating…' : next.label}
                         </button>
@@ -243,7 +289,7 @@ export default function CollectorDashboardPage() {
                           type="button"
                           onClick={() => openDelay(pickup)}
                           disabled={Boolean(busyId) || delayBusy}
-                          className="rounded-md border border-amber-300 bg-white px-4 py-2 text-sm font-medium text-amber-800 hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-50"
+                          className="rounded-md border border-amber-300 bg-white px-4 py-2.5 text-sm sm:py-2 font-medium text-amber-800 hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           Report delay
                         </button>
@@ -253,7 +299,7 @@ export default function CollectorDashboardPage() {
                           type="button"
                           onClick={() => openProblem(pickup)}
                           disabled={Boolean(busyId) || delayBusy || problemBusy}
-                          className="rounded-md border border-red-300 bg-white px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                          className="rounded-md border border-red-300 bg-white px-4 py-2.5 text-sm sm:py-2 font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           Report a problem
                         </button>
@@ -376,5 +422,23 @@ export default function CollectorDashboardPage() {
         )}
       </ListPanel>
     </DashboardPage>
+  )
+}
+
+// "Pickup from: Road 7, Mirpur 2 · Open in Maps"
+function PlaceLine({ label, address }) {
+  const link = mapsLink(address)
+  return (
+    <p className="mt-1 text-sm text-gray-700">
+      <span className="font-medium">{label}:</span> {address}
+      {link && (
+        <>
+          {' · '}
+          <a href={link} target="_blank" rel="noreferrer" className="whitespace-nowrap font-medium text-emerald-700 hover:underline">
+            Open in Maps<span className="sr-only"> (opens in a new tab)</span>
+          </a>
+        </>
+      )}
+    </p>
   )
 }

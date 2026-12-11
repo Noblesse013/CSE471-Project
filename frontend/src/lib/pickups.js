@@ -8,10 +8,10 @@ export const FINISHED_STATUSES = ['delivered', 'cancelled']
 
 // The dot-and-label badges from the mockups. Colour is never the only signal: the label says it.
 export const PICKUP_STATUS_STYLES = {
-  pending: { label: 'Awaiting Assignment', className: 'bg-amber-50 text-amber-800' },
+  pending: { label: 'Awaiting assignment', className: 'bg-amber-50 text-amber-800' },
   assigned: { label: 'Assigned', className: 'bg-emerald-50 text-emerald-800' },
   collected: { label: 'Collected', className: 'bg-emerald-50 text-emerald-800' },
-  in_transit: { label: 'In Transit', className: 'bg-emerald-50 text-emerald-800' },
+  in_transit: { label: 'On the way', className: 'bg-emerald-50 text-emerald-800' },
   delivered: { label: 'Delivered', className: 'bg-emerald-100 text-emerald-900' },
   cancelled: { label: 'Cancelled', className: 'bg-red-50 text-red-700' },
   // Not statuses, but shown with the same badge.
@@ -39,14 +39,14 @@ export const COLLECTOR_AVAILABILITY = {
 export const JOURNEY_STEPS = [
   { status: 'assigned', label: 'Assigned' },
   { status: 'collected', label: 'Collected' },
-  { status: 'in_transit', label: 'In Transit' },
+  { status: 'in_transit', label: 'On the way' },
   { status: 'delivered', label: 'Delivered' },
 ]
 
 // The next status a pickup can move to, for "Update progress" (pending -> assigned is an assignment).
 export const NEXT_STATUS = {
   assigned: { status: 'collected', label: 'Collected', hint: 'Picked up from the donor' },
-  collected: { status: 'in_transit', label: 'In Transit', hint: 'On the way to the destination' },
+  collected: { status: 'in_transit', label: 'On the way', hint: 'On the way to the destination' },
   in_transit: { status: 'delivered', label: 'Delivered', hint: 'Arrived at the destination' },
 }
 
