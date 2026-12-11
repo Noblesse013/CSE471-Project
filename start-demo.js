@@ -1,12 +1,13 @@
 // Demo day in ONE command. From the project folder (the one with backend/ and frontend/):
 //
-//   node start-demo.js                 check, install if needed, reset the demo data, start the app
-//   node start-demo.js --keep-data     same, but leave the data as it is (e.g. after a restart)
+//   node start-demo.js                 check, install if needed, start the app (the data is kept)
+//   node start-demo.js --reset         same, but first put the demo data back to its starting state
 //
 // What it does, in order:
 //   1. checks Node.js and backend/.env (MONGODB_URI must be set)
 //   2. installs packages in backend/ and frontend/, only if they are missing or out of date
-//   3. runs `npm run seed:all -- --reset`: fresh demo data and logins in the shared database
+//   3. only with --reset: runs `npm run seed:all -- --reset` (fresh demo data and logins in the
+//      shared database). Without it, everything made in the app stays as it is.
 //   4. starts the backend and the frontend together. Press Ctrl+C once to stop both.
 //
 // It never commits, pushes or changes any file in the project.
@@ -17,7 +18,9 @@ const path = require("node:path");
 const ROOT = __dirname;
 const BACKEND = path.join(ROOT, "backend");
 const FRONTEND = path.join(ROOT, "frontend");
-const KEEP_DATA = process.argv.includes("--keep-data");
+// --keep-data was the old way to skip the reset. Keeping the data is now the default, so the
+// flag is still accepted but changes nothing.
+const RESET = process.argv.includes("--reset");
 const isWindows = process.platform === "win32";
 
 function stop(message) {
@@ -96,11 +99,11 @@ for (const folder of [BACKEND, FRONTEND]) {
 // ---------------------------------------------------------------------------
 // 3. Demo data
 // ---------------------------------------------------------------------------
-if (KEEP_DATA) {
-  step("3. Demo data: kept as it is (--keep-data)");
-} else {
+if (RESET) {
   step("3. Resetting the demo data (npm run seed:all -- --reset)");
   run("npm", ["run", "seed:all", "--", "--reset"], BACKEND);
+} else {
+  step("3. Demo data: kept as it is (add --reset for a fresh start)");
 }
 
 // ---------------------------------------------------------------------------
