@@ -238,6 +238,10 @@ async function notifyReminder(pickup, kind) {
 }
 
 module.exports = {
+  STATUS_LABELS,
+  dhakaTime,
+  windowText,
+  pickupLink,
   PROBLEM_LABELS,
   DONOR_PROBLEMS,
   notifyAssignment,
