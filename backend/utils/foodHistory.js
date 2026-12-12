@@ -5,6 +5,7 @@ const Delivery = require("../models/Delivery");
 const { FOOD_POSTER_ROLES } = require("../middleware/foodAccess");
 const { outcomeOf, roundAmount } = require("./foodOutcome");
 const { isValidDateString, addDays } = require("./availability");
+const mongoose = require("mongoose");
 
 // The kinds a user can filter the history by.
 const HISTORY_KINDS = Object.freeze(["donated", "accepted", "distributed", "wasted"]);
@@ -53,6 +54,10 @@ function readHistoryQuery(query = {}) {
   return { params: { search, from, to, kind, page, limit } };
 }
 
+// The owner id as an ObjectId. find() casts a string for us, but aggregate() does not, so the
+// totals must match the same type as the records.
+const ownerId = (user) => (mongoose.isValidObjectId(user._id) ? new mongoose.Types.ObjectId(String(user._id)) : user._id);
+
 // Who may see which records: an admin sees everything, a coordinator sees what their organization
 // received, and a donor (or a host who posted leftovers) sees their own food. Anyone else gets null.
 function historyFilterFor(user, params) {
@@ -63,9 +68,9 @@ function historyFilterFor(user, params) {
     // No owner condition.
   } else if (user.role === "coordinator") {
     if (user.status !== "active") return null;
-    filter.coordinator = user._id;
+    filter.coordinator = ownerId(user);
   } else if (FOOD_POSTER_ROLES.includes(user.role)) {
-    filter.donor = user._id;
+    filter.donor = ownerId(user);
   } else {
     return null;
   }
