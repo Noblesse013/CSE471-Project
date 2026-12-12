@@ -58,4 +58,35 @@ function notifyDistribution(delivery, distribution, coordinator) {
   return tellDonor(delivery, () => distributionMessage(delivery, distribution, name));
 }
 
-module.exports = { arrivalMessage, distributionMessage, notifyArrivalConfirmed, notifyDistribution };
+// 'Hope Orphanage threw away 1.5 kg of your "Chicken biryani": spoiled.'
+function disposalMessage(delivery, disposal, coordinatorName) {
+  const amount = amountText(disposal.quantity, delivery.unit);
+  return `${coordinatorName} threw away ${amount} of your "${delivery.foodName}": ${disposal.reason}.`;
+}
+
+// 'Hope Orphanage found 1 kg of your "Chicken biryani" missing: left behind at the kitchen.'
+function shortageMessage(delivery, shortage, coordinatorName) {
+  const amount = amountText(shortage.quantity, delivery.unit);
+  return `${coordinatorName} found ${amount} of your "${delivery.foodName}" missing: ${shortage.reason}.`;
+}
+
+function notifyDisposal(delivery, disposal, coordinator) {
+  const name = (coordinator && coordinator.name) || "The coordinator";
+  return tellDonor(delivery, () => disposalMessage(delivery, disposal, name));
+}
+
+function notifyShortage(delivery, shortage, coordinator) {
+  const name = (coordinator && coordinator.name) || "The coordinator";
+  return tellDonor(delivery, () => shortageMessage(delivery, shortage, name));
+}
+
+module.exports = {
+  arrivalMessage,
+  distributionMessage,
+  disposalMessage,
+  shortageMessage,
+  notifyArrivalConfirmed,
+  notifyDistribution,
+  notifyDisposal,
+  notifyShortage
+};

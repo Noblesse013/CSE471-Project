@@ -106,6 +106,7 @@ const distributionSchema = new mongoose.Schema({
 const shortageEntrySchema = new mongoose.Schema({
   quantity: { type: Number, required: true, min: 0 },
   reason: { type: String, required: true, trim: true, maxlength: 300 },
+  note: { type: String, trim: true, maxlength: 500, default: null },
   by: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
   at: { type: Date, required: true }
 });

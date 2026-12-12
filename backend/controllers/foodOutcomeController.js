@@ -33,15 +33,25 @@ const isReceiving = (user, delivery, coordinatorType) => user.role === "coordina
 // group that received it records what it handed out.
 const isReceivingOrphanage = (user, delivery) => isReceiving(user, delivery, "orphanage");
 const isReceivingOutreach = (user, delivery) => isReceiving(user, delivery, "outreach");
+// Either kind of receiving coordinator records shortages and disposal.
+const isReceivingCoordinator = (user, delivery) =>
+  isReceivingOrphanage(user, delivery) || isReceivingOutreach(user, delivery);
 
 // An Assignment 03 receipt counts too: it is the same confirmation, recorded by an admin.
 const alreadyConfirmed = (delivery) => Boolean(delivery.confirmation || delivery.receipt);
 const remainingOf = (delivery) => foodOutcome.remainingOf(delivery.deliveredQuantity, delivery.quantities);
 
+// An orphanage confirms first, because confirming sets the parts once. A disposal or shortage before
+// that could be overwritten. Street outreach never confirms, so it can always record.
+const needsConfirmationFirst = (delivery) =>
+  delivery.coordinatorType === "orphanage" && !alreadyConfirmed(delivery);
+
 // What this user can do next, so the screen only offers what the server allows.
 const actionsFor = (user, delivery) => ({
   confirm: isReceivingOrphanage(user, delivery) && !alreadyConfirmed(delivery),
-  distribute: isReceivingOutreach(user, delivery) && remainingOf(delivery) > 0
+  distribute: isReceivingOutreach(user, delivery) && remainingOf(delivery) > 0,
+  dispose: isReceivingCoordinator(user, delivery) && !needsConfirmationFirst(delivery) && remainingOf(delivery) > 0,
+  shortage: isReceivingCoordinator(user, delivery) && !needsConfirmationFirst(delivery) && remainingOf(delivery) > 0
 });
 
 async function outcomeFor(user, delivery) {
@@ -125,4 +135,57 @@ async function recordDistribution(req, res) {
   });
 }
 
-module.exports = { getPickupOutcome, confirmArrival, recordDistribution };
+const confirmFirstError = (what) =>
+  new ApiError(409, "CONFIRM_FIRST", `Confirm what arrived before recording ${what}.`);
+
+// POST /api/pickups/:id/outcome/disposals
+//   body: { quantity, reason, note }
+// The coordinator who received the food throws away some of what is still remaining. For an
+// orphanage this comes after the confirmation, because confirming sets the parts once. The amount is
+// checked against what remains as it is saved, so two requests can't use the same food.
+async function recordDisposal(req, res) {
+  const delivery = await findVisibleOutcome(req);
+  if (!isReceivingCoordinator(req.user, delivery)) {
+    throw new ApiError(403, "NOT_ALLOWED", "Only the coordinator who received this food can record a disposal.");
+  }
+  if (needsConfirmationFirst(delivery)) throw confirmFirstError("a disposal");
+  if (remainingOf(delivery) === 0) throw new ApiError(409, "NOTHING_LEFT", "All of this food is already recorded.");
+  const { error, disposal } = foodOutcome.readDisposal(req.body, { unit: delivery.unit });
+  if (error) throw new ApiError(400, "VALIDATION_ERROR", error);
+
+  const saved = await foodOutcome.recordDisposal(delivery, disposal, req.user);
+  if (saved.busy) throw new ApiError(409, "TRY_AGAIN", "Someone changed this food's outcome at the same moment. Try again.");
+  if (!saved.delivery) throw notEnoughLeft(saved.remaining, delivery.unit);
+  await outcomeNotify.notifyDisposal(saved.delivery, disposal, req.user);
+  res.status(201).json({
+    success: true,
+    message: saved.delivery.donor ? "Disposal saved. We've let the donor know." : "Disposal saved.",
+    data: await outcomeFor(req.user, saved.delivery)
+  });
+}
+
+// POST /api/pickups/:id/outcome/shortages
+//   body: { quantity, reason, note }
+// A shortage found after delivery, recorded the same way as a disposal.
+async function recordShortage(req, res) {
+  const delivery = await findVisibleOutcome(req);
+  if (!isReceivingCoordinator(req.user, delivery)) {
+    throw new ApiError(403, "NOT_ALLOWED", "Only the coordinator who received this food can record a shortage.");
+  }
+  if (needsConfirmationFirst(delivery)) throw confirmFirstError("a shortage");
+  if (remainingOf(delivery) === 0) throw new ApiError(409, "NOTHING_LEFT", "All of this food is already recorded.");
+  const { error, shortage } = foodOutcome.readShortage(req.body, { unit: delivery.unit });
+  if (error) throw new ApiError(400, "VALIDATION_ERROR", error);
+
+  const saved = await foodOutcome.recordShortage(delivery, shortage, req.user);
+  if (saved.busy) throw new ApiError(409, "TRY_AGAIN", "Someone changed this food's outcome at the same moment. Try again.");
+  if (!saved.delivery) throw notEnoughLeft(saved.remaining, delivery.unit);
+  await outcomeNotify.notifyShortage(saved.delivery, shortage, req.user);
+  res.status(201).json({
+    success: true,
+    message: saved.delivery.donor ? "Shortage saved. We've let the donor know." : "Shortage saved.",
+    data: await outcomeFor(req.user, saved.delivery)
+  });
+}
+
+module.exports = { getPickupOutcome, confirmArrival, recordDistribution, recordDisposal, recordShortage };

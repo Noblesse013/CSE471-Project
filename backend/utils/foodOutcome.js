@@ -394,7 +394,7 @@ function recordShortage(delivery, shortage, actor) {
   const { quantity, reason, note } = shortage;
   return addToParts(delivery, { shortage: quantity }, {
     $push: {
-      shortages: { quantity, reason, by: actor._id, at },
+      shortages: { quantity, reason, note, by: actor._id, at },
       outcomeLog: { type: "shortage", actor: actor._id, quantity, parts: { shortage: quantity }, note, at }
     }
   });
