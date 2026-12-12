@@ -27,13 +27,16 @@ const DISPUTE_REASONS = [
 const DISPUTE_STATUSES = ["open", "under_review", "resolved", "rejected"];
 const OPEN_DISPUTE_STATUSES = ["open", "under_review"];
 
+// #99 Why food that is still remaining is thrown away (Round 4).
+const DISPOSAL_REASONS = ["spoiled", "unsafe", "expired", "other"];
+
 // #99 Food outcomes: where the delivered food went. Each part is an amount in the delivery's unit.
 // Whatever is in no part is still "remaining"; that is worked out, never stored, by the one rule
 // in utils/foodOutcome.js, so the parts and the remaining amount can't disagree.
 const OUTCOME_PARTS = ["shortage", "accepted", "distributed", "rejectedUnsafe", "disputed", "disposed", "redirected"];
 // #99 What can happen to an outcome: the delivery itself, the orphanage confirming what arrived,
-// and each street distribution by an outreach group. Later rounds add more.
-const OUTCOME_EVENTS = ["delivered", "confirmed", "distributed"];
+// each street distribution by an outreach group, and later shortages and disposal (Round 4).
+const OUTCOME_EVENTS = ["delivered", "confirmed", "distributed", "shortage", "disposed"];
 
 const receiptSchema = new mongoose.Schema(
   {
@@ -99,6 +102,23 @@ const distributionSchema = new mongoose.Schema({
   at: { type: Date, required: true }
 });
 
+// #99 A shortage found after delivery, with the reason it was found late (Round 4).
+const shortageEntrySchema = new mongoose.Schema({
+  quantity: { type: Number, required: true, min: 0 },
+  reason: { type: String, required: true, trim: true, maxlength: 300 },
+  by: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  at: { type: Date, required: true }
+});
+
+// #99 Food thrown away from what was still remaining, with a reason (Round 4).
+const disposalSchema = new mongoose.Schema({
+  quantity: { type: Number, required: true, min: 0 },
+  reason: { type: String, enum: DISPOSAL_REASONS, required: true },
+  note: { type: String, trim: true, maxlength: 500, default: null },
+  by: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  at: { type: Date, required: true }
+});
+
 const deliverySchema = new mongoose.Schema(
   {
     pickup: { type: mongoose.Schema.Types.ObjectId, ref: "Pickup", required: true, unique: true },
@@ -123,6 +143,9 @@ const deliverySchema = new mongoose.Schema(
     // What an outreach group handed out in the street, one entry each time (the amounts add up in
     // quantities.distributed).
     distributions: { type: [distributionSchema], default: [] },
+    // Shortages found after delivery, and food thrown away from what was still remaining (Round 4).
+    shortages: { type: [shortageEntrySchema], default: [] },
+    disposals: { type: [disposalSchema], default: [] },
     // Every change to the outcome: what happened, who did it, when.
     outcomeLog: { type: [outcomeEventSchema], default: [] }
   },
@@ -139,6 +162,7 @@ Object.assign(module.exports, {
   DISPUTE_REASONS,
   DISPUTE_STATUSES,
   OPEN_DISPUTE_STATUSES,
+  DISPOSAL_REASONS,
   OUTCOME_PARTS,
   OUTCOME_EVENTS
 });
