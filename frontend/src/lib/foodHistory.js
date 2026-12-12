@@ -16,6 +16,15 @@ export const HISTORY_KINDS = [
 export const historyKindLabel = (kind) =>
   (HISTORY_KINDS.find((item) => item.value === kind) || HISTORY_KINDS[0]).label
 
+// What each recorded state means in the history table.
+export const HISTORY_STATUS_LABELS = {
+  awaiting: 'Waiting for confirmation',
+  in_progress: 'Partly recorded',
+  complete: 'All recorded',
+}
+
+export const historyStatusLabel = (status) => HISTORY_STATUS_LABELS[status] || 'Recorded'
+
 const textOf = (value) => (typeof value === 'string' ? value.trim() : '')
 
 // A real calendar day in YYYY-MM-DD form, like the backend checks.

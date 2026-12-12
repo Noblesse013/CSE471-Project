@@ -21,7 +21,10 @@ export function navigationFor(user) {
           { to: '/vendors', label: 'Find vendors' },
           { to: '/food/new', label: 'Share leftovers' },
         ],
-        account: [telegram],
+        account: [
+          { to: '/history', label: 'Food history' },
+          telegram,
+        ],
       }
     case 'vendor':
       // The dashboard keeps only Edit profile and View public profile; the rest lives here.
@@ -38,11 +41,10 @@ export function navigationFor(user) {
       }
     case 'donor':
       // "Post surplus food" is the dashboard's big button, so it isn't repeated here.
-      // History and My impact are planned for Module 3; their pages say so.
       return {
         main: [
           { to: '/dashboard/donor', label: 'Dashboard' },
-          { to: '/donor/history', label: 'History' },
+          { to: '/history', label: 'History' },
           { to: '/donor/impact', label: 'My impact' },
         ],
         account: [telegram],
@@ -54,6 +56,7 @@ export function navigationFor(user) {
           main: [
             { to: '/dashboard/coordinator', label: 'Overview' },
             { to: '/pickups', label: 'Pickups' },
+            { to: '/history', label: 'History' },
           ],
           account: [
             { to: '/coordinator/proof', label: 'Verification documents' },
@@ -76,6 +79,7 @@ export function navigationFor(user) {
         main: [
           { to: '/dashboard/admin', label: 'Dashboard' },
           { to: '/vendors', label: 'Vendors' },
+          { to: '/history', label: 'History' },
         ],
         account: [telegram],
       }

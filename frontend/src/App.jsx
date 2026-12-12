@@ -34,6 +34,7 @@ import MyPackagesPage from './pages/MyPackagesPage.jsx'
 import PackageEditorPage from './pages/PackageEditorPage.jsx'
 import BusinessDocumentsPage from './pages/BusinessDocumentsPage.jsx'
 import RoleOnly from './components/RoleOnly.jsx'
+import HistoryOnly from './components/HistoryOnly.jsx'
 import AdminDashboardPage from './pages/AdminDashboardPage.jsx'
 import AdminReviewPage from './pages/AdminReviewPage.jsx'
 import CollectorDashboardPage from './pages/CollectorDashboardPage.jsx'
@@ -45,6 +46,7 @@ import TelegramSettingsPage from './pages/TelegramSettingsPage.jsx'
 import PickupDashboardPage from './pages/PickupDashboardPage.jsx'
 import PickupTrackingPage from './pages/PickupTrackingPage.jsx'
 import PaymentResultPage from './pages/PaymentResultPage.jsx'
+import FoodHistoryPage from './pages/FoodHistoryPage.jsx'
 
 // Add each page here. Keep one file per page in src/pages/.
 export default function App() {
@@ -103,13 +105,10 @@ export default function App() {
             <Route path="/food/requests/new" element={<FoodRequesterOnly><NewFoodRequestPage /></FoodRequesterOnly>} />
             <Route path="/food/requests/:id" element={<FoodRequesterOnly><FoodRequestDetailsPage /></FoodRequesterOnly>} />
             <Route path="/food/requests/:id/edit" element={<FoodRequesterOnly><EditFoodRequestPage /></FoodRequesterOnly>} />
-            {/* Donor pages planned for Module 3: they say so instead of showing anything made up. */}
-            <Route path="/donor/history" element={<RoleOnly role="donor"><ComingSoonPage
-              eyebrow="Food Donor" title="History"
-              summary="Your past food posts will move here once they are delivered, expired or cancelled, so your dashboard only shows what is happening now."
-              points={['Every finished post, newest first', 'Who reserved each one and when it was delivered', 'Search and filter by month']}
-              backTo="/dashboard/donor" backLabel="Back to dashboard"
-            /></RoleOnly>} />
+            {/* Food history (#99, Round 5): the API scopes it by role. The old donor address redirects. */}
+            <Route path="/history" element={<HistoryOnly><FoodHistoryPage /></HistoryOnly>} />
+            <Route path="/donor/history" element={<Navigate to="/history" replace />} />
+            {/* Donor page planned for Module 3: it says so instead of showing anything made up. */}
             <Route path="/donor/impact" element={<RoleOnly role="donor"><ComingSoonPage
               eyebrow="Food Donor" title="My impact"
               summary="This page will show what your shared food has done, using only real deliveries."

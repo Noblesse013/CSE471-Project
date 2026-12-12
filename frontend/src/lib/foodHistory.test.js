@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  HISTORY_KINDS, historyKindLabel, historyProblem, historyQuery, historyRows, historySummary,
+  HISTORY_KINDS, historyKindLabel, historyProblem, historyQuery, historyRows, historyStatusLabel, historySummary,
 } from './foodHistory.js'
 
 const row = (overrides = {}) => ({
@@ -24,6 +24,10 @@ test('the kinds are the five the server accepts, in words', () => {
   assert.equal(historyKindLabel('wasted'), 'Wasted')
   assert.equal(historyKindLabel(''), 'Everything')
   assert.equal(historyKindLabel('made-up'), 'Everything')
+  assert.equal(historyStatusLabel('awaiting'), 'Waiting for confirmation')
+  assert.equal(historyStatusLabel('in_progress'), 'Partly recorded')
+  assert.equal(historyStatusLabel('complete'), 'All recorded')
+  assert.equal(historyStatusLabel('something-new'), 'Recorded')
 })
 
 test('the page explains bad search, dates and kind before asking the server', () => {
