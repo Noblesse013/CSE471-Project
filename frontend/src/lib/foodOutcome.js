@@ -239,3 +239,78 @@ export function distributionRows(outcome, amount = String) {
     people: peopleText(entry.peopleServed),
   }))
 }
+
+// Lost food (Round 4): what was thrown away and what was found missing after delivery.
+
+// Why part of a delivery was thrown away (the list the backend checks against).
+export const DISPOSAL_REASON_LABELS = {
+  spoiled: 'Spoiled',
+  unsafe: 'Unsafe to eat',
+  expired: 'Past its date',
+  other: 'Something else',
+}
+
+// The amount check shared by disposal and shortage. `what` completes "How much ...", for example
+// "was thrown away". Returns '' when the amount fits what is left.
+function lostAmountProblem(value, what, { remaining, decimals, amount }) {
+  if (blank(value)) return `Enter how much ${what}.`
+  const quantity = Number(value)
+  if (!Number.isFinite(quantity) || quantity <= 0) return `How much ${what} must be a number more than 0.`
+  if (!decimals && !Number.isInteger(quantity)) return `How much ${what} must be a whole number.`
+  if (round(quantity) > remaining) return `Only ${amount(remaining)} is left to record.`
+  return ''
+}
+
+// Why "Record disposal" can't be saved yet ('' when it can), checked like the backend does.
+export function disposalProblem(form = {}, options) {
+  const problem = lostAmountProblem(form.quantity, 'was thrown away', options)
+  if (problem) return problem
+  if (!DISPOSAL_REASON_LABELS[form.reason]) return 'Choose why the food was thrown away.'
+  if (textOf(form.note).length > 500) return 'Keep the note to 500 characters.'
+  return ''
+}
+
+// Why "Record shortage" can't be saved yet ('' when it can).
+export function shortageProblem(form = {}, options) {
+  const problem = lostAmountProblem(form.quantity, 'was found missing', options)
+  if (problem) return problem
+  const reason = textOf(form.reason)
+  if (!reason) return 'Say why this shortage was found.'
+  if (reason.length > 300) return 'Keep the shortage reason to 300 characters.'
+  if (textOf(form.note).length > 500) return 'Keep the note to 500 characters.'
+  return ''
+}
+
+// The body for POST /api/pickups/:id/outcome/disposals: the amount, reason and optional note.
+export function disposalBody(form = {}) {
+  const body = { quantity: Number(form.quantity), reason: form.reason }
+  if (textOf(form.note)) body.note = textOf(form.note)
+  return body
+}
+
+// The body for POST /api/pickups/:id/outcome/shortages.
+export function shortageBody(form = {}) {
+  const body = { quantity: Number(form.quantity), reason: textOf(form.reason) }
+  if (textOf(form.note)) body.note = textOf(form.note)
+  return body
+}
+
+// Disposals and shortages together, in the order they were recorded, as rows for the card.
+export function lostRows(outcome, amount = String) {
+  const row = (entry, disposal) => ({
+    key: entry._id,
+    kind: disposal ? 'disposal' : 'shortage',
+    label: disposal ? 'Thrown away' : 'Found missing',
+    day: dayLabel(dhakaDay(entry.at)),
+    amount: amount(entry.quantity),
+    reason: disposal ? (DISPOSAL_REASON_LABELS[entry.reason] || entry.reason) : entry.reason,
+    note: entry.note || '',
+    by: (entry.by && entry.by.name) || '',
+    at: entry.at,
+  })
+  const rows = [
+    ...((outcome && outcome.disposals) || []).map((entry) => row(entry, true)),
+    ...((outcome && outcome.shortages) || []).map((entry) => row(entry, false)),
+  ]
+  return rows.sort((a, b) => new Date(a.at || 0) - new Date(b.at || 0))
+}
