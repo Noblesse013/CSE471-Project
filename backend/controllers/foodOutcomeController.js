@@ -188,4 +188,14 @@ async function recordShortage(req, res) {
   });
 }
 
-module.exports = { getPickupOutcome, confirmArrival, recordDistribution, recordDisposal, recordShortage };
+module.exports = {
+  getPickupOutcome,
+  confirmArrival,
+  recordDistribution,
+  recordDisposal,
+  recordShortage,
+  // Shared with the request routes (#149): the same visibility and receiving-coordinator rules.
+  findVisibleOutcome,
+  isReceivingCoordinator,
+  remainingOf
+};

@@ -12,11 +12,13 @@ const FoodRequest = require("../models/FoodRequest");
 const Reservation = require("../models/Reservation");
 const Pickup = require("../models/Pickup");
 const Delivery = require("../models/Delivery");
+const OutcomeRequest = require("../models/OutcomeRequest");
 const Notification = require("../models/Notification");
 const foodOutcome = require("../utils/foodOutcome");
 const { dhakaDateOf } = require("../utils/availability");
 const pickupCoordinationRoutes = require("../routes/api/pickupCoordinationRoutes");
 const foodOutcomeRoutes = require("../routes/api/foodOutcomeRoutes");
+const outcomeRequestRoutes = require("../routes/api/outcomeRequestRoutes");
 const { apiNotFound, apiErrorHandler } = require("../middleware/apiErrors");
 
 // #99 Every delivered pickup gets a food outcome record, and only the coordinator who received the
@@ -39,6 +41,7 @@ function buildApp() {
   });
   app.use("/api", pickupCoordinationRoutes);
   app.use("/api", foodOutcomeRoutes);
+  app.use("/api", outcomeRequestRoutes);
   app.use("/api", apiNotFound);
   app.use("/api", apiErrorHandler);
   return app;
@@ -78,6 +81,12 @@ const dispose = (pickup, body, user = users.coordinator) =>
   api("POST", `/api/pickups/${pickup._id}/outcome/disposals`, body, user && actor(user));
 const recordShortage = (pickup, body, user = users.coordinator) =>
   api("POST", `/api/pickups/${pickup._id}/outcome/shortages`, body, user && actor(user));
+const requestChange = (pickup, body, user = users.donor) =>
+  api("POST", `/api/pickups/${pickup._id}/outcome-requests`, body, user && actor(user));
+const pickupRequests = (pickup, user = users.donor) =>
+  api("GET", `/api/pickups/${pickup._id}/outcome-requests`, undefined, user && actor(user));
+const adminRequests = (query = "", user = users.admin) =>
+  api("GET", `/api/outcome-requests${query}`, undefined, user && actor(user));
 const errorMessage = (res) => res.body && res.body.error && res.body.error.message;
 // What the donor was told about the outcome (the pickup's own status messages are left out).
 const outcomeMessages = async (user) =>
@@ -219,6 +228,7 @@ beforeEach(async () => {
   await Promise.all([
     Pickup.deleteMany({}),
     Delivery.deleteMany({}),
+    OutcomeRequest.deleteMany({}),
     Reservation.deleteMany({}),
     FoodListing.deleteMany({}),
     FoodRequest.deleteMany({}),
@@ -1198,5 +1208,169 @@ describe("POST /api/pickups/:id/outcome/disposals and /shortages: lost food (Rou
     assert.match(errorMessage(half), /whole number/);
     const ok = await dispose(pickup, { quantity: 2, reason: "spoiled" });
     assert.equal(ok.status, 201, ok.text);
+  });
+});
+
+describe("POST /api/pickups/:id/outcome-requests: corrections and destination changes (Round 6)", () => {
+  const correction = (overrides = {}) => ({
+    type: "correction",
+    reason: "The kitchen counted the wrong amount.",
+    parts: { accepted: 3, disputed: 1 },
+    ...overrides
+  });
+  const destination = (overrides = {}) => ({
+    type: "destination_change",
+    reason: "Street Meals can use the rest.",
+    destinationCoordinator: String(users.outreach._id),
+    quantity: 1,
+    ...overrides
+  });
+
+  test("a donor requests a correction, and nothing changes until an admin decides", async () => {
+    const { pickup } = await makePickup();
+    await deliver(pickup);
+    await confirm(pickup, { received: 5, accepted: 4 });
+
+    const res = await requestChange(pickup, correction(), users.donor);
+    assert.equal(res.status, 201, res.text);
+    assert.match(res.body.message, /admin/);
+    const { data } = res.body;
+    assert.equal(data.type, "correction");
+    assert.equal(data.status, "pending");
+    assert.equal(data.reason, "The kitchen counted the wrong amount.");
+    assert.equal(data.parts.accepted, 3);
+    assert.equal(data.parts.disputed, 1);
+    assert.equal(data.parts.shortage, 0);
+    assert.equal(data.requestedBy.name, "Dana Donor");
+    assert.equal(data.delivery.foodName, "Chicken biryani");
+    assert.equal(data.delivery.unit, "kg");
+    assert.equal(data.decision, null);
+    assert.ok(!res.text.includes("@test.org"));
+
+    // The request itself changed no food.
+    const record = await Delivery.findOne({ pickup: pickup._id });
+    assert.equal(record.quantities.accepted, 4);
+    assert.equal(record.quantities.disputed, 0);
+    const saved = await OutcomeRequest.findOne({ delivery: record._id });
+    assert.equal(saved.status, "pending");
+    assert.equal(String(saved.requestedBy), String(users.donor._id));
+  });
+
+  test("the receiving coordinator requests a destination change", async () => {
+    const { pickup } = await makePickup();
+    await deliver(pickup);
+    await confirm(pickup, { received: 5, accepted: 3 });
+
+    const res = await requestChange(pickup, destination({ quantity: 2 }), users.coordinator);
+    assert.equal(res.status, 201, res.text);
+    const { data } = res.body;
+    assert.equal(data.type, "destination_change");
+    assert.equal(data.status, "pending");
+    assert.equal(data.destinationCoordinator.name, "Street Meals");
+    assert.equal(data.quantity, 2);
+    assert.equal(data.parts, null);
+
+    const record = await Delivery.findOne({ pickup: pickup._id });
+    assert.equal(record.quantities.redirected, 0, "the food hasn't moved yet");
+  });
+
+  test("only the right people request; strangers get 404 and admins don't request", async () => {
+    const { pickup } = await makePickup();
+    await deliver(pickup);
+    await confirm(pickup, { received: 5, accepted: 3 });
+
+    const asDonor = await requestChange(pickup, destination(), users.donor);
+    assert.equal(asDonor.status, 403, asDonor.text);
+    assert.equal(code(asDonor), "NOT_ALLOWED");
+    assert.match(errorMessage(asDonor), /coordinator who received/);
+
+    const asAdmin = await requestChange(pickup, correction(), users.admin);
+    assert.equal(asAdmin.status, 403, asAdmin.text);
+
+    for (const user of [users.otherCoordinator, users.outreach, users.otherDonor, users.collector]) {
+      assert.equal((await requestChange(pickup, correction(), user)).status, 404, user.name);
+    }
+    const unapproved = await api(
+      "POST",
+      `/api/pickups/${pickup._id}/outcome-requests`,
+      correction(),
+      actor(users.coordinator, { status: "pending" })
+    );
+    assert.equal(unapproved.status, 404);
+    assert.equal((await requestChange(pickup, correction(), null)).status, 401);
+
+    const own = await requestChange(pickup, correction({ parts: { accepted: 2 } }), users.coordinator);
+    assert.equal(own.status, 201, own.text);
+    assert.equal(await OutcomeRequest.countDocuments({}), 1);
+  });
+
+  test("one pending request of each type, and bad requests are refused", async () => {
+    const { pickup } = await makePickup();
+    await deliver(pickup);
+    await confirm(pickup, { received: 5, accepted: 4 });
+
+    assert.equal((await requestChange(pickup, correction({ parts: { accepted: 3 } }), users.donor)).status, 201);
+    const again = await requestChange(pickup, correction({ parts: { accepted: 2 } }), users.donor);
+    assert.equal(again.status, 409);
+    assert.equal(code(again), "REQUEST_PENDING");
+
+    assert.equal((await requestChange(pickup, destination(), users.coordinator)).status, 201);
+    const againDestination = await requestChange(pickup, destination({ quantity: 1 }), users.coordinator);
+    assert.equal(againDestination.status, 409);
+
+    const bad = [
+      [correction({ type: "refund" }), users.donor],
+      [correction({ reason: "  " }), users.donor],
+      [correction({ parts: { eaten: 1 } }), users.donor],
+      [correction({ parts: { accepted: 6 } }), users.donor],
+      [correction({ parts: {} }), users.donor],
+      [destination({ destinationCoordinator: String(users.coordinator._id) }), users.coordinator],
+      [destination({ quantity: 2 }), users.coordinator],
+      [destination({ quantity: 1, parts: { accepted: 1 } }), users.coordinator]
+    ];
+    for (const [body, user] of bad) {
+      const res = await requestChange(pickup, body, user);
+      assert.equal(res.status, 400, `${JSON.stringify(body)}: ${res.text}`);
+      assert.equal(code(res), "VALIDATION_ERROR");
+    }
+    assert.equal(await OutcomeRequest.countDocuments({ status: "pending" }), 2, "only the two good requests");
+  });
+
+  test("the pickup's requests follow the outcome's access, and the admin list is admin-only", async () => {
+    const { pickup } = await makePickup();
+    await deliver(pickup);
+    await confirm(pickup, { received: 5, accepted: 3 });
+    await requestChange(pickup, correction({ parts: { accepted: 2 } }), users.donor);
+
+    for (const user of [users.donor, users.coordinator, users.admin]) {
+      const res = await pickupRequests(pickup, user);
+      assert.equal(res.status, 200, `${user.name}: ${res.text}`);
+      assert.equal(res.body.data.requests.length, 1);
+      assert.equal(res.body.data.requests[0].requestedBy.name, "Dana Donor");
+      assert.ok(!res.text.includes("@test.org"));
+    }
+    for (const user of [users.otherCoordinator, users.outreach, users.otherDonor, users.collector]) {
+      assert.equal((await pickupRequests(pickup, user)).status, 404, user.name);
+    }
+
+    const pending = await adminRequests("?status=pending");
+    assert.equal(pending.status, 200, pending.text);
+    assert.equal(pending.body.data.requests.length, 1);
+    assert.equal(pending.body.data.requests[0].delivery.foodName, "Chicken biryani");
+    assert.equal((await adminRequests("?status=approved")).body.data.requests.length, 0);
+    assert.equal((await adminRequests("", users.donor)).status, 403);
+    assert.equal((await adminRequests("", users.coordinator)).status, 403);
+    const badStatus = await adminRequests("?status=done");
+    assert.equal(badStatus.status, 400);
+    assert.equal(code(badStatus), "VALIDATION_ERROR");
+    assert.equal((await adminRequests("", null)).status, 401);
+  });
+
+  test("a pickup that isn't delivered can't take requests", async () => {
+    const { pickup } = await makePickup();
+    const res = await requestChange(pickup, correction(), users.donor);
+    assert.equal(res.status, 409);
+    assert.equal(code(res), "NOT_DELIVERED_YET");
+    assert.equal(await OutcomeRequest.countDocuments({}), 0);
   });
 });
