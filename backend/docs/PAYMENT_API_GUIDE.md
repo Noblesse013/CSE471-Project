@@ -90,6 +90,27 @@ call **from** our server. To try IPN too, expose the backend with a free tunnel 
 `cloudflared tunnel --url http://localhost:1024`), put the tunnel URL in `BACKEND_URL`, and set the
 same `…/api/payments/sslcommerz/ipn` URL as the IPN URL in the sandbox dashboard.
 
+### When the sandbox is down: the local test payment page
+If `sandbox.sslcommerz.com` can't be reached, "Pay online" answers `502 CHECKOUT_UNAVAILABLE`. To keep
+testing on your own computer, add this to `backend/.env` and restart the backend:
+
+```
+SSLCOMMERZ_MOCK=true
+```
+
+"Pay online" then opens a page served by this backend (`/api/payments/mock-gateway/:key`, marked
+"LOCAL TEST PAYMENT PAGE") with three buttons: **Pay (succeeds)**, **Make the payment fail** and
+**Cancel and go back**. Each sends the browser back to our normal success / fail / cancel callback,
+and the normal server-side check (#79) asks the stand-in validation answer, which exists only after
+**Pay** was pressed. So the payment record, the paid-once rule and the pledge being received all run
+for real; only SSLCOMMERZ is replaced. The store keys aren't needed while it is on.
+
+- It is **off** unless `SSLCOMMERZ_MOCK=true`, and **always off** when `NODE_ENV=production` or on
+  Vercel, whatever the setting says. Never set it on a shared or deployed server.
+- Each page works once; pages and answers live in memory, so a backend restart forgets them.
+- Remove the line (or set it to anything else) to go back to the real sandbox.
+- Code: `utils/mockGateway.js`; tests: `tests/mockGateway.test.js`.
+
 ## 5. Result pages (React)
 `/payment/success`, `/payment/failed`, `/payment/cancelled` show what `GET /api/payments/:tranId`
 says. While the server is still confirming a payment, the success page asks again every 3 seconds

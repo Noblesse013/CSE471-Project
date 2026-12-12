@@ -3,15 +3,19 @@
 // Settings (backend/.env, never committed):
 //   SSLCOMMERZ_STORE_ID, SSLCOMMERZ_STORE_PASSWORD   from developer.sslcommerz.com (sandbox store)
 //   SSLCOMMERZ_BASE_URL   optional, default https://sandbox.sslcommerz.com (only sandbox hosts are accepted)
+//   SSLCOMMERZ_MOCK=true  LOCAL TESTING ONLY: a stand-in payment page served by this backend, for when
+//                         the sandbox can't be reached (utils/mockGateway.js). Ignored in production.
 //
 // Tests replace sslcommerz.request so the gateway is never called.
 const { ApiError } = require("./apiResponse");
+const mockGateway = require("./mockGateway");
 
 const SANDBOX_URL = "https://sandbox.sslcommerz.com";
 const TIMEOUT_MS = 20000;
 
 // { storeId, storePassword, baseUrl }. 503 PAYMENT_NOT_SET_UP without a store; never a live gateway.
 function gatewayConfig() {
+  if (mockGateway.mockEnabled()) return { storeId: "mock", storePassword: "mock", baseUrl: "mock" };
   const storeId = (process.env.SSLCOMMERZ_STORE_ID || "").trim();
   const storePassword = (process.env.SSLCOMMERZ_STORE_PASSWORD || "").trim();
   if (!storeId || !storePassword) {
@@ -50,6 +54,10 @@ async function request(url, { method = "GET", form } = {}) {
 // Opens a payment session. `fields`: everything but the store credentials.
 // Returns { sessionKey, gatewayUrl } or throws 502 CHECKOUT_UNAVAILABLE.
 async function createSession(fields) {
+  if (mockGateway.mockEnabled()) {
+    console.warn("SSLCOMMERZ_MOCK=true: using the local test payment page, not the SSLCOMMERZ sandbox.");
+    return mockGateway.createMockSession(fields);
+  }
   const { storeId, storePassword, baseUrl } = gatewayConfig();
   let answer;
   try {
@@ -74,6 +82,7 @@ async function createSession(fields) {
 // VALIDATED for a good payment), tran_id, amount, currency, bank_tran_id, card_type, ...
 // Throws 502 PAYMENT_CHECK_UNAVAILABLE when the gateway can't be asked (try again later).
 async function validatePayment(valId) {
+  if (mockGateway.mockEnabled()) return mockGateway.mockValidation(valId);
   const { storeId, storePassword, baseUrl } = gatewayConfig();
   const query = new URLSearchParams({ val_id: valId, store_id: storeId, store_passwd: storePassword, v: "1", format: "json" });
   try {
