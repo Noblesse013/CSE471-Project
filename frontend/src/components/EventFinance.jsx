@@ -4,7 +4,7 @@ import { formatDhaka, formatTaka } from '../lib/events.js'
 import {
   EXPENSE_CATEGORIES, EXPENSE_CATEGORY_LABELS, SPLIT_TYPES, SPLIT_TYPE_LABELS,
   CONTRIBUTOR_TYPES, CONTRIBUTOR_TYPE_LABELS, CONTRIBUTION_KINDS, CONTRIBUTION_KIND_LABELS,
-  PAYMENT_METHODS, PAYMENT_METHOD_LABELS, MAX_SHARE_MEMBERS, isMoneyKind, canPayOnline,
+  PAYMENT_METHODS, PAYMENT_METHOD_LABELS, MAX_SHARE_MEMBERS, isMoneyKind, canPayOnline, payOnlineErrorText,
   buildExpenseBody, buildContributionBody, buildContributionDecision,
 } from '../lib/eventFinance.js'
 
@@ -356,6 +356,8 @@ function ContributionsPanel({ event, readOnly, onChanged }) {
   })
   const [action, setAction] = useState(null)
   const [actionForm, setActionForm] = useState({ receivedAmount: '', paymentMethod: 'cash', reason: '', note: '' })
+  // "Pay online" for one pledge: { id, state: 'opening' | 'error', message }, shown under that pledge.
+  const [paying, setPaying] = useState(null)
 
   async function reload() {
     const { data, summary: nextSummary } = await api(`/api/events/${event._id}/contributions`)
@@ -406,6 +408,7 @@ function ContributionsPanel({ event, readOnly, onChanged }) {
   function startReceive(contribution) {
     setError('')
     setNotice('')
+    setPaying(null)
     setAction({ id: contribution._id, type: 'receive', contribution })
     setActionForm({
       receivedAmount: contribution.pledgedAmount !== null && contribution.pledgedAmount !== undefined ? String(contribution.pledgedAmount) : '',
@@ -418,25 +421,41 @@ function ContributionsPanel({ event, readOnly, onChanged }) {
   function startCancel(contribution) {
     setError('')
     setNotice('')
+    setPaying(null)
     setAction({ id: contribution._id, type: 'cancel', contribution })
     setActionForm({ receivedAmount: '', paymentMethod: 'cash', reason: '', note: '' })
   }
 
   // The backend charges the pledged amount and returns the sandbox payment page. The result page
-  // (/payment/success etc.) brings the host back here afterwards.
+  // (/payment/success etc.) brings the host back here afterwards. While the page is being opened
+  // (the gateway can take up to 20 seconds) and if it fails, the message shows under that pledge,
+  // where the host clicked, not at the top of the panel.
   async function payOnline(contribution) {
     setError('')
     setNotice('')
     setAction(null)
+    setPaying({ id: contribution._id, state: 'opening', message: '' })
     setBusy(true)
     try {
       const { data } = await api(`/api/events/${event._id}/contributions/${contribution._id}/checkout`, { method: 'POST' })
       window.location.assign(data.url)
     } catch (payError) {
-      setError(payError.message)
+      setPaying({ id: contribution._id, state: 'error', message: payOnlineErrorText(payError) })
       setBusy(false)
     }
   }
+
+  // Coming back with the browser's Back button can restore this page as it was left, buttons still
+  // disabled and "Opening…" still showing. Reset that so the host can try again.
+  useEffect(() => {
+    const onPageShow = (pageEvent) => {
+      if (!pageEvent.persisted) return
+      setPaying(null)
+      setBusy(false)
+    }
+    window.addEventListener('pageshow', onPageShow)
+    return () => window.removeEventListener('pageshow', onPageShow)
+  }, [])
 
   async function confirmAction(actionEvent) {
     actionEvent.preventDefault()
@@ -567,12 +586,21 @@ function ContributionsPanel({ event, readOnly, onChanged }) {
                     <div className="mt-2 flex flex-wrap gap-2">
                       {canPayOnline(contribution) && (
                         <button type="button" onClick={() => payOnline(contribution)} disabled={busy} className={primaryButton} title="Pay the pledged amount through the SSLCOMMERZ sandbox (no real money)">
-                          Pay online
+                          {paying && paying.id === contribution._id && paying.state === 'opening' ? 'Opening payment page…' : 'Pay online'}
                         </button>
                       )}
                       <button type="button" onClick={() => startReceive(contribution)} disabled={busy} className={smallButton}>Mark received</button>
                       <button type="button" onClick={() => startCancel(contribution)} disabled={busy} className={smallButton}>Cancel pledge</button>
                     </div>
+                  )}
+
+                  {paying && paying.id === contribution._id && paying.state === 'opening' && (
+                    <p role="status" className="mt-2 text-sm text-gray-600">
+                      Opening the SSLCOMMERZ sandbox payment page for {formatTaka(contribution.pledgedAmount)}. This can take a few seconds.
+                    </p>
+                  )}
+                  {paying && paying.id === contribution._id && paying.state === 'error' && (
+                    <p role="alert" className="mt-2 rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">{paying.message}</p>
                   )}
 
                   {action && action.id === contribution._id && (

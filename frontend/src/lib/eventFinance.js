@@ -64,6 +64,20 @@ export function canPayOnline(contribution) {
   return Number.isFinite(amount) && amount >= ONLINE_PAYMENT_MIN_BDT && amount <= ONLINE_PAYMENT_MAX_BDT
 }
 
+// What to tell the host when "Pay online" can't open the payment page. Nothing is ever charged in
+// that case, and the pledge stays open, so the message says so.
+export function payOnlineErrorText(error) {
+  const code = error && error.code
+  if (code === 'CHECKOUT_UNAVAILABLE') {
+    return 'The SSLCOMMERZ sandbox isn’t answering right now, so the payment page couldn’t open. Nothing was charged and the pledge is still open. Try again in a few minutes.'
+  }
+  if (code === 'PAYMENT_NOT_SET_UP') {
+    return 'Online payment isn’t set up on this server yet (the SSLCOMMERZ sandbox keys are missing). Nothing was charged. You can still mark the pledge received by hand.'
+  }
+  const message = error && error.message ? error.message : 'The payment page couldn’t be opened.'
+  return `${message} Nothing was charged.`
+}
+
 // Sponsorships come from sponsors or organizations (eventFinanceController.addContribution).
 export const SPONSOR_TYPES = ['sponsor', 'organization']
 

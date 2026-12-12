@@ -4,7 +4,7 @@ import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   PAYMENT_METHODS, PAYMENT_METHOD_LABELS, buildContributionBody, buildContributionDecision, buildExpenseBody, toNumber,
-  canPayOnline,
+  canPayOnline, payOnlineErrorText,
 } from './eventFinance.js'
 
 const expenseForm = (overrides = {}) => ({
@@ -143,5 +143,21 @@ describe('canPayOnline (#97 Pay online)', () => {
   test('a pledge paid online is labelled as such', () => {
     assert.equal(PAYMENT_METHOD_LABELS.sandbox_checkout, 'Paid online')
     assert.ok(!PAYMENT_METHODS.some((m) => m.value === 'sandbox_checkout'), 'the host cannot pick it by hand')
+  })
+})
+
+describe('payOnlineErrorText (#97 Pay online)', () => {
+  test('the gateway not answering: says nothing was charged and the pledge is still open', () => {
+    const text = payOnlineErrorText({ code: 'CHECKOUT_UNAVAILABLE', message: "The payment page isn't answering right now." })
+    assert.match(text, /sandbox isn’t answering/)
+    assert.match(text, /Nothing was charged and the pledge is still open/)
+  })
+  test('no sandbox keys on the server: points to marking it received by hand', () => {
+    assert.match(payOnlineErrorText({ code: 'PAYMENT_NOT_SET_UP', message: 'x' }), /isn’t set up.*mark the pledge received by hand/)
+  })
+  test('anything else keeps the server message', () => {
+    assert.equal(payOnlineErrorText({ code: 'CONTRIBUTION_NOT_OPEN', message: 'This contribution is already received.' }),
+      'This contribution is already received. Nothing was charged.')
+    assert.equal(payOnlineErrorText(null), 'The payment page couldn’t be opened. Nothing was charged.')
   })
 })
