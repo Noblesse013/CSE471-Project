@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  arrivalAmounts, arrivalBody, arrivalProblem, arrivalSummary, confirmationDetails, outcomeHeadline, outcomeRows,
+  arrivalAmounts, arrivalBody, arrivalProblem, arrivalSummary, confirmationDetails, dayLabel, dhakaDay, distributionBody,
+  distributionProblem, distributionRows, distributionSummary, outcomeHeadline, outcomeRows, peopleText,
 } from './foodOutcome.js'
 
 const ZERO = { shortage: 0, accepted: 0, distributed: 0, rejectedUnsafe: 0, disputed: 0, disposed: 0, redirected: 0 }
@@ -114,4 +115,73 @@ test('confirmation details: what arrived, then the reasons and note that were gi
     ['Why it was unsafe', 'Smelled sour'],
     ['Dispute', 'Quality problem: Cold rice'],
   ])
+})
+
+// Street distribution (Round 3): Street Meals got 20 kg on 12 Dec; "today" is 14 Dec.
+const street = (overrides = {}) => delivered({
+  category: 'street', coordinator: { name: 'Street Meals' }, deliveredAt: '2026-12-12T05:00:00Z', peopleServed: 0, distributions: [],
+  ...overrides,
+})
+const handout = (overrides = {}) => ({ quantity: '8', peopleServed: '40', area: 'Kamalapur station', distributedOn: '2026-12-13', ...overrides })
+const checkHandout = (overrides, options = {}) => distributionProblem(
+  handout(overrides),
+  { remaining: 20, decimals: true, deliveredOn: '2026-12-12', today: '2026-12-14', amount: kg, ...options },
+)
+
+test('headline: the street team that may record is asked to, in its own words', () => {
+  const own = outcomeHeadline(street({ actions: { confirm: false, distribute: true } }), kg)
+  assert.equal(own.title, 'No distribution recorded yet')
+  assert.equal(own.text, 'Record each time you hand out this food: how much, to about how many people, and where.')
+})
+
+test('distribution problems are explained like the backend does', () => {
+  assert.equal(checkHandout({}), '')
+  assert.equal(checkHandout({ quantity: '' }), 'Enter how much you handed out.')
+  assert.equal(checkHandout({ quantity: '0' }), 'How much you handed out must be a number more than 0.')
+  assert.equal(checkHandout({ quantity: '2.5' }, { decimals: false }), 'How much you handed out must be a whole number.')
+  assert.equal(checkHandout({ quantity: '21' }), 'Only 20 kg is left to record.')
+  assert.equal(checkHandout({ peopleServed: '' }), 'Enter about how many people you gave food to.')
+  for (const peopleServed of ['0', '2.5', '10001']) {
+    assert.equal(checkHandout({ peopleServed }), 'About how many people must be a whole number from 1 to 10,000.', peopleServed)
+  }
+  assert.equal(checkHandout({ area: '  ' }), 'Enter the area where you handed it out.')
+  assert.equal(checkHandout({ area: 'Call 01712-345678' }), 'Leave phone numbers and email addresses out of the area: only totals are recorded.')
+  assert.equal(checkHandout({ area: 'Road 12, House 34' }), '')
+  assert.equal(checkHandout({ distributedOn: '' }), 'Choose the day you handed it out.')
+  assert.equal(checkHandout({ distributedOn: '2026-12-15' }), 'The date can\'t be in the future.')
+  assert.equal(checkHandout({ distributedOn: '2026-12-11' }), 'The date can\'t be before the food was delivered on 12 Dec 2026.')
+})
+
+test('the distribution body sends the four totals and nothing else', () => {
+  assert.deepEqual(
+    distributionBody({ ...handout({ area: '  Kamalapur station ' }), note: 'not sent' }),
+    { quantity: 8, peopleServed: 40, area: 'Kamalapur station', distributedOn: '2026-12-13' },
+  )
+})
+
+test('the running total: this entry, then the totals once it is saved', () => {
+  const partly = street({ status: 'in_progress', remaining: 13, peopleServed: 30, parts: { ...ZERO, distributed: 7 } })
+  assert.deepEqual(distributionSummary(handout(), partly, kg), {
+    entry: '8 kg to about 40 people in Kamalapur station.',
+    total: 'In total: 15 of 20 kg handed out, to about 70 people.',
+    left: '5 kg left to record.',
+  })
+  assert.deepEqual(distributionSummary(handout({ quantity: '13', peopleServed: '1', area: '' }), partly, kg), {
+    entry: '13 kg to about 1 person.',
+    total: 'In total: all 20 kg handed out, to about 31 people.',
+    left: 'Nothing left to record.',
+  })
+  assert.equal(distributionSummary(handout({ quantity: '14' }), partly, kg), null, 'more than remains')
+  assert.equal(distributionSummary(handout({ peopleServed: '' }), partly, kg), null)
+})
+
+test('distribution rows, and days in Dhaka time', () => {
+  assert.equal(dhakaDay('2026-12-12T18:30:00Z'), '2026-12-13', '00:30 in Dhaka is already the next day')
+  assert.equal(dayLabel('2026-12-13'), '13 Dec 2026')
+  assert.equal(peopleText(1), 'about 1 person')
+  const entry = { _id: 'a1', quantity: 8, peopleServed: 40, area: 'Kamalapur station', distributedOn: '2026-12-13' }
+  assert.deepEqual(distributionRows(street({ distributions: [entry] }), kg), [
+    { key: 'a1', day: '13 Dec 2026', area: 'Kamalapur station', amount: '8 kg', people: 'about 40 people' },
+  ])
+  assert.deepEqual(distributionRows(null), [])
 })

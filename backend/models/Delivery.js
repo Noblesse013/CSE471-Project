@@ -31,9 +31,9 @@ const OPEN_DISPUTE_STATUSES = ["open", "under_review"];
 // Whatever is in no part is still "remaining"; that is worked out, never stored, by the one rule
 // in utils/foodOutcome.js, so the parts and the remaining amount can't disagree.
 const OUTCOME_PARTS = ["shortage", "accepted", "distributed", "rejectedUnsafe", "disputed", "disposed", "redirected"];
-// #99 What can happen to an outcome: the delivery itself, then the orphanage confirming what
-// arrived. Later rounds add more.
-const OUTCOME_EVENTS = ["delivered", "confirmed"];
+// #99 What can happen to an outcome: the delivery itself, the orphanage confirming what arrived,
+// and each street distribution by an outreach group. Later rounds add more.
+const OUTCOME_EVENTS = ["delivered", "confirmed", "distributed"];
 
 const receiptSchema = new mongoose.Schema(
   {
@@ -85,6 +85,20 @@ const confirmationSchema = new mongoose.Schema(
   { _id: false }
 );
 
+// #99 One street distribution by the outreach group that received the food: totals only. There is
+// deliberately no place for a name, a phone number, an account or a photo of the people served.
+const distributionSchema = new mongoose.Schema({
+  quantity: { type: Number, required: true, min: 0 },
+  // About how many people were given food.
+  peopleServed: { type: Number, required: true, min: 1 },
+  // Where it was handed out, e.g. a station or a street corner.
+  area: { type: String, required: true, trim: true, maxlength: 100 },
+  // The Dhaka day it was handed out, "YYYY-MM-DD" (utils/availability.js).
+  distributedOn: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
+  by: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  at: { type: Date, required: true }
+});
+
 const deliverySchema = new mongoose.Schema(
   {
     pickup: { type: mongoose.Schema.Types.ObjectId, ref: "Pickup", required: true, unique: true },
@@ -106,6 +120,9 @@ const deliverySchema = new mongoose.Schema(
     deliveredAt: { type: Date, default: null },
     quantities: { type: quantitiesSchema, default: () => ({}) },
     confirmation: { type: confirmationSchema, default: null },
+    // What an outreach group handed out in the street, one entry each time (the amounts add up in
+    // quantities.distributed).
+    distributions: { type: [distributionSchema], default: [] },
     // Every change to the outcome: what happened, who did it, when.
     outcomeLog: { type: [outcomeEventSchema], default: [] }
   },

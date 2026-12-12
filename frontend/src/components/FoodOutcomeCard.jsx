@@ -1,21 +1,23 @@
 import { useEffect, useState } from 'react'
 import { api } from '../lib/api.js'
 import { formatQuantity, unitLabel, unitTakesDecimals } from '../lib/food.js'
-import { confirmationDetails, outcomeHeadline, outcomeRows } from '../lib/foodOutcome.js'
+import { confirmationDetails, distributionRows, outcomeHeadline, outcomeRows, peopleText } from '../lib/foodOutcome.js'
 import { formatDateTime } from '../lib/pickups.js'
 import ConfirmArrivalForm from './ConfirmArrivalForm.jsx'
 import { NoteBox } from './ContextCard.jsx'
 import { Notice, PRIMARY_BUTTON } from './Dashboard.jsx'
+import RecordDistributionForm from './RecordDistributionForm.jsx'
 
 const CARD = 'rounded-xl border border-gray-200 bg-white p-5 shadow-sm'
 
 // #99 What happened to the food after delivery, on a delivered pickup's page: the amount delivered,
 // each recorded part, and what is still to record. The orphanage that received it confirms what
-// arrived here, when the server says this user may. `refreshKey` reloads it when the pickup changes.
+// arrived here, and the street outreach group that received it records what it handed out, when the
+// server says this user may. `refreshKey` reloads it when the pickup changes.
 export default function FoodOutcomeCard({ pickupId, units, refreshKey }) {
   const [outcome, setOutcome] = useState(null)
   const [error, setError] = useState('')
-  const [confirming, setConfirming] = useState(false)
+  const [openForm, setOpenForm] = useState('') // '', 'confirm' or 'distribute'
   const [notice, setNotice] = useState('')
   const [saves, setSaves] = useState(0)
 
@@ -31,13 +33,28 @@ export default function FoodOutcomeCard({ pickupId, units, refreshKey }) {
   const amount = (quantity) => formatQuantity(quantity, outcome.unit, units)
   const headline = outcomeHeadline(outcome, amount)
   const details = confirmationDetails(outcome, amount)
-  const canConfirm = Boolean(outcome && outcome.actions && outcome.actions.confirm)
+  const handedOut = distributionRows(outcome, amount)
+  const actions = (outcome && outcome.actions) || {}
   const confirmation = outcome && outcome.confirmation
 
-  function confirmed(message) {
-    setConfirming(false)
+  function saved(message) {
+    setOpenForm('')
     setNotice(message)
     setSaves((count) => count + 1)
+  }
+  const open = (name) => () => {
+    setNotice('')
+    setOpenForm(name)
+  }
+  const formProps = outcome && {
+    pickupId,
+    outcome,
+    unitName: unitLabel(outcome.unit, units),
+    // Until the unit list loads, allow decimals and let the server check.
+    decimals: units ? unitTakesDecimals(outcome.unit, units) : true,
+    amount,
+    onDone: saved,
+    onClose: () => setOpenForm(''),
   }
 
   return (
@@ -73,29 +90,37 @@ export default function FoodOutcomeCard({ pickupId, units, refreshKey }) {
               </dl>
             </div>
           )}
+          {handedOut.length > 0 && (
+            <div className="mt-4 border-t border-gray-100 pt-4">
+              <p className="text-xs text-gray-500">Handed out · {peopleText(outcome.peopleServed)} in total</p>
+              <ul className="mt-1 divide-y divide-gray-100">
+                {handedOut.map((row) => (
+                  <li key={row.key} className="py-2 text-sm sm:flex sm:items-baseline sm:justify-between sm:gap-4">
+                    <p className="text-gray-900">{row.area} <span className="text-gray-500">· {row.day}</span></p>
+                    <p className="font-semibold text-gray-900">
+                      {row.amount} <span className="font-normal text-gray-500">· {row.people}</span>
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {headline && (
             <div className="mt-4"><NoteBox tone={headline.tone} title={headline.title}>{headline.text}</NoteBox></div>
           )}
           <Notice>{notice}</Notice>
-          {canConfirm && !confirming && (
+          {actions.confirm && !openForm && (
             <div className="mt-4">
-              <button type="button" onClick={() => { setNotice(''); setConfirming(true) }} className={PRIMARY_BUTTON}>
-                Confirm what arrived
-              </button>
+              <button type="button" onClick={open('confirm')} className={PRIMARY_BUTTON}>Confirm what arrived</button>
             </div>
           )}
-          {canConfirm && confirming && (
-            <ConfirmArrivalForm
-              pickupId={pickupId}
-              outcome={outcome}
-              unitName={unitLabel(outcome.unit, units)}
-              // Until the unit list loads, allow decimals and let the server check.
-              decimals={units ? unitTakesDecimals(outcome.unit, units) : true}
-              amount={amount}
-              onDone={confirmed}
-              onClose={() => setConfirming(false)}
-            />
+          {actions.distribute && !openForm && (
+            <div className="mt-4">
+              <button type="button" onClick={open('distribute')} className={PRIMARY_BUTTON}>Record distribution</button>
+            </div>
           )}
+          {actions.confirm && openForm === 'confirm' && <ConfirmArrivalForm {...formProps} />}
+          {actions.distribute && openForm === 'distribute' && <RecordDistributionForm {...formProps} />}
         </>
       )}
     </section>
