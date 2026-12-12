@@ -3,6 +3,7 @@ import { Link, useLocation, useParams } from 'react-router-dom'
 import ConfirmDialog from '../components/ConfirmDialog.jsx'
 import { NoteBox } from '../components/ContextCard.jsx'
 import { Notice, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../components/Dashboard.jsx'
+import FoodOutcomeCard from '../components/FoodOutcomeCard.jsx'
 import LoadError from '../components/LoadError.jsx'
 import PageHeading from '../components/PageHeading.jsx'
 import PickupJourney from '../components/PickupJourney.jsx'
@@ -165,6 +166,11 @@ export default function PickupTrackingPage() {
         {mode === 'delay' && active && <DelayForm pickup={pickup} onDone={done} onClose={() => setMode('')} />}
         {mode === 'cancel' && !finished && <CancelForm pickup={pickup} amount={amount} onDone={done} onClose={() => setMode('')} />}
       </section>
+
+      {/* #99 What happened to the food after delivery. */}
+      {pickup.status === 'delivered' && (
+        <div className="mt-6"><FoodOutcomeCard pickupId={pickup._id} units={units} refreshKey={pickup.updatedAt} /></div>
+      )}
 
       <div className="mt-6 grid items-start gap-6 lg:grid-cols-5">
         <section className={`lg:col-span-3 ${CARD}`}>
