@@ -1,5 +1,6 @@
 const express = require("express");
-const { asyncHandler } = require("../../utils/apiResponse");
+const { rateLimit, MemoryStore } = require("express-rate-limit");
+const { asyncHandler, ApiError } = require("../../utils/apiResponse");
 const providers = require("../../controllers/providerController");
 const admin = require("../../controllers/providerAdminController");
 const search = require("../../controllers/providerSearchController");
@@ -67,4 +68,23 @@ router.post("/admin/credentials/:providerId/revoke", adminOnly, asyncHandler(adm
 router.get("/locations/search", asyncHandler(search.searchLocations));
 router.get("/search/providers", asyncHandler(search.searchProviders));
 
+// Event search (#98): logged-in hosts only (401 / 403 otherwise), then 30 searches a minute per host
+// (429 after that). Kept in memory, so it resets when the server restarts.
+const SEARCH_LIMIT_PER_MINUTE = 30;
+const eventSearches = new MemoryStore();
+const eventSearchLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: SEARCH_LIMIT_PER_MINUTE,
+  store: eventSearches,
+  keyGenerator: (req) => String(req.user._id),
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  handler: (req, res, next) => next(new ApiError(429, "TOO_MANY_SEARCHES",
+    `Too many searches. You can search ${SEARCH_LIMIT_PER_MINUTE} times a minute; try again shortly.`))
+});
+router.get("/search/event-providers", requireRole("host"), eventSearchLimiter, asyncHandler(search.searchEventProviders));
+
 module.exports = router;
+// Lets tests start each case with a clean count.
+module.exports.eventSearches = eventSearches;
+module.exports.SEARCH_LIMIT_PER_MINUTE = SEARCH_LIMIT_PER_MINUTE;

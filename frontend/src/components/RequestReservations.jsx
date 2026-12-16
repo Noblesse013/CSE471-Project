@@ -4,6 +4,8 @@ import { formatDhaka } from '../lib/events.js'
 import { formatQuantity, useFoodUnits } from '../lib/food.js'
 import ConfirmDialog from './ConfirmDialog.jsx'
 import { NoteBox } from './ContextCard.jsx'
+import { Link } from 'react-router-dom'
+import PickupStatusBadge from './PickupStatusBadge.jsx'
 import PickupTimeline from './PickupTimeline.jsx'
 
 const TIME = { dateStyle: 'medium', timeStyle: 'short' }
@@ -22,8 +24,15 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
   const [collectorError, setCollectorError] = useState('')
   const [assigningId, setAssigningId] = useState(null)
   const [selectedCollectors, setSelectedCollectors] = useState({})
+  // The note for the collector, typed when a new pickup is arranged (sent as `instructions`).
+  const [pickupNotes, setPickupNotes] = useState({})
   const [pickupBusyId, setPickupBusyId] = useState(null)
   const [pickupErrors, setPickupErrors] = useState({})
+  const [notice, setNotice] = useState('')
+  const [cancellingPickup, setCancellingPickup] = useState(null)
+  const [pickupCancelReason, setPickupCancelReason] = useState('')
+  const [pickupCancelBusy, setPickupCancelBusy] = useState(false)
+  const [pickupCancelError, setPickupCancelError] = useState('')
 
   const load = useCallback(() => api(`/api/reservations/mine?requestId=${requestId}`).then(
     ({ data }) => { setReservations(data); setError('') },
@@ -67,6 +76,38 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
     }
   }
 
+  function askCancelPickup(pickup) {
+    setPickupCancelReason('')
+    setPickupCancelError('')
+    setCancellingPickup(pickup)
+  }
+
+  async function cancelPickup() {
+    const reason = pickupCancelReason.trim()
+    if (!reason) {
+      setPickupCancelError('Enter a reason for cancelling this pickup.')
+      return
+    }
+
+    setPickupCancelBusy(true)
+    setPickupCancelError('')
+    try {
+      const { message, data } = await api(`/api/pickups/${cancellingPickup._id}/cancel`, {
+        method: 'POST',
+        body: { reason },
+      })
+      setCancellingPickup(null)
+      setNotice(message || 'Pickup cancelled.')
+      await load()
+      // The pickup cancellation also cancels the reservation; refresh the request and its counts.
+      if (onCancelled) onCancelled({ reservation: data.reservation })
+    } catch (actionError) {
+      setPickupCancelError(actionError.message)
+    } finally {
+      setPickupCancelBusy(false)
+    }
+  }
+
   async function arrangePickup(reservation) {
     const collectorId = selectedCollectors[reservation._id]
     if (!collectorId) {
@@ -79,7 +120,8 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
     try {
       let pickup = reservation.pickup
       if (!pickup || !pickup.active) {
-        const created = await api(`/api/reservations/${reservation._id}/pickup`, { method: 'POST', body: {} })
+        const note = (pickupNotes[reservation._id] || '').trim()
+        const created = await api(`/api/reservations/${reservation._id}/pickup`, { method: 'POST', body: note ? { instructions: note } : {} })
         pickup = created.data.pickup
       }
 
@@ -106,6 +148,9 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
         <h2 className="text-lg font-semibold text-gray-900">Reserved for this request</h2>
         <p className="mt-0.5 text-sm text-gray-600">This food is held for you. Cancel it if you can&apos;t collect it, so others can.</p>
       </div>
+      {notice && (
+        <p role="status" className="mx-5 mt-4 rounded-md bg-emerald-50 px-4 py-2 text-sm text-emerald-800">{notice}</p>
+      )}
       <ul className="divide-y divide-gray-100">
         {reservations.map((reservation) => {
           const post = reservation.listing
@@ -114,6 +159,7 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
           const canArrange = active && (!pickup || pickup.status === 'cancelled')
           const canAssign = active && pickup && pickup.active && ['pending', 'assigned'].includes(pickup.status)
           const canCancelReservation = active && (!pickup || pickup.status === 'cancelled')
+          const canCancelPickup = active && pickup && pickup.active && !['delivered', 'cancelled'].includes(pickup.status)
           return (
             <li key={reservation._id} className="px-5 py-4 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -144,11 +190,27 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
                   </p>
                   {pickup && (
                     <>
-                      <p className="mt-1 text-sm text-gray-700">
-                        Pickup: <span className="font-medium capitalize">{pickup.status.replaceAll('_', ' ')}</span>
-                        {pickup.collector && <> · Collector <span className="font-medium">{pickup.collector.name}</span></>}
+                      <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-gray-700">
+                        <span className="inline-flex flex-wrap items-center gap-2">
+                          Pickup: <PickupStatusBadge status={pickup.status} />
+                          {pickup.collector && <span>· Collector <span className="font-medium">{pickup.collector.name}</span></span>}
+                        </span>
+                        {pickup.late && (
+                          <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">Late</span>
+                        )}
+                        {pickup.revisedArrivalTime && pickup.active && (
+                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                            Delayed · revised ETA {formatDhaka(pickup.revisedArrivalTime, TIME)}
+                          </span>
+                        )}
                       </p>
+                      {pickup.status === 'cancelled' && pickup.cancellationReason && (
+                        <p className="mt-1 text-xs text-gray-600">Cancellation reason: {pickup.cancellationReason}</p>
+                      )}
                       <PickupTimeline activity={pickup.activity} />
+                      <Link to={`/pickups/${pickup._id}`} className="mt-2 inline-block text-sm font-medium text-emerald-700 hover:underline">
+                        Track pickup →
+                      </Link>
                     </>
                   )}
                 </div>
@@ -159,6 +221,14 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
                     className="rounded-md border border-red-200 bg-red-50 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-100"
                   >
                     Cancel reservation
+                  </button>
+                ) : canCancelPickup ? (
+                  <button
+                    type="button"
+                    onClick={() => askCancelPickup(pickup)}
+                    className="rounded-md border border-red-200 bg-red-50 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-100"
+                  >
+                    Cancel pickup
                   </button>
                 ) : !active ? (
                   <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium capitalize text-gray-700">{reservation.status}</span>
@@ -195,6 +265,20 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
                           ))}
                         </select>
                       </label>
+                      {canArrange && (
+                        <label className="block w-full text-xs font-medium text-gray-700">
+                          Note for the collector · optional
+                          <textarea
+                            value={pickupNotes[reservation._id] || ''}
+                            onChange={(event) => setPickupNotes((current) => ({ ...current, [reservation._id]: event.target.value }))}
+                            maxLength={1000}
+                            rows={2}
+                            placeholder="Where exactly to go and who to ask for, e.g. back gate, ask for the kitchen manager."
+                            className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm"
+                          />
+                          <span className="mt-0.5 block font-normal text-gray-500">The collector sees this on their pickup card. You know the donor from this reservation; the collector doesn&apos;t.</span>
+                        </label>
+                      )}
                       <button
                         type="button"
                         onClick={() => arrangePickup(reservation)}
@@ -236,6 +320,39 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
           </p>
         )}
         {cancelError && <p role="alert" className="text-sm text-red-600">{cancelError}</p>}
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={Boolean(cancellingPickup)}
+        title="Cancel this pickup?"
+        confirmLabel="Cancel pickup"
+        danger
+        busy={pickupCancelBusy}
+        onConfirm={cancelPickup}
+        onCancel={() => setCancellingPickup(null)}
+      >
+        {cancellingPickup && (
+          <>
+            <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-800">
+              <p className="font-medium">This cancels the pickup and its reservation.</p>
+              <p className="mt-1 text-xs">
+                The food goes back to the donor&apos;s post only if its pickup window is still open.
+              </p>
+            </div>
+            <label className="block text-xs font-medium text-gray-700">
+              Reason for cancellation · required
+              <textarea
+                value={pickupCancelReason}
+                onChange={(event) => setPickupCancelReason(event.target.value)}
+                rows={3}
+                maxLength={300}
+                placeholder="Vehicle breakdown"
+                className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
+              />
+            </label>
+            {pickupCancelError && <p role="alert" className="text-sm text-red-600">{pickupCancelError}</p>}
+          </>
+        )}
       </ConfirmDialog>
     </section>
   )

@@ -121,6 +121,7 @@ POST, PUT and PATCH requests need the header `Content-Type: application/json`. E
 | 13 | POST | `/:id/contributions` | Pledge cash, a sponsorship or an in-kind gift | 201, 400, 404, 409 |
 | 14 | GET | `/:id/contributions?status=&kind=` | List contributions. Pledged and received money are reported separately. | 200, 400, 404 |
 | 15 | PATCH | `/:id/contributions/:contributionId` | Mark a pledge received, or cancel it | 200, 400, 404, 409 |
+| 16 | POST | `/:id/contributions/:contributionId/checkout` | Pay a cash or sponsorship pledge online through the shared SSLCOMMERZ sandbox checkout (#78, #97). Returns the payment page URL. | 201, 400, 404, 409, 502, 503 |
 
 Also: **`GET /api/dietary-tags`** (no login needed) returns the shared diet list for pages, e.g. `{ "tag": "gluten_free", "label": "Gluten-free", "allergy": true }`. It comes from `utils/dietaryTags.js`, so pages never keep their own copy (#11).
 
@@ -300,8 +301,18 @@ In-kind: `{ "contributorName": "Monir Hossain", "contributorType": "friend", "ki
 ```
 `200`: `{ "message": "Contribution marked as received.", "data": { "pledgedAmount": 50000, "receivedAmount": 45000, "status": "received", ... }, "pledgeCheck": { "pledged": 50000, "received": 45000, "difference": -5000, "fullyReceived": false } }`
 - The pledged amount is **never overwritten**. The received amount is stored next to it.
-- `paymentMethod` can be cash, bank_transfer, mobile_banking or sandbox_checkout. The checkout itself belongs to the shared payment flow and is not part of this assignment.
+- `paymentMethod` can be cash, bank_transfer or mobile_banking. `sandbox_checkout` is refused here (400): a pledge paid online is marked received only by the shared checkout (#78), after the gateway confirmed the payment on the server.
+- **Paid online (#97):** the checkout's "paid" step calls `confirmContributionPayment({ contributionId, tranId, amountBdt, paidAt })` from `utils/contributionPayments.js`, only after the backend validated the payment with SSLCOMMERZ (#79). It sets `status: "received"`, `paymentMethod: "sandbox_checkout"` and `paymentTranId`. Calling it again with the same `tranId` (a repeated gateway callback) changes nothing, so the money is counted once; one payment can't confirm two contributions (409 PAYMENT_ALREADY_USED), and a pledge that is already received or cancelled is never overwritten (409 CONTRIBUTION_NOT_OPEN).
 - In-kind gifts are received with `{ "status": "received" }`. To cancel, send `{ "status": "cancelled", "reason": "..." }`.
+
+**16. Pay a pledge online (#97)**: `POST /api/events/a03a00000000000000000001/contributions/a03a00000000000000000301/checkout` (no body)
+
+`201`: `{ "message": "Payment page ready. ...", "data": { "url": "https://sandbox.sslcommerz.com/EasyCheckOut/...", "payment": { "tranId": "UTS-...", "purpose": "contribution", "amountBdt": 50000, "status": "initiated", "returnPath": "/events/a03a00000000000000000001", ... } } }`
+- The browser goes to `url` and pays on the **sandbox** page (test cards or test bKash; no real money).
+- The amount is always the **pledged amount** from the database. Any body is refused (400), so the browser can't choose what is charged.
+- Only open (`pledged`) cash and sponsorship pledges: in-kind gives 400 NOT_A_MONEY_CONTRIBUTION, a received or cancelled pledge 409 CONTRIBUTION_NOT_OPEN, a cancelled event 409 EVENT_CANCELLED, an amount outside BDT 10 to 500,000 400 AMOUNT_OUT_OF_RANGE. Store keys missing: 503 PAYMENT_NOT_SET_UP; the gateway refusing: 502 CHECKOUT_UNAVAILABLE (see `PAYMENT_API_GUIDE.md`).
+- The pledge becomes `received` only when SSLCOMMERZ's validation API confirms the payment (#79), with `paymentMethod: "sandbox_checkout"` and the payment's `tranId`. A failed or cancelled payment leaves it `pledged`.
+- If the pledge was received or cancelled by hand while the contributor was paying, the payment stays `paid` with the reason in its `fulfillmentError`, and the pledge is not changed: refund or review that payment by hand. The same happens to a second checkout for the same pledge, so the money is never counted twice.
 
 ---
 
@@ -333,7 +344,7 @@ draft ──► published ──► completed
 **Active events and the plan (#70):**
 - An event is **active** while it is `draft` or `published` **and** its date hasn't passed. Completed and cancelled events, and events whose date has passed, don't count.
 - Each plan allows a number of active events: Starter 1, Plus 3, Pro 5, Enterprise 10. Creating one more answers `403 PLAN_LIMIT_REACHED` with the limit, the plan and an upgrade hint. Moving a past event's date into the future also counts as adding one.
-- The limit comes from `utils/planCheck.js`, which uses the shared plan check (#76, `utils/planLimits.js`) once it is merged. Until then every account is on **Starter**.
+- The limit comes from `utils/planCheck.js`, which uses the shared plan check (#76, `utils/planLimits.js`) once it is merged. Until then there are no capped plans: active events are unlimited (`limit: null`) so existing hosts aren't locked out. AI requests and other limits keep Starter's values.
 - Existing events are never hidden or locked by the limit: they stay readable and editable, also after a plan ends.
 - Two events created at the same moment can't go over the limit: the count is checked again after saving, and an event over the limit is removed and refused.
 
@@ -370,6 +381,9 @@ draft ──► published ──► completed
 | 409 | `MENU_EMPTY`, `FOOD_PLAN_UP_TO_DATE` | Nothing to plan, or the plan already matches |
 | 409 | `EVENT_CANCELLED` | No expenses or pledges on a cancelled event |
 | 409 | `DUPLICATE_PLEDGE` | The same pledge is already open |
+| 400 | `NOT_A_MONEY_CONTRIBUTION` | Paying an in-kind pledge online |
+| 409 | `CONTRIBUTION_NOT_OPEN` | Paying a pledge online that is already received or cancelled |
+| 400 / 502 / 503 | `AMOUNT_OUT_OF_RANGE` / `CHECKOUT_UNAVAILABLE` / `PAYMENT_NOT_SET_UP` | From the shared checkout (`PAYMENT_API_GUIDE.md`) |
 
 ---
 
@@ -386,6 +400,8 @@ npm test
 - exact paisa splitting
 - seed idempotency and reset
 - login and ownership (#9) with two host accounts: 401 when logged out, 403 for other roles, 404 for another host on every `/:id` endpoint, only your own events listed, the upcoming and past lists, delete versus cancel
+
+`tests/contributionPayments.test.js` and `tests/contributionCheckout.test.js` cover paying a pledge online (#97) with the gateway mocked: the amount comes from the pledge, owner only, in-kind/closed pledges refused, received once when SSLCOMMERZ confirms it (repeated callbacks included), left open when it doesn't, and a second payment for the same pledge never counted.
 
 ### Postman
 1. Run `npm run seed:event:reset`, then `npm start`.
