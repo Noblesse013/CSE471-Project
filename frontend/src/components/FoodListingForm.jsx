@@ -242,7 +242,7 @@ export default function FoodListingForm({
           legend="Where and when can it be picked up?"
           addressLabel="Pickup address"
           addressPlaceholder="e.g. House 12, Road 5, Gulshan, Dhaka"
-          hint="Latitude and longitude let coordinators see how far away the food is. The examples are Gulshan, Dhaka."
+          hint="The map point lets coordinators see how far away the food is."
           values={values}
           errors={errors}
           onChange={update}

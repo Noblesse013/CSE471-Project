@@ -15,8 +15,11 @@ export function planName(plan) {
 }
 
 // { used, limit, plan } -> "2 of 3 active events on your Plus plan"
+// limit is null while active events aren't capped yet (before the shared plan check #76).
 export function activeEventsText({ used, limit, plan }) {
   const name = planName(plan)
+  const events = `${used} active ${used === 1 ? 'event' : 'events'}${name ? ` on your ${name} plan` : ''}`
+  if (limit == null) return events
   return `${used} of ${limit} active ${limit === 1 ? 'event' : 'events'}${name ? ` on your ${name} plan` : ''}`
 }
 
