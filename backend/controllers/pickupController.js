@@ -10,6 +10,8 @@ const FoodRequest = require("../models/FoodRequest");
 const { ApiError } = require("../utils/apiResponse");
 const { todayInDhaka, addDays } = require("../utils/availability");
 const { releaseReservationStock } = require("../utils/reservationStock");
+// #99 Called through the module (not destructured) so tests can make it fail on purpose.
+const foodOutcome = require("../utils/foodOutcome");
 const {
   notifyAssignment,
   notifyStatusChange,
@@ -86,19 +88,6 @@ async function findAssignedPickup(id, user) {
   const pickup = await Pickup.findOne({ _id: id, collector: collector._id });
   if (!pickup) throw new ApiError(404, "PICKUP_NOT_FOUND", "Pickup not found.");
   return pickup;
-}
-
-// A delivery record follows the pickup from the first assignment. Reassigning must not create a
-// second one; the unique index on Delivery.pickup is the final guard against a race.
-async function ensureDelivery(pickupId) {
-  const existing = await Delivery.findOne({ pickup: pickupId });
-  if (existing) return existing;
-  try {
-    return await Delivery.create({ pickup: pickupId });
-  } catch (error) {
-    if (error.code === 11000) return Delivery.findOne({ pickup: pickupId });
-    throw error;
-  }
 }
 
 // API 1 - GET /api/pickups?status=pending
@@ -321,7 +310,7 @@ async function assignCollector(req, res) {
     throw new ApiError(409, "PICKUP_CHANGED", "This pickup changed a moment ago. Reload it and try again.");
   }
 
-  const delivery = await ensureDelivery(updated._id);
+  const delivery = await foodOutcome.ensureDelivery(updated._id);
   await notifyAssignment(updated, { reassigned: reassigning, previousCollectorId });
   await updated.populate(PICKUP_POPULATE);
   res.json({
@@ -427,6 +416,16 @@ async function updatePickupStatus(req, res) {
       { _id: updated.reservation, pickupLocked: true },
       { $set: { pickupLocked: false } }
     );
+  }
+
+  // #99 Start the food's outcome record. Best-effort: the delivery is already saved, and if this
+  // fails, the record is filled the first time someone reads the outcome.
+  if (status === "delivered") {
+    try {
+      await foodOutcome.recordDeliveredOutcome(updated);
+    } catch (error) {
+      console.error("Couldn't start the food outcome record:", error.message);
+    }
   }
 
   if (status === "cancelled") {

@@ -1,4 +1,6 @@
 const mongoose = require("mongoose");
+const { UNITS } = require("../utils/units");
+const { COORDINATOR_TYPES } = require("./User");
 
 // Delivery progress is NOT stored here: it is derived from the linked pickup's status
 // so the two records can never disagree. This model stores only what the receiver does.
@@ -25,6 +27,13 @@ const DISPUTE_REASONS = [
 const DISPUTE_STATUSES = ["open", "under_review", "resolved", "rejected"];
 const OPEN_DISPUTE_STATUSES = ["open", "under_review"];
 
+// #99 Food outcomes: where the delivered food went. Each part is an amount in the delivery's unit.
+// Whatever is in no part is still "remaining"; that is worked out, never stored, by the one rule
+// in utils/foodOutcome.js, so the parts and the remaining amount can't disagree.
+const OUTCOME_PARTS = ["shortage", "accepted", "distributed", "rejectedUnsafe", "disputed", "disposed", "redirected"];
+// #99 What can happen to an outcome. Round 1 only records the delivery; later rounds add more.
+const OUTCOME_EVENTS = ["delivered"];
+
 const receiptSchema = new mongoose.Schema(
   {
     receivedQuantity: { type: Number, required: true, min: 0 },
@@ -44,13 +53,42 @@ const disputeSchema = new mongoose.Schema({
   createdAt: { type: Date, required: true, default: Date.now }
 });
 
+const quantitiesSchema = new mongoose.Schema(
+  Object.fromEntries(OUTCOME_PARTS.map((part) => [part, { type: Number, min: 0, default: 0 }])),
+  { _id: false }
+);
+
+const outcomeEventSchema = new mongoose.Schema({
+  type: { type: String, enum: OUTCOME_EVENTS, required: true },
+  // Who did it: the collector who marked the pickup delivered, the coordinator, or an admin.
+  actor: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+  quantity: { type: Number, min: 0, default: null },
+  note: { type: String, trim: true, maxlength: 500, default: null },
+  at: { type: Date, required: true, default: Date.now }
+});
+
 const deliverySchema = new mongoose.Schema(
   {
     pickup: { type: mongoose.Schema.Types.ObjectId, ref: "Pickup", required: true, unique: true },
     acceptanceStatus: { type: String, enum: ACCEPTANCE_STATUSES, default: "pending" },
     receipt: { type: receiptSchema, default: null },
     disputes: { type: [disputeSchema], default: [] },
-    seedKey: { type: String, unique: true, sparse: true }
+    seedKey: { type: String, unique: true, sparse: true },
+
+    // #99 Food outcomes. Copied from the pickup once, when it is delivered (utils/foodOutcome.js),
+    // so the history can be searched by donor or coordinator and stays the same if the food post
+    // changes later. All empty until the pickup is delivered.
+    coordinator: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    coordinatorType: { type: String, enum: [...COORDINATOR_TYPES, null], default: null },
+    donor: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    listing: { type: mongoose.Schema.Types.ObjectId, ref: "FoodListing", default: null },
+    foodName: { type: String, trim: true, maxlength: 120, default: null },
+    deliveredQuantity: { type: Number, min: 0, default: null },
+    unit: { type: String, enum: [...UNITS, null], default: null },
+    deliveredAt: { type: Date, default: null },
+    quantities: { type: quantitiesSchema, default: () => ({}) },
+    // Every change to the outcome: what happened, who did it, when.
+    outcomeLog: { type: [outcomeEventSchema], default: [] }
   },
   { timestamps: true, collection: "deliveries" }
 );
@@ -64,5 +102,7 @@ Object.assign(module.exports, {
   ACCEPTANCE_STATUSES,
   DISPUTE_REASONS,
   DISPUTE_STATUSES,
-  OPEN_DISPUTE_STATUSES
+  OPEN_DISPUTE_STATUSES,
+  OUTCOME_PARTS,
+  OUTCOME_EVENTS
 });
