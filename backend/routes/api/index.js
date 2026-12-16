@@ -1,6 +1,7 @@
 const express = require("express");
 const pickupCoordinationRoutes = require("./pickupCoordinationRoutes");
 const foodOutcomeRoutes = require("./foodOutcomeRoutes");
+const foodHistoryRoutes = require("./foodHistoryRoutes");
 const collectorRoutes = require("./collectorRoutes");
 const deliveryRoutes = require("./deliveryRoutes");
 const providerRoutes = require("./providerRoutes");
@@ -27,6 +28,7 @@ const router = express.Router();
 router.use("/auth", authRoutes);
 router.use(pickupCoordinationRoutes);
 router.use(foodOutcomeRoutes); // /pickups/:id/outcome: what happened to delivered food (#99)
+router.use(foodHistoryRoutes); // /food-history: scoped donation and waste history (#99)
 router.use("/collectors", collectorRoutes);
 router.use("/deliveries", deliveryRoutes);
 router.use(providerRoutes); // /providers, /admin/credentials, /locations, /search
