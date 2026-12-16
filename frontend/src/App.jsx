@@ -4,6 +4,7 @@ import FoodPosterOnly from './components/FoodPosterOnly.jsx'
 import FoodRequesterOnly from './components/FoodRequesterOnly.jsx'
 import HostOnly from './components/HostOnly.jsx'
 import Navbar from './components/Navbar.jsx'
+import BottomTabs from './components/BottomTabs.jsx'
 import DashboardPage from './pages/DashboardPage.jsx'
 import EditEventPage from './pages/EditEventPage.jsx'
 import EditFoodRequestPage from './pages/EditFoodRequestPage.jsx'
@@ -28,6 +29,7 @@ import NewProviderPage from './pages/NewProviderPage.jsx'
 import EditProviderPage from './pages/EditProviderPage.jsx'
 import ProviderProfilePage from './pages/ProviderProfilePage.jsx'
 import VendorsPage from './pages/VendorsPage.jsx'
+import ProviderSearchPage from './pages/ProviderSearchPage.jsx'
 import MyPackagesPage from './pages/MyPackagesPage.jsx'
 import PackageEditorPage from './pages/PackageEditorPage.jsx'
 import BusinessDocumentsPage from './pages/BusinessDocumentsPage.jsx'
@@ -35,9 +37,14 @@ import RoleOnly from './components/RoleOnly.jsx'
 import AdminDashboardPage from './pages/AdminDashboardPage.jsx'
 import AdminReviewPage from './pages/AdminReviewPage.jsx'
 import CollectorDashboardPage from './pages/CollectorDashboardPage.jsx'
+import ComingSoonPage from './pages/ComingSoonPage.jsx'
 import CollectorSetupPage from './pages/CollectorSetupPage.jsx'
 import CoordinatorProofPage from './pages/CoordinatorProofPage.jsx'
 import VendorAvailabilityPage from './pages/VendorAvailabilityPage.jsx'
+import TelegramSettingsPage from './pages/TelegramSettingsPage.jsx'
+import PickupDashboardPage from './pages/PickupDashboardPage.jsx'
+import PickupTrackingPage from './pages/PickupTrackingPage.jsx'
+import PaymentResultPage from './pages/PaymentResultPage.jsx'
 
 // Add each page here. Keep one file per page in src/pages/.
 export default function App() {
@@ -51,6 +58,10 @@ export default function App() {
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/invite/:token" element={<InvitationPage />} />
+            {/* The shared checkout's result pages (#78). The page itself asks for login if needed. */}
+            <Route path="/payment/success" element={<PaymentResultPage result="success" />} />
+            <Route path="/payment/failed" element={<PaymentResultPage result="failed" />} />
+            <Route path="/payment/cancelled" element={<PaymentResultPage result="cancelled" />} />
             {/* Collector accounts (#82): the one-time password setup link a coordinator sends. */}
             <Route path="/collector/setup/:token" element={<CollectorSetupPage />} />
             {/* After login the backend sends each role to /dashboard/<role>. */}
@@ -74,6 +85,8 @@ export default function App() {
             <Route path="/vendor/documents" element={<VendorOnly><BusinessDocumentsPage /></VendorOnly>} />
             <Route path="/vendor/availability" element={<VendorOnly><VendorAvailabilityPage /></VendorOnly>} />
             <Route path="/vendors" element={<VendorsPage />} />
+            {/* Provider search for an event (#98): hosts only. */}
+            <Route path="/vendors/search" element={<HostOnly><ProviderSearchPage /></HostOnly>} />
             <Route path="/providers/:id" element={<ProviderProfilePage />} />
             {/* Packages (#17): vendors manage their own. */}
             <Route path="/vendor/packages" element={<VendorOnly><MyPackagesPage /></VendorOnly>} />
@@ -90,9 +103,27 @@ export default function App() {
             <Route path="/food/requests/new" element={<FoodRequesterOnly><NewFoodRequestPage /></FoodRequesterOnly>} />
             <Route path="/food/requests/:id" element={<FoodRequesterOnly><FoodRequestDetailsPage /></FoodRequesterOnly>} />
             <Route path="/food/requests/:id/edit" element={<FoodRequesterOnly><EditFoodRequestPage /></FoodRequesterOnly>} />
+            {/* Donor pages planned for Module 3: they say so instead of showing anything made up. */}
+            <Route path="/donor/history" element={<RoleOnly role="donor"><ComingSoonPage
+              eyebrow="Food Donor" title="History"
+              summary="Your past food posts will move here once they are delivered, expired or cancelled, so your dashboard only shows what is happening now."
+              points={['Every finished post, newest first', 'Who reserved each one and when it was delivered', 'Search and filter by month']}
+              backTo="/dashboard/donor" backLabel="Back to dashboard"
+            /></RoleOnly>} />
+            <Route path="/donor/impact" element={<RoleOnly role="donor"><ComingSoonPage
+              eyebrow="Food Donor" title="My impact"
+              summary="This page will show what your shared food has done, using only real deliveries."
+              points={['How much food you have shared, month by month', 'How many organizations received it', 'A list of your deliveries']}
+              backTo="/dashboard/donor" backLabel="Back to dashboard"
+            /></RoleOnly>} />
+            <Route path="/settings" element={<Navigate to="/settings/telegram" replace />} />
+            <Route path="/settings/telegram" element={<RoleOnly><TelegramSettingsPage /></RoleOnly>} />
+            <Route path="/pickups" element={<FoodRequesterOnly><PickupDashboardPage /></FoodRequesterOnly>} />
+            <Route path="/pickups/:id" element={<FoodRequesterOnly><PickupTrackingPage /></FoodRequesterOnly>} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </div>
+        <BottomTabs />
       </div>
     </AuthProvider>
   )

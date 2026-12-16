@@ -9,6 +9,7 @@ const { ApiError } = require("../utils/apiResponse");
 const { CONTINUOUS_UNITS, UNITS } = require("../utils/units");
 const { normalizeDietaryTags } = require("../utils/dietaryTags");
 const { readLocation } = require("../utils/location");
+const { alertMatchingCoordinators } = require("../utils/matchAlerts");
 const {
   fail,
   requireObjectBody,
@@ -226,6 +227,13 @@ async function createListing(req, res) {
       remainingQuantity: fields.quantity,
       clientRequestId: clientRequestId || null
     });
+    // #87 Tell coordinators whose waiting requests this food matches. A failed alert never
+    // stops the post from being saved.
+    try {
+      await alertMatchingCoordinators(listing, { donorName: req.user.name || "A donor", now });
+    } catch (error) {
+      console.error("Couldn't send match alerts:", error.message);
+    }
     res.status(201).json({ success: true, data: toPublic(listing, now) });
   } catch (error) {
     // Two requests with the same id raced past the check above. The unique index lets only
