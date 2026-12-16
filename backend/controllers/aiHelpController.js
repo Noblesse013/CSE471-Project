@@ -119,6 +119,11 @@ async function suggestInvitationWording(req, res) {
   if (!event.invitation) {
     throw new ApiError(409, "INVITATION_NOT_SET_UP", "Save the invitation once (with its RSVP deadline), then ask AI for wording.");
   }
+  // saveInvitation refuses a past deadline, so a wording suggestion couldn't be applied afterwards.
+  // Check before Gemini is called so the host doesn't lose an AI request.
+  if (event.invitation.rsvpDeadline <= new Date()) {
+    throw new ApiError(409, "RSVP_DEADLINE_PASSED", "The RSVP deadline has passed; update it before asking AI for wording.");
+  }
   const facts = wording.wordingFacts(event, options);
 
   let result;

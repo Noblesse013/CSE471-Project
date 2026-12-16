@@ -87,6 +87,9 @@ A suggestion has `kind` (`budget`, `food_plan`, `wording`, `template`), `before`
 - `tone`: `formal`, `friendly` or `festive` (required). `language`: `en` (default) or `bn` (Bangla).
 - The invitation must have been saved once (it holds the RSVP deadline): otherwise
   `409 INVITATION_NOT_SET_UP`, before AI is asked. AI improves the saved message.
+- The RSVP deadline must still be in the future: otherwise `409 RSVP_DEADLINE_PASSED`
+  ("update it before asking AI"), before AI is asked and without using a request. A past deadline
+  would make the suggestion impossible to apply through `saveInvitation`.
 - AI answers `{ title, message }`. The suggestion (kind `wording`) has
   `output { title, message, text, tone, language }` and `changes { message: text }`, where `text` is
   the title, a blank line, then the message. Applying replaces only the invitation message; the
