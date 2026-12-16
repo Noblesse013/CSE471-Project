@@ -4,13 +4,16 @@ import ConfirmDialog from '../components/ConfirmDialog.jsx'
 import EventFinance from '../components/EventFinance.jsx'
 import EventLeftovers from '../components/EventLeftovers.jsx'
 import EventStatusActions from '../components/EventStatusActions.jsx'
+import { EventAlerts, EventKpis } from '../components/EventInsights.jsx'
 import InvitationPanel from '../components/InvitationPanel.jsx'
 import { DietarySummaryCard, MenuDiets } from '../components/DietarySection.jsx'
 import MenuBudget from '../components/MenuBudget.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
 import { useDietaryTags } from '../lib/dietaryTags.js'
+import { eventAlerts } from '../lib/eventInsights.js'
 import { EVENT_TYPE_LABELS, LOCKED_STATUSES, formatDhaka, formatTaka } from '../lib/events.js'
+import { useNow } from '../lib/useNow.js'
 
 export default function EventDetailsPage() {
   const { id } = useParams()
@@ -19,11 +22,15 @@ export default function EventDetailsPage() {
   const [event, setEvent] = useState(null)
   const [loadError, setLoadError] = useState(null)
   const [notice, setNotice] = useState(location.state && location.state.notice)
-  const [foodPlan, setFoodPlan] = useState(null)
+  const [foodPlan, setFoodPlan] = useState(undefined)
+  const [budget, setBudget] = useState(null)
+  const [budgetLoaded, setBudgetLoaded] = useState(false)
+  const [financesKey, setFinancesKey] = useState(0)
   // The invitation link only comes with GET /api/events/:id (owner only), so it's kept apart from
   // `event`, which other actions replace with their own responses.
   const [sharePath, setSharePath] = useState(null)
   const diets = useDietaryTags()
+  const now = useNow()
 
   useEffect(() => {
     let active = true
@@ -47,6 +54,24 @@ export default function EventDetailsPage() {
     )
     return () => { active = false }
   }, [event, id])
+
+  useEffect(() => {
+    if (!event) return
+    let active = true
+    api(`/api/events/${id}/expenses`).then(
+      ({ budget: summary }) => {
+        if (!active) return
+        setBudget(summary || null)
+        setBudgetLoaded(true)
+      },
+      () => {
+        if (!active) return
+        setBudget(null)
+        setBudgetLoaded(true)
+      },
+    )
+    return () => { active = false }
+  }, [event, id, financesKey])
 
   async function decideFoodPlan(action) {
     try {
@@ -119,6 +144,9 @@ export default function EventDetailsPage() {
         <p className="mt-4 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">Cancelled: {event.cancellationReason}</p>
       )}
 
+      <EventKpis event={event} spent={budget ? budget.spent : null} spentLoaded={budgetLoaded} foodPlan={foodPlan} />
+      <EventAlerts alerts={eventAlerts(event, { spent: budget ? budget.spent : null, now })} />
+
       <dl className="mt-8 grid gap-x-6 gap-y-4 rounded-xl border border-gray-200 bg-white p-6 sm:grid-cols-2">
         <Detail label="When (Dhaka time)">{formatDhaka(event.eventDate)}</Detail>
         <Detail label="Where">{event.venue}, {event.division}</Detail>
@@ -173,7 +201,7 @@ export default function EventDetailsPage() {
         onSaved={(updated, message) => { setEvent(updated); setNotice(message) }}
       />
 
-      <EventFinance event={event} />
+      <EventFinance event={event} onFinancesChanged={() => setFinancesKey((key) => key + 1)} />
 
       <DietarySummaryCard summary={event.dietarySummary} hasMenu={event.menu.length > 0} />
       <MenuDiets
