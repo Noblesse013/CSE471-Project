@@ -398,42 +398,102 @@ Looks up places with OpenStreetMap Nominatim. `q` 2–200 chars (required), `lim
 ### Provider matching
 
 #### `GET /api/search/providers`
-Only **bookable** providers are matched (#21, `isBookable()`), read fresh on every search. All filters are optional:
+Public browse search (no login; used by the `/vendors` page). For a host planning one event, use [`GET /api/search/event-providers`](#get-apisearchevent-providers) below. Only **bookable** providers are matched (#21, `isBookable()`), read fresh on every search. The endpoint is called only on explicit submit (no typeahead/autocomplete). All filters are optional:
 
 | Query | Meaning |
 |---|---|
+| `location` | Place name to geocode with Nominatim (Bangladesh). Adds `location` to the response and `distanceKm` to each result. Cached/throttled like `/api/locations/search`. |
 | `date` | `YYYY-MM-DD`, not in the past. Excludes blackout dates and providers with no open shift. |
 | `shift` | `morning`/`afternoon`/`evening`; needs `date`. That shift must be open. |
-| `guests` | Must fit the provider's `minGuests`–`maxGuests`. Also picks which packages fit. |
-| `budget` | Needs `guests`. At least one package's estimated total must be ≤ budget. |
-| `category` | `venue`, `restaurant`, `caterer`, `event_planner`. |
+| `guestCount` | Must fit the provider's `minGuests`–`maxGuests`. Also picks which packages fit. (`guests` is also accepted.) |
+| `budget` | Needs `guestCount`. At least one package's estimated total must be ≤ budget. |
+| `category` | One category (`venue`, `restaurant`, `caterer`, `event_planner`) or comma-separated categories. Omit to search all categories. |
 | `outsideCatering` | `true` = the customer brings their own caterer: venues/restaurants that don't allow it are excluded, and their outside-catering fee is added to every estimate. Caterers and planners are unaffected. |
+| `preferences` | JSON object of ranking signals, e.g. `{"halal":true,"parking":true}`. Supported keys: `outsideCatering`, `halal`, `vegetarian`, `vegan`, `outdoor`, `parking`, `ac`, `airConditioning`, `wifi` (`ac`/`airConditioning` are aliases, scored once). `outsideCatering` is a hard rule (structured field). Other keys have no Provider schema field and use whole-word/phrase text matching over existing provider text (`name`, `description`, `location*`, package name/description/inclusions) as a weak positive signal only; negated phrases (`no/not/without ...`) and missing words do not match. |
 | `area` | Text matched against location area, city or address (case-insensitive). |
 
-Only providers with an **approved** credential and `isActive: true` are ever returned. Estimates: `per_guest` = price × guests (or × the package's `minGuests` when no guest count is given), `flat` = price. Results are sorted by `lowestEstimate` (cheapest first; providers without an estimate last).
+Only providers with an **approved** credential and `isActive: true` are ever returned. Estimates: `per_guest` = price × guests (or × the package's `minGuests` when no guest count is given), `flat` = price. Results are grouped by category, capped at **10 per category**, and sorted within each category by `matchScore` desc, then `distanceKm`, then `lowestEstimate`, then name.
 
-`GET /api/search/providers?date=2026-12-20&guests=200&budget=300000&outsideCatering=true`
+`GET /api/search/providers?location=Gulshan&category=venue&date=2026-12-20&guestCount=200&budget=300000&outsideCatering=true&preferences=%7B%22halal%22%3Atrue%7D`
+```json
+{
+  "success": true,
+  "count": 1,
+  "location": { "lat": 23.7925, "lon": 90.4078, "displayName": "Gulshan, Dhaka, Bangladesh" },
+  "criteria": {
+    "location": "Gulshan",
+    "date": "2026-12-20",
+    "shift": null,
+    "guestCount": 200,
+    "budget": 300000,
+    "category": "venue",
+    "outsideCatering": true,
+    "preferences": { "outsideCatering": true, "halal": true },
+    "area": null
+  },
+  "results": {
+    "venue": [
+      {
+        "_id": "a03b00000000000000000001",
+        "name": "Grand Hall",
+        "category": "venue",
+        "distanceKm": 0.4,
+        "matchScore": 0,
+        "matchedPreferences": [],
+        "availableShifts": ["morning", "afternoon", "evening"],
+        "outsideCateringFee": 15000,
+        "lowestEstimate": 165000,
+        "matchingPackages": [
+          { "_id": "a03b00000000000000000101", "name": "Silver Hall Package", "pricingType": "flat", "price": 150000, "minGuests": 100, "maxGuests": 400, "estimatedTotal": 165000 }
+        ]
+      }
+    ]
+  },
+  "noMatchReasons": {},
+  "data": [ "...flat list of the same results..." ]
+}
+```
+Each result also includes `description`, `phone`, `location`, `capacity`, and `outsideCatering`.
+When a category has no matches, the response is still **200** with an empty list for that category and a reason:
+```json
+{
+  "success": true,
+  "count": 0,
+  "results": { "venue": [] },
+  "noMatchReasons": { "venue": ["OVER_BUDGET"] }
+}
+```
+Possible reasons: `NO_MATCHING_PROVIDERS`, `OUTSIDE_CATERING_NOT_ALLOWED`, `CAPACITY_TOO_SMALL`, `UNAVAILABLE_ON_DATE`, `OVER_BUDGET`.
+Preference matching: `outsideCatering` uses the structured Provider field (`outsideCatering.allowed`, hosting categories only). `halal`, `vegetarian`, `vegan`, `outdoor`, `parking`, `ac`/`airConditioning`, `wifi` have no structured Provider field; they match whole words/phrases in existing vendor text only (weak positive signal), ignore negated mentions (`no/not/without ...`), and never treat a missing word as proof for `false`.
+**400** for invalid filters, bad `preferences`, `budget` without `guestCount`, or `shift` without `date`. `location` uses the same 502 geocoder errors as `/api/locations/search`.
+
+#### `GET /api/search/event-providers`
+Host-only search for one event (#98). Same matching, ranking, 10-per-category cap and response shape as `/api/search/providers`, with these differences:
+
+- **Login:** a logged-in `host` only. **401** `AUTH_REQUIRED` when logged out, **403** `FORBIDDEN` for any other role.
+- **Rate limit:** 30 searches a minute per host, then **429** `TOO_MANY_SEARCHES` (in memory, resets on restart). Nominatim itself is still throttled to 1 request a second and cached.
+- **Required:** `location` (2–200 characters), `date` (`YYYY-MM-DD`, not in the past), `guestCount` (whole number > 0; the `guests` alias is not accepted here) and `budget` (number > 0). Each missing or invalid field is a **400** `VALIDATION_ERROR` whose message starts with the field name, e.g. `"guestCount is required (a whole number greater than 0)."`. They are checked in that order (one error per response) before Nominatim is called.
+- **Optional:** `category`, `preferences`, `outsideCatering`, `shift`, `area` (as above) and `radiusKm` (number > 0, default **25**).
+- **Location not found:** when Nominatim finds no place, **404** `LOCATION_NOT_FOUND` (instead of `location: null`).
+- **Radius:** providers farther than `radiusKm` from the found location, or with no coordinates, are left out with the reason `OUT_OF_RANGE` in `noMatchReasons`.
+- `criteria` also has `radiusKm`. `location` is always set.
+
+`GET /api/search/event-providers?location=Gulshan&date=2026-12-20&guestCount=100&budget=300000&radiusKm=5`
 ```json
 {
   "success": true,
   "count": 2,
-  "criteria": { "date": "2026-12-20", "shift": null, "guests": 200, "budget": 300000, "category": null, "outsideCatering": true, "area": null },
-  "data": [
-    {
-      "_id": "a03b00000000000000000003", "name": "Shahi Dawat", "category": "caterer",
-      "availableShifts": ["morning", "afternoon", "evening"],
-      "outsideCateringFee": 0, "lowestEstimate": 110000,
-      "matchingPackages": [
-        { "_id": "a03b00000000000000000301", "name": "Kacchi Biryani Feast", "pricingType": "per_guest", "price": 550, "minGuests": 50, "maxGuests": 1500, "estimatedTotal": 110000 },
-        { "_id": "a03b00000000000000000302", "name": "Royal Mughlai Buffet", "pricingType": "per_guest", "price": 950, "minGuests": 100, "maxGuests": 1500, "estimatedTotal": 190000 }
-      ]
-    },
-    { "_id": "a03b00000000000000000001", "name": "Grand Hall", "category": "venue", "outsideCateringFee": 15000, "lowestEstimate": 165000, "matchingPackages": [ "…" ] }
-  ]
+  "location": { "lat": 23.7925, "lon": 90.4078, "displayName": "Gulshan, Dhaka, Bangladesh" },
+  "criteria": { "location": "Gulshan", "date": "2026-12-20", "guestCount": 100, "budget": 300000, "radiusKm": 5, "...": "..." },
+  "results": { "venue": [ { "name": "Grand Hall", "distanceKm": 0, "...": "..." } ], "restaurant": [ "..." ], "caterer": [], "event_planner": [] },
+  "noMatchReasons": { "caterer": ["OUT_OF_RANGE"], "event_planner": ["NO_MATCHING_PROVIDERS"] },
+  "data": [ "..." ]
 }
 ```
-(Each result also has `description`, `phone`, `location`, `capacity`, `outsideCatering`.) Spice Garden is excluded because it refuses outside caterers; Elysian because it is not approved.
-**400** for any invalid filter, `budget` without `guests`, or `shift` without `date`. No matches is **200** with `count: 0`.
+```json
+{ "success": false, "error": { "code": "LOCATION_NOT_FOUND", "message": "No place matching \"Nowhereville\" was found in Bangladesh. Try a more specific place, e.g. \"Gulshan, Dhaka\"." } }
+```
+Possible reasons here: those of `/api/search/providers` plus `OUT_OF_RANGE`.
 
 ---
 
@@ -464,6 +524,8 @@ Only providers with an **approved** credential and `isActive: true` are ever ret
 | 409 | `CREDENTIAL_NOT_PENDING` | Approve/reject a credential that is not pending (or another admin decided first) |
 | 409 | `NOTHING_TO_REVIEW`, `NOT_REVIEWABLE` | No documents sent yet / not a vendor or coordinator account |
 | 409 | `CREDENTIAL_CHANGED` | A coordinator's new proof and an admin decision at the same moment |
+| 404 | `LOCATION_NOT_FOUND` | Event search: Nominatim found no place for `location` |
+| 429 | `TOO_MANY_SEARCHES` | Event search: more than 30 searches a minute by one host |
 | 502 | `GEOCODER_UNAVAILABLE`, `GEOCODER_ERROR` | Nominatim unreachable or returned an error |
 | 500 | `INTERNAL_ERROR` | Unexpected server error |
 
@@ -476,7 +538,7 @@ node --test --test-concurrency=1 tests/provider.test.js    # only this feature
 
 `tests/provider.test.js` uses `node:test`, a temporary `mongodb-memory-server` database and real HTTP calls to the app. Before each test it clears the `providers`, coordinator credential, notification and verification log collections and reruns the seed. The admin is a real account made with `createAdmin()` and logged in with a session. Server-side `fetch` is replaced with a stub that throws, so the tests can never reach Nominatim or any other site; location tests install their own fake Nominatim responses.
 
-Covered: seed idempotency and reset; every endpoint's success, 400, 404 and 409 paths; admin-only review (401/403, self-review blocked); vendors and coordinators in one queue; User.status always matching the credential; the decision log (admin id); notifications; credential state transitions (pending → approved/rejected → resubmit); simultaneous approve/reject and simultaneous blackout-date adds; capacity/package consistency; shift overlap; Nominatim request shape, caching and failures; matching by date, shift, guests, budget, category, area and outside-catering rules.
+Covered: seed idempotency and reset; every endpoint's success, 400, 404 and 409 paths; admin-only review (401/403, self-review blocked); vendors and coordinators in one queue; User.status always matching the credential; the decision log (admin id); notifications; credential state transitions (pending → approved/rejected → resubmit); simultaneous approve/reject and simultaneous blackout-date adds; capacity/package consistency; shift overlap; Nominatim request shape, caching and failures; matching by date, shift, guests, budget, category, area and outside-catering rules; the host-only event search (401/403, required fields, `LOCATION_NOT_FOUND`, `radiusKm` and `OUT_OF_RANGE`, the 30-a-minute limit).
 
 
 <!-- /coderabbit-ai-generated:v1 -->

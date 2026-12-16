@@ -68,16 +68,8 @@ export const REQUEST_STATUS_STYLES = {
   expired: { label: 'Expired', className: 'bg-gray-100 text-gray-700' },
 }
 
-// "meal_box" -> "meal box": the unit's label from the shared list when it's loaded.
-export function unitLabel(unit, units) {
-  const found = units && units.find((item) => item.unit === unit)
-  return found ? found.label : unit
-}
-
-// "12 kg", "30 meal box".
-export function formatQuantity(quantity, unit, units) {
-  return `${quantity} ${unitLabel(unit, units)}`
-}
+// The unit and amount wording lives in quantity.js (no browser-only imports, so it can be tested).
+export { formatQuantity, unitLabel } from './quantity.js'
 
 // Status badges for food posts (#24, #28). "expired" is worked out by the backend.
 export const LISTING_STATUS_STYLES = {

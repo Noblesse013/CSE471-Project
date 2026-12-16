@@ -29,12 +29,17 @@ async function editableEvent(id) {
   return event;
 }
 
-// An editable event with a saved invitation. AI's invitation suggestions are applied to the saved
-// invitation (it holds the RSVP deadline), so this is checked before asking AI.
+// An editable event with a saved invitation whose RSVP deadline hasn't passed. AI's invitation
+// suggestions are applied to the saved invitation (it holds the RSVP deadline), and saveInvitation
+// refuses a past deadline, so both are checked before asking AI (a refused suggestion would only
+// cost the host an AI request).
 async function eventWithInvitation(id, what) {
   const event = await editableEvent(id);
   if (!event.invitation) {
     throw new ApiError(409, "INVITATION_NOT_SET_UP", `Save the invitation once (with its RSVP deadline), then ask AI for ${what}.`);
+  }
+  if (event.invitation.rsvpDeadline <= new Date()) {
+    throw new ApiError(409, "RSVP_DEADLINE_PASSED", `The RSVP deadline has passed; update it before asking AI for ${what}.`);
   }
   return event;
 }

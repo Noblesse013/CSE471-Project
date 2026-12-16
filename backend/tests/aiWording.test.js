@@ -286,6 +286,16 @@ describe("POST /api/events/:id/ai/invitation-wording", () => {
     assert.equal(prompts.length, 0);
   });
 
+  test("a passed RSVP deadline is refused before AI is asked", async () => {
+    await Event.updateOne({ _id: event._id }, { $set: { "invitation.rsvpDeadline": new Date(Date.now() - DAY) } });
+    const asked = await askWording({ tone: "formal" });
+    assert.equal(asked.status, 409);
+    assert.equal(code(asked), "RSVP_DEADLINE_PASSED");
+    assert.match(asked.body.error.message, /RSVP deadline has passed/);
+    assert.equal(prompts.length, 0);
+    assert.equal(await AiRequest.countDocuments(), 0);
+  });
+
   test("a locked event isn't sent to AI; someone else's event answers 404", async () => {
     await Event.updateOne({ _id: event._id }, { $set: { status: "cancelled" } });
     assert.equal(code(await askWording()), "EVENT_LOCKED");

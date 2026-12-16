@@ -6,7 +6,7 @@
 // Every palette keeps text readable: the heading, message and accent (date/venue line) colours each
 // have a contrast ratio of at least 4.5:1 with the background (WCAG AA for normal text). The modern
 // template draws its band in the heading colour with background-coloured text: the same pair.
-// tests/invitationDesign.test.js checks this for every palette.
+// tests/aiDesign.test.js and frontend/src/lib/events.test.js check this for every palette.
 
 const MIN_CONTRAST = 4.5;
 

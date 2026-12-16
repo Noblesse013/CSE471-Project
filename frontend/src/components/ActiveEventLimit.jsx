@@ -5,7 +5,7 @@ import { UPGRADE_PATH, activeEventsText } from '../lib/plans.js'
 // `limit` comes from useActiveEventLimit() in lib/plans.js.
 // The server still checks the limit when an event is created; this only explains it ahead of time.
 export default function ActiveEventLimit({ limit, className = '' }) {
-  if (!limit) return null
+  if (!limit || limit.limit == null) return null
   if (limit.canCreate) {
     return <p className={`text-sm text-gray-600 ${className}`}>{activeEventsText(limit)}.</p>
   }

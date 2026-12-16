@@ -87,6 +87,9 @@ A suggestion has `kind` (`budget`, `food_plan`, `wording`, `template`), `before`
 - `tone`: `formal`, `friendly` or `festive` (required). `language`: `en` (default) or `bn` (Bangla).
 - The invitation must have been saved once (it holds the RSVP deadline): otherwise
   `409 INVITATION_NOT_SET_UP`, before AI is asked. AI improves the saved message.
+- The RSVP deadline must still be in the future: otherwise `409 RSVP_DEADLINE_PASSED`
+  ("update it before asking AI"), before AI is asked and without using a request. A past deadline
+  would make the suggestion impossible to apply through `saveInvitation`.
 - AI answers `{ title, message }`. The suggestion (kind `wording`) has
   `output { title, message, text, tone, language }` and `changes { message: text }`, where `text` is
   the title, a blank line, then the message. Applying replaces only the invitation message; the
@@ -117,7 +120,8 @@ A suggestion has `kind` (`budget`, `food_plan`, `wording`, `template`), `before`
   current three (`null` = the template's own), `output { template, palette, font, reason }`, and
   the reason as its `note`. Applying changes only the design; the text, cover picture and RSVP
   deadline stay. The host can also pick colours and font by hand in the invitation editor.
-- The invitation must have been saved once: otherwise `409 INVITATION_NOT_SET_UP`, before AI is
-  asked. Completed or cancelled events: `409 EVENT_LOCKED`.
+- The invitation must have been saved once and its RSVP deadline must still be in the future:
+  otherwise `409 INVITATION_NOT_SET_UP` / `409 RSVP_DEADLINE_PASSED`, before AI is asked and
+  without using a request. Completed or cancelled events: `409 EVENT_LOCKED`.
 - Gemini is told the event type, division, expected guests, the part of the day, whether there is
   a cover picture, the current design and the allowed lists. Never the title, venue, text or guests.
