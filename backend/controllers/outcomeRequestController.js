@@ -1,17 +1,19 @@
-// #99 Corrections and destination changes (Round 6): creating and listing requests. An admin
-// reviews them later; nothing in this file changes an outcome amount.
+// #99 Corrections and destination changes (Round 6): creating, listing and deciding requests.
+// Nothing changes until an admin approves; the decision is kept with the request, and every amount
+// change goes through the same conditional updates as the rest of the outcome code.
 const OutcomeRequest = require("../models/OutcomeRequest");
+const Delivery = require("../models/Delivery");
+const User = require("../models/User");
 const { OUTCOME_PARTS } = require("../models/Delivery");
 const { ApiError } = require("../utils/apiResponse");
-const { FOOD_POSTER_ROLES } = require("../middleware/foodAccess");
-const { readOutcomeRequest } = require("../utils/outcomeRequests");
+const foodOutcome = require("../utils/foodOutcome");
+const outcomeNotify = require("../utils/outcomeNotify");
+const { readOutcomeRequest, readDecision, mayRequest } = require("../utils/outcomeRequests");
 const {
   findVisibleOutcome,
-  isReceivingCoordinator,
   remainingOf
 } = require("./foodOutcomeController");
 
-const sameId = (a, b) => Boolean(a) && Boolean(b) && String(a._id || a) === String(b._id || b);
 const textOf = (value) => (typeof value === "string" ? value.trim() : "");
 const person = (user) => (user && user.name !== undefined ? { _id: user._id, name: user.name } : null);
 
@@ -48,17 +50,6 @@ function requestView(request) {
   };
 }
 
-// A correction: the donor whose food it was, or the coordinator who received it. A destination
-// change: only the receiving coordinator. An admin reviews requests; they don't create them.
-function mayRequest(user, delivery, type) {
-  if (type === "correction") {
-    return isReceivingCoordinator(user, delivery)
-      || (FOOD_POSTER_ROLES.includes(user.role) && sameId(delivery.donor, user._id));
-  }
-  if (type === "destination_change") return isReceivingCoordinator(user, delivery);
-  return false;
-}
-
 // POST /api/pickups/:id/outcome-requests
 //   body: { type, reason, parts }  or  { type, reason, destinationCoordinator, quantity }
 async function createRequest(req, res) {
@@ -79,6 +70,17 @@ async function createRequest(req, res) {
     unit: delivery.unit
   });
   if (error) throw new ApiError(400, "VALIDATION_ERROR", error);
+
+  if (request.type === "destination_change") {
+    const destination = await User.exists({
+      _id: request.destinationCoordinator,
+      role: "coordinator",
+      status: "active"
+    });
+    if (!destination) {
+      throw new ApiError(400, "VALIDATION_ERROR", "Choose an approved coordinator to receive the food.");
+    }
+  }
 
   const pending = await OutcomeRequest.findOne({ delivery: delivery._id, type, status: "pending" });
   if (pending) {
@@ -128,4 +130,96 @@ async function listRequests(req, res) {
   res.json({ success: true, data: { requests: requests.map(requestView) } });
 }
 
-module.exports = { createRequest, listForPickup, listRequests };
+// Takes the pending request only once; a second decision gets 409. If the amounts can no longer be
+// applied (the food changed since the request), the claim is released and the request waits again.
+async function claim(requestId, decision, admin, note) {
+  return OutcomeRequest.findOneAndUpdate(
+    { _id: requestId, status: "pending" },
+    { $set: { status: decision, decision: { by: admin._id, at: new Date(), note } } },
+    { new: true }
+  ).populate(REQUEST_POPULATE);
+}
+
+async function release(requestId, decision) {
+  await OutcomeRequest.updateOne(
+    { _id: requestId, status: decision },
+    { $set: { status: "pending" }, $unset: { decision: 1 } }
+  );
+}
+
+// POST /api/outcome-requests/:id/decision
+//   body: { decision: "approved" | "rejected", note }
+// Admin only. Approving applies the request; rejecting changes no food. Both keep who decided, when
+// and why on the request.
+async function decideRequest(req, res) {
+  if (req.user.role !== "admin") {
+    throw new ApiError(403, "NOT_ALLOWED", "Only an admin can decide outcome requests.");
+  }
+  const { error, decision, note } = readDecision(req.body);
+  if (error) throw new ApiError(400, "VALIDATION_ERROR", error);
+
+  const request = await OutcomeRequest.findById(req.params.id).populate(REQUEST_POPULATE);
+  if (!request) throw new ApiError(404, "NOT_FOUND", "This request doesn't exist.");
+  if (request.status !== "pending") {
+    throw new ApiError(409, "ALREADY_DECIDED", "This request has already been decided.");
+  }
+
+  const delivery = await Delivery.findById(request.delivery && request.delivery._id ? request.delivery._id : request.delivery);
+  if (!delivery) throw new ApiError(404, "NOT_FOUND", "The food record for this request no longer exists.");
+
+  const claimed = await claim(request._id, decision, req.user, note);
+  if (!claimed) throw new ApiError(409, "ALREADY_DECIDED", "This request has already been decided.");
+
+  if (decision === "approved") {
+    let saved;
+    if (request.type === "correction") {
+      // Only the parts the requester named are changed; every other part stays as it is.
+      const stored = request.parts && request.parts.toObject ? request.parts.toObject() : request.parts || {};
+      const changes = Object.fromEntries(Object.entries(stored).filter(([, value]) => typeof value === "number"));
+      saved = await foodOutcome.setParts(delivery, changes, {
+        $push: {
+          outcomeLog: { type: "correction", actor: req.user._id, parts: changes, at: claimed.decision.at }
+        }
+      });
+    } else {
+      const destination = (request.destinationCoordinator && request.destinationCoordinator.name) || "another coordinator";
+      saved = await foodOutcome.addToParts(delivery, { redirected: request.quantity }, {
+        $push: {
+          outcomeLog: {
+            type: "redirected",
+            actor: req.user._id,
+            quantity: request.quantity,
+            parts: { redirected: request.quantity },
+            note: `Moved to ${destination}`,
+            at: claimed.decision.at
+          }
+        }
+      });
+    }
+
+    if (!saved.delivery) {
+      await release(request._id, decision);
+      if (saved.busy) {
+        throw new ApiError(409, "TRY_AGAIN", "Someone changed this food's outcome at the same moment. Try again.");
+      }
+      throw new ApiError(409, "BALANCE_CHANGED", "The food changed after this request was made, so it can't be applied. The request is pending again.");
+    }
+
+    await outcomeNotify.notifyRequestDecision(claimed, saved.delivery);
+    if (request.type === "destination_change") {
+      // The message says who is sending the food, so the receiving organization's name is needed.
+      await saved.delivery.populate({ path: "coordinator", select: "name" });
+      await outcomeNotify.notifyDestination(claimed, saved.delivery);
+    }
+  } else {
+    await outcomeNotify.notifyRequestDecision(claimed, delivery);
+  }
+
+  res.json({
+    success: true,
+    message: decision === "approved" ? "Request approved." : "Request rejected.",
+    data: requestView(claimed)
+  });
+}
+
+module.exports = { createRequest, listForPickup, listRequests, decideRequest };

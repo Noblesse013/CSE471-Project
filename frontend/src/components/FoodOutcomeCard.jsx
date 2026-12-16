@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react'
 import { api } from '../lib/api.js'
 import { formatQuantity, unitLabel, unitTakesDecimals } from '../lib/food.js'
-import { confirmationDetails, distributionRows, lostRows, outcomeHeadline, outcomeRows, peopleText } from '../lib/foodOutcome.js'
+import {
+  confirmationDetails, distributionRows, lostRows, outcomeHeadline, outcomeRows, peopleText, requestRows,
+} from '../lib/foodOutcome.js'
 import { formatDateTime } from '../lib/pickups.js'
 import ConfirmArrivalForm from './ConfirmArrivalForm.jsx'
 import { NoteBox } from './ContextCard.jsx'
 import { Notice, PRIMARY_BUTTON, SECONDARY_BUTTON } from './Dashboard.jsx'
 import RecordDistributionForm from './RecordDistributionForm.jsx'
 import RecordLostFoodForm from './RecordLostFoodForm.jsx'
+import RequestOutcomeChangeForm from './RequestOutcomeChangeForm.jsx'
 
 const CARD = 'rounded-xl border border-gray-200 bg-white p-5 shadow-sm'
 
@@ -18,8 +21,10 @@ const CARD = 'rounded-xl border border-gray-200 bg-white p-5 shadow-sm'
 // it when the pickup changes.
 export default function FoodOutcomeCard({ pickupId, units, refreshKey }) {
   const [outcome, setOutcome] = useState(null)
+  const [requests, setRequests] = useState(null)
+  const [requestsError, setRequestsError] = useState('')
   const [error, setError] = useState('')
-  const [openForm, setOpenForm] = useState('') // '', 'confirm', 'distribute', 'dispose' or 'shortage'
+  const [openForm, setOpenForm] = useState('') // '', 'confirm', 'distribute', 'dispose', 'shortage', 'correction' or 'destination'
   const [notice, setNotice] = useState('')
   const [saves, setSaves] = useState(0)
 
@@ -32,13 +37,29 @@ export default function FoodOutcomeCard({ pickupId, units, refreshKey }) {
     return () => { active = false }
   }, [pickupId, refreshKey, saves])
 
+  useEffect(() => {
+    let active = true
+    api(`/api/pickups/${pickupId}/outcome-requests`).then(
+      ({ data }) => { if (active) { setRequests(data.requests || []); setRequestsError('') } },
+      (failed) => { if (active) setRequestsError(failed.message) },
+    )
+    return () => { active = false }
+  }, [pickupId, refreshKey, saves])
+
   const amount = (quantity) => formatQuantity(quantity, outcome.unit, units)
   const headline = outcomeHeadline(outcome, amount)
   const details = confirmationDetails(outcome, amount)
   const handedOut = distributionRows(outcome, amount)
   const lost = lostRows(outcome, amount)
+  const requestList = outcome
+    ? requestRows(requests || [], (value, unit) => formatQuantity(value, unit || outcome.unit, units))
+    : []
+  const pendingTypes = new Set((requests || []).filter((request) => request.status === 'pending').map((request) => request.type))
   const actions = (outcome && outcome.actions) || {}
   const confirmation = outcome && outcome.confirmation
+  const canRequestCorrection = Boolean(actions.requestCorrection) && !pendingTypes.has('correction')
+  const canRequestDestination = Boolean(actions.requestDestination) && !pendingTypes.has('destination_change')
+    && Boolean(outcome && outcome.destinations && outcome.destinations.length > 0)
 
   function saved(message) {
     setOpenForm('')
@@ -128,6 +149,33 @@ export default function FoodOutcomeCard({ pickupId, units, refreshKey }) {
               </ul>
             </div>
           )}
+          {requestList.length > 0 && (
+            <div className="mt-4 border-t border-gray-100 pt-4">
+              <p className="text-xs text-gray-500">Change requests</p>
+              <ul className="mt-1 divide-y divide-gray-100">
+                {requestList.map((row) => (
+                  <li key={row.key} className="py-2 text-sm">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <p className="text-gray-900">
+                        {row.typeLabel} <span className="text-gray-500">· {row.by}{row.at ? ` · ${formatDateTime(row.at)} BST` : ''}</span>
+                      </p>
+                      <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${row.statusClass}`}>{row.statusLabel}</span>
+                    </div>
+                    <p className="text-xs text-gray-600">{row.what}</p>
+                    <p className="text-xs text-gray-500">Reason: {row.reason}</p>
+                    {row.decision && (
+                      <p className="text-xs text-gray-500">
+                        {row.decision.by}{row.decision.at ? ` · ${formatDateTime(row.decision.at)} BST` : ''}: {row.decision.note}
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {requestsError && (
+            <p role="alert" className="mt-2 text-sm text-red-700">Couldn&apos;t load change requests: {requestsError}</p>
+          )}
           {headline && (
             <div className="mt-4"><NoteBox tone={headline.tone} title={headline.title}>{headline.text}</NoteBox></div>
           )}
@@ -152,10 +200,22 @@ export default function FoodOutcomeCard({ pickupId, units, refreshKey }) {
               )}
             </div>
           )}
+          {(canRequestCorrection || canRequestDestination) && !openForm && (
+            <div className="mt-4 flex flex-wrap gap-3">
+              {canRequestCorrection && (
+                <button type="button" onClick={open('correction')} className={SECONDARY_BUTTON}>Request correction</button>
+              )}
+              {canRequestDestination && (
+                <button type="button" onClick={open('destination')} className={SECONDARY_BUTTON}>Request destination change</button>
+              )}
+            </div>
+          )}
           {actions.confirm && openForm === 'confirm' && <ConfirmArrivalForm {...formProps} />}
           {actions.distribute && openForm === 'distribute' && <RecordDistributionForm {...formProps} />}
           {actions.dispose && openForm === 'dispose' && <RecordLostFoodForm {...formProps} kind="disposal" />}
           {actions.shortage && openForm === 'shortage' && <RecordLostFoodForm {...formProps} kind="shortage" />}
+          {canRequestCorrection && openForm === 'correction' && <RequestOutcomeChangeForm {...formProps} kind="correction" />}
+          {canRequestDestination && openForm === 'destination' && <RequestOutcomeChangeForm {...formProps} kind="destination_change" />}
         </>
       )}
     </section>

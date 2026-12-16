@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  arrivalAmounts, arrivalBody, arrivalProblem, arrivalSummary, confirmationDetails, dayLabel, dhakaDay, DISPOSAL_REASON_LABELS,
+  arrivalAmounts, arrivalBody, arrivalProblem, arrivalSummary, confirmationDetails, correctionBody, correctionForm,
+  correctionProblem, dayLabel, destinationBody, destinationForm, destinationProblem, dhakaDay, DISPOSAL_REASON_LABELS,
   disposalBody, disposalProblem, distributionBody, distributionProblem, distributionRows, distributionSummary, lostRows,
-  outcomeHeadline, outcomeRows, peopleText, shortageBody, shortageProblem,
+  outcomeHeadline, outcomeRows, peopleText, requestRows, requestSummary, shortageBody, shortageProblem,
 } from './foodOutcome.js'
 
 const ZERO = { shortage: 0, accepted: 0, distributed: 0, rejectedUnsafe: 0, disputed: 0, disposed: 0, redirected: 0 }
@@ -254,4 +255,149 @@ test('lost rows put disposals and shortages in the order they were recorded', ()
   )
   assert.equal(lostRows(outcome, kg)[1].note, 'left in the sun')
   assert.deepEqual(lostRows(null), [])
+})
+
+// Corrections and destination changes (Round 6).
+const partly = delivered({ parts: { ...ZERO, accepted: 14, disputed: 1 } })
+const correction = (overrides = {}) => ({
+  ...correctionForm(partly),
+  checked: { ...correctionForm(partly).checked, accepted: true },
+  values: { ...correctionForm(partly).values, accepted: '13' },
+  reason: 'The kitchen counted the wrong amount.',
+  ...overrides,
+})
+const checkCorrection = (overrides, options = {}) => correctionProblem(
+  correction(overrides),
+  { delivered: 20, decimals: true, amount: kg, ...options },
+)
+const destination = (overrides = {}) => ({
+  ...destinationForm(delivered({ remaining: 5 })),
+  destinationCoordinator: 'd2',
+  reason: 'The orphanage is full.',
+  ...overrides,
+})
+const checkDestination = (overrides, options = {}) => destinationProblem(
+  destination(overrides),
+  { remaining: 5, decimals: true, amount: kg, ...options },
+)
+
+test('the correction form starts unticked with the current amounts, and only ticked parts are sent', () => {
+  const form = correctionForm(partly)
+  assert.equal(form.reason, '')
+  assert.deepEqual(form.checked, {
+    accepted: false, distributed: false, shortage: false, disputed: false, rejectedUnsafe: false, disposed: false, redirected: false,
+  })
+  assert.equal(form.values.accepted, '14')
+  assert.equal(form.values.disputed, '1')
+  assert.equal(form.values.shortage, '0')
+
+  assert.deepEqual(correctionBody(correction({ reason: '  wrong count  ', values: { ...correction().values, accepted: ' 12.5 ' } })), {
+    type: 'correction',
+    reason: 'wrong count',
+    parts: { accepted: 12.5 },
+  })
+  const both = correction({
+    checked: { ...correction().checked, disputed: true },
+    values: { ...correction().values, accepted: '12', disputed: '2' },
+  })
+  assert.deepEqual(correctionBody(both).parts, { accepted: 12, disputed: 2 })
+})
+
+test('correction problems: a ticked part, valid numbers, no more than delivered, then a reason', () => {
+  assert.equal(checkCorrection({}), '')
+  assert.equal(checkCorrection({ checked: {} }), 'Tick at least one amount to correct.')
+  assert.equal(checkCorrection({ values: { ...correction().values, accepted: '' } }), 'Accepted must be a number of 0 or more.')
+  assert.equal(checkCorrection({ values: { ...correction().values, accepted: '-1' } }), 'Accepted must be a number of 0 or more.')
+  assert.equal(checkCorrection({ values: { ...correction().values, accepted: '1.5' } }, { decimals: false }), 'Accepted must be a whole number.')
+  assert.equal(
+    checkCorrection({ values: { ...correction().values, accepted: '25' } }),
+    'The corrected amounts add up to 25 kg, which is more than the 20 kg delivered.',
+  )
+  assert.equal(checkCorrection({ values: { ...correction().values, accepted: '0' } }), 'Enter at least one amount above 0.')
+  assert.equal(checkCorrection({ reason: '  ' }), 'Say why this change is needed.')
+  assert.equal(checkCorrection({ reason: 'x'.repeat(1001) }), 'Keep the reason to 1000 characters.')
+  // Zero can be one of several named parts, as long as another is above zero.
+  assert.equal(checkCorrection({
+    checked: { ...correction().checked, disputed: true },
+    values: { ...correction().values, accepted: '20', disputed: '0' },
+  }), '')
+})
+
+test('the destination form starts with all that remains, and sends the coordinator and amount', () => {
+  const form = destinationForm(delivered({ remaining: 5 }))
+  assert.deepEqual(form, { reason: '', destinationCoordinator: '', quantity: '5' })
+  assert.deepEqual(destinationForm(delivered({ remaining: null })).quantity, '')
+  assert.deepEqual(destinationBody(destination({ quantity: ' 2.5 ' })), {
+    type: 'destination_change',
+    reason: 'The orphanage is full.',
+    destinationCoordinator: 'd2',
+    quantity: 2.5,
+  })
+})
+
+test('destination problems: a coordinator, an amount within what remains, then a reason', () => {
+  assert.equal(checkDestination({}), '')
+  assert.equal(checkDestination({ destinationCoordinator: '' }), 'Choose the coordinator who should receive the food.')
+  assert.equal(checkDestination({ quantity: '' }), 'Enter how much should be moved.')
+  assert.equal(checkDestination({ quantity: '0' }), 'How much should be moved must be a number more than 0.')
+  assert.equal(checkDestination({ quantity: '-1' }), 'How much should be moved must be a number more than 0.')
+  assert.equal(checkDestination({ quantity: '1.5' }, { decimals: false }), 'How much should be moved must be a whole number.')
+  assert.equal(checkDestination({ quantity: '6' }), 'Only 5 kg is still remaining.')
+  assert.equal(checkDestination({ reason: ' ' }), 'Say why this change is needed.')
+  assert.equal(checkDestination({ reason: 'x'.repeat(1001) }), 'Keep the reason to 1000 characters.')
+})
+
+test('request summaries and rows: what would change, who asked, and the admin decision', () => {
+  const correctionRequest = {
+    type: 'correction',
+    parts: { ...ZERO, accepted: 14, disputed: 1 },
+    delivery: { foodName: 'Chicken biryani', unit: 'kg' },
+  }
+  assert.equal(requestSummary(correctionRequest, kg), 'Accepted 14 kg, Disputed 1 kg')
+  assert.equal(requestSummary({ type: 'correction', parts: {} }, kg), 'No amounts named')
+  assert.equal(
+    requestSummary({
+      type: 'destination_change',
+      quantity: 2,
+      destinationCoordinator: { name: 'Street Meals' },
+      delivery: { unit: 'kg' },
+    }, kg),
+    'Move 2 kg to Street Meals',
+  )
+  assert.equal(requestSummary({ type: 'destination_change', quantity: 2, delivery: { unit: 'kg' } }, kg), 'Move 2 kg to another coordinator')
+
+  const rows = requestRows([
+    {
+      _id: 'r1',
+      type: 'correction',
+      status: 'pending',
+      reason: 'The kitchen counted the wrong amount.',
+      parts: { accepted: 14 },
+      requestedBy: { name: 'Dana Donor' },
+      createdAt: '2026-12-12T06:00:00Z',
+      decision: null,
+      delivery: { foodName: 'Chicken biryani', unit: 'kg' },
+    },
+    {
+      _id: 'r2',
+      type: 'destination_change',
+      status: 'approved',
+      reason: 'The orphanage is full.',
+      quantity: 2,
+      destinationCoordinator: { name: 'Street Meals' },
+      requestedBy: { name: 'Hope Orphanage' },
+      createdAt: '2026-12-12T07:00:00Z',
+      decision: { by: { name: 'Ada Admin' }, at: '2026-12-12T08:00:00Z', note: 'Checked and approved.' },
+      delivery: { foodName: 'Chicken biryani', unit: 'kg' },
+    },
+  ], kg)
+  assert.deepEqual(rows.map((row) => [row.key, row.typeLabel, row.statusLabel, row.by, row.what]), [
+    ['r1', 'Correction', 'Waiting for an admin', 'Dana Donor', 'Accepted 14 kg'],
+    ['r2', 'Destination change', 'Approved', 'Hope Orphanage', 'Move 2 kg to Street Meals'],
+  ])
+  assert.equal(rows[0].decision, null)
+  assert.match(rows[0].statusClass, /amber/)
+  assert.match(rows[1].statusClass, /emerald/)
+  assert.deepEqual(rows[1].decision, { by: 'Ada Admin', at: '2026-12-12T08:00:00Z', note: 'Checked and approved.' })
+  assert.deepEqual(requestRows(null), [])
 })

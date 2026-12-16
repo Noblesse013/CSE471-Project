@@ -123,7 +123,7 @@ describe("the OutcomeRequest model", () => {
     assert.equal(request.status, "pending");
     assert.equal(request.parts.accepted, 14);
     assert.equal(request.parts.disputed, 1);
-    assert.equal(request.parts.shortage, 0);
+    assert.equal(request.parts.shortage, undefined, "only the named parts are stored");
     assert.equal(request.decision, null);
     assert.ok(request.createdAt);
   });

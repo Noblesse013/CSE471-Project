@@ -314,3 +314,143 @@ export function lostRows(outcome, amount = String) {
   ]
   return rows.sort((a, b) => new Date(a.at || 0) - new Date(b.at || 0))
 }
+
+// Corrections and destination changes (Round 6): requests are reviewed by an admin, and nothing
+// changes until one is approved.
+
+export const REQUEST_TYPE_LABELS = {
+  correction: 'Correction',
+  destination_change: 'Destination change',
+}
+
+export const REQUEST_STATUS_LABELS = {
+  pending: 'Waiting for an admin',
+  approved: 'Approved',
+  rejected: 'Rejected',
+}
+
+export const REQUEST_STATUS_STYLES = {
+  pending: 'bg-amber-50 text-amber-800',
+  approved: 'bg-emerald-50 text-emerald-800',
+  rejected: 'bg-red-50 text-red-700',
+}
+
+// The "Request correction" form: every part can be ticked and given its corrected amount. Parts
+// left unticked keep the amount they have now.
+export function correctionForm(outcome) {
+  const parts = (outcome && outcome.parts) || {}
+  const names = Object.keys(OUTCOME_PART_LABELS)
+  return {
+    reason: '',
+    checked: Object.fromEntries(names.map((part) => [part, false])),
+    values: Object.fromEntries(names.map((part) => [part, String(parts[part] || 0)])),
+  }
+}
+
+// The body for POST /api/pickups/:id/outcome-requests for a correction: only the ticked parts.
+export function correctionBody(form) {
+  const parts = {}
+  for (const part of Object.keys(OUTCOME_PART_LABELS)) {
+    if (form.checked && form.checked[part]) parts[part] = Number(form.values[part])
+  }
+  return { type: 'correction', reason: textOf(form.reason), parts }
+}
+
+// Why "Request correction" can't be sent yet ('' when it can), checked like the backend does.
+export function correctionProblem(form, { delivered, decimals, amount = String }) {
+  const chosen = Object.keys(OUTCOME_PART_LABELS).filter((part) => form.checked && form.checked[part])
+  if (chosen.length === 0) return 'Tick at least one amount to correct.'
+  let total = 0
+  for (const part of chosen) {
+    const label = OUTCOME_PART_LABELS[part]
+    const value = Number(form.values[part])
+    if (blank(form.values[part]) || !Number.isFinite(value) || value < 0) {
+      return `${label} must be a number of 0 or more.`
+    }
+    if (!decimals && !Number.isInteger(value)) return `${label} must be a whole number.`
+    total += value
+  }
+  total = round(total)
+  if (total > delivered) {
+    return `The corrected amounts add up to ${amount(total)}, which is more than the ${amount(delivered)} delivered.`
+  }
+  if (!chosen.some((part) => Number(form.values[part]) > 0)) return 'Enter at least one amount above 0.'
+  const reason = textOf(form.reason)
+  if (!reason) return 'Say why this change is needed.'
+  if (reason.length > 1000) return 'Keep the reason to 1000 characters.'
+  return ''
+}
+
+// The "Request destination change" form: who should receive the remaining food, how much, and why.
+export function destinationForm(outcome) {
+  const remaining = outcome && outcome.remaining
+  return {
+    reason: '',
+    destinationCoordinator: '',
+    quantity: remaining === undefined || remaining === null ? '' : String(remaining),
+  }
+}
+
+// The body for POST /api/pickups/:id/outcome-requests for a destination change.
+export function destinationBody(form) {
+  return {
+    type: 'destination_change',
+    reason: textOf(form.reason),
+    destinationCoordinator: form.destinationCoordinator,
+    quantity: Number(form.quantity),
+  }
+}
+
+// Why "Request destination change" can't be sent yet ('' when it can), checked like the backend does.
+export function destinationProblem(form, { remaining, decimals, amount = String }) {
+  if (!form.destinationCoordinator) return 'Choose the coordinator who should receive the food.'
+  if (blank(form.quantity)) return 'Enter how much should be moved.'
+  const quantity = Number(form.quantity)
+  if (!Number.isFinite(quantity) || quantity <= 0) return 'How much should be moved must be a number more than 0.'
+  if (!decimals && !Number.isInteger(quantity)) return 'How much should be moved must be a whole number.'
+  if (round(quantity) > remaining) return `Only ${amount(remaining)} is still remaining.`
+  const reason = textOf(form.reason)
+  if (!reason) return 'Say why this change is needed.'
+  if (reason.length > 1000) return 'Keep the reason to 1000 characters.'
+  return ''
+}
+
+// What a request would change, in one line: "Accepted 3 kg, Disputed 1 kg" or
+// "Move 2 kg to Street Meals". `amount(value, unit)` writes an amount with its unit.
+export function requestSummary(request, amount = String) {
+  const unit = request && request.delivery && request.delivery.unit
+  if (request.type === 'correction') {
+    const parts = request.parts || {}
+    const changed = Object.keys(OUTCOME_PART_LABELS)
+      .filter((part) => Number(parts[part]) > 0)
+      .map((part) => `${OUTCOME_PART_LABELS[part]} ${amount(parts[part], unit)}`)
+    return changed.length > 0 ? changed.join(', ') : 'No amounts named'
+  }
+  const destination = request.destinationCoordinator && request.destinationCoordinator.name
+  return `Move ${amount(request.quantity, unit)} to ${destination || 'another coordinator'}`
+}
+
+// Requests as rows for the outcome card and the admin page.
+export function requestRows(requests, amount = String) {
+  return (requests || []).map((request) => ({
+    key: request._id,
+    type: request.type,
+    typeLabel: REQUEST_TYPE_LABELS[request.type] || request.type,
+    status: request.status,
+    statusLabel: REQUEST_STATUS_LABELS[request.status] || request.status,
+    statusClass: REQUEST_STATUS_STYLES[request.status] || 'bg-gray-100 text-gray-700',
+    foodName: (request.delivery && request.delivery.foodName) || '',
+    unit: request.delivery && request.delivery.unit,
+    by: (request.requestedBy && request.requestedBy.name) || '',
+    at: request.createdAt,
+    reason: request.reason,
+    what: requestSummary(request, amount),
+    decision: request.decision
+      ? {
+          by: (request.decision.by && request.decision.by.name) || 'An admin',
+          at: request.decision.at,
+          note: request.decision.note || '',
+        }
+      : null,
+  }))
+}

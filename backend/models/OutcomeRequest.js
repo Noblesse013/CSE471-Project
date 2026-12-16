@@ -6,9 +6,10 @@ const { OUTCOME_PARTS } = require("./Delivery");
 const REQUEST_TYPES = ["correction", "destination_change"];
 const REQUEST_STATUSES = ["pending", "approved", "rejected"];
 
-// The parts a correction may change. "remaining" is never stored, so it isn't a part.
+// The parts a correction may change. "remaining" is never stored, so it isn't a part. Only the
+// parts the requester names are stored, so approving a correction leaves every other part alone.
 const requestPartsSchema = new mongoose.Schema(
-  Object.fromEntries(OUTCOME_PARTS.map((part) => [part, { type: Number, min: 0, default: 0 }])),
+  Object.fromEntries(OUTCOME_PARTS.map((part) => [part, { type: Number, min: 0 }])),
   { _id: false }
 );
 

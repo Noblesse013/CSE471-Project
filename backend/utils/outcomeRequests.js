@@ -3,12 +3,17 @@
 const mongoose = require("mongoose");
 const { OUTCOME_PARTS } = require("../models/Delivery");
 const { REQUEST_TYPES } = require("../models/OutcomeRequest");
+const { FOOD_POSTER_ROLES } = require("../middleware/foodAccess");
 const { CONTINUOUS_UNITS, amountText } = require("./units");
 
 const textOf = (value) => (typeof value === "string" ? value.trim() : "");
+const sameId = (a, b) => Boolean(a) && Boolean(b) && String(a._id || a) === String(b._id || b);
 
 const CORRECTION_FIELDS = ["type", "reason", "parts"];
 const DESTINATION_FIELDS = ["type", "reason", "destinationCoordinator", "quantity"];
+// What an admin sends when deciding a request.
+const DECISION_FIELDS = ["decision", "note"];
+const DECISIONS = ["approved", "rejected"];
 
 // A whole-number check that only applies to counted units (plate, box…). Weighed units may have
 // decimals, exactly like every other food amount in the app.
@@ -103,4 +108,33 @@ function readOutcomeRequest(body, { delivery, remaining, unit }) {
   };
 }
 
-module.exports = { readOutcomeRequest };
+// #99 Who may ask for each kind of request. A correction: the donor (or host) whose food it was, or
+// the coordinator who received it. A destination change: only the receiving coordinator. Admins
+// review requests; they don't create them. Shared with the outcome card, which uses it to show only
+// the buttons the server would accept.
+function mayRequest(user, delivery, type) {
+  if (!user || !delivery) return false;
+  const receiving = user.role === "coordinator" && user.status === "active" && sameId(delivery.coordinator, user._id);
+  if (type === "correction") {
+    return receiving || (FOOD_POSTER_ROLES.includes(user.role) && sameId(delivery.donor, user._id));
+  }
+  if (type === "destination_change") return receiving;
+  return false;
+}
+
+// #99 Checks an admin's decision on a request.
+//   body: { decision: "approved" | "rejected", note }
+// Returns { error } with a message for the screen, or { decision, note } ready to save.
+function readDecision(body) {
+  const input = body && typeof body === "object" && !Array.isArray(body) ? body : {};
+  const extra = Object.keys(input).find((field) => !DECISION_FIELDS.includes(field));
+  if (extra) return { error: `Only the decision and note are sent: "${extra}" can't be sent.` };
+
+  if (!DECISIONS.includes(input.decision)) return { error: "Choose to approve or reject the request." };
+  const note = textOf(input.note);
+  if (!note) return { error: "Say why you made this decision." };
+  if (note.length > 1000) return { error: "Keep the note to 1000 characters." };
+  return { decision: input.decision, note };
+}
+
+module.exports = { readOutcomeRequest, readDecision, mayRequest, DECISIONS };

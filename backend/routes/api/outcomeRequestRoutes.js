@@ -10,5 +10,6 @@ const router = express.Router();
 router.post("/pickups/:id/outcome-requests", requireLogin, asyncHandler(requests.createRequest));
 router.get("/pickups/:id/outcome-requests", requireLogin, asyncHandler(requests.listForPickup));
 router.get("/outcome-requests", requireLogin, asyncHandler(requests.listRequests));
+router.post("/outcome-requests/:id/decision", requireLogin, asyncHandler(requests.decideRequest));
 
 module.exports = router;

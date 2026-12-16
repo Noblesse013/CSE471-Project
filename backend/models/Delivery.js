@@ -36,7 +36,7 @@ const DISPOSAL_REASONS = ["spoiled", "unsafe", "expired", "other"];
 const OUTCOME_PARTS = ["shortage", "accepted", "distributed", "rejectedUnsafe", "disputed", "disposed", "redirected"];
 // #99 What can happen to an outcome: the delivery itself, the orphanage confirming what arrived,
 // each street distribution by an outreach group, and later shortages and disposal (Round 4).
-const OUTCOME_EVENTS = ["delivered", "confirmed", "distributed", "shortage", "disposed"];
+const OUTCOME_EVENTS = ["delivered", "confirmed", "distributed", "shortage", "disposed", "correction", "redirected"];
 
 const receiptSchema = new mongoose.Schema(
   {
