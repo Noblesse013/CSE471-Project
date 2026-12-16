@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
+import { ActionPanel, INPUT } from '../components/ActionPanel.jsx'
 import ConfirmDialog from '../components/ConfirmDialog.jsx'
 import { NoteBox } from '../components/ContextCard.jsx'
-import { Notice, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../components/Dashboard.jsx'
+import { Notice, PRIMARY_BUTTON } from '../components/Dashboard.jsx'
 import FoodOutcomeCard from '../components/FoodOutcomeCard.jsx'
 import LoadError from '../components/LoadError.jsx'
 import PageHeading from '../components/PageHeading.jsx'
@@ -11,6 +12,7 @@ import PickupStatusBadge, { AvailabilityBadge } from '../components/PickupStatus
 import { api } from '../lib/api.js'
 import { formatDhaka, fromDhakaInput, toDhakaInput } from '../lib/events.js'
 import { formatQuantity, useFoodUnits } from '../lib/food.js'
+import { useAction } from '../lib/useAction.js'
 import { useNow } from '../lib/useNow.js'
 import {
   ACTIVE_STATUSES, FINISHED_STATUSES, NEXT_STATUS, PROBLEM_LABELS, describeActivity, formatDateTime, formatTime,
@@ -24,7 +26,6 @@ import {
 const CARD = 'rounded-xl border border-gray-200 bg-white p-5 shadow-sm'
 const DANGER_BUTTON = 'rounded-md bg-red-50 px-4 py-2.5 text-sm font-medium text-red-700 hover:bg-red-100 disabled:opacity-60'
 const OUTLINE_BUTTON = 'inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-emerald-800 hover:bg-gray-50'
-const INPUT = 'mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm focus:border-emerald-700 focus:outline-none focus:ring-1 focus:ring-emerald-700'
 const VEHICLES = { on_foot: 'On foot', bicycle: 'Bicycle', motorbike: 'Motorbike', car: 'Car', van: 'Van' }
 const REFRESH_MS = 20000
 const MODES = ['progress', 'delay', 'cancel', 'assign']
@@ -247,42 +248,6 @@ function ActivityHistory({ activity = [] }) {
       )}
     </section>
   )
-}
-
-// The shared frame of an action panel: title, body, and Save / Cancel buttons along the bottom.
-function ActionPanel({ title, children, error, saveLabel, saveClass = PRIMARY_BUTTON, busy, onSave, onClose }) {
-  return (
-    <form
-      onSubmit={(event) => { event.preventDefault(); onSave() }}
-      className="mt-6 rounded-xl border border-gray-200 bg-gray-50 p-5"
-    >
-      <h3 className="text-base font-semibold text-gray-900">{title}</h3>
-      <div className="mt-4 space-y-4">{children}</div>
-      {error && <p role="alert" className="mt-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
-      <div className="mt-5 flex flex-wrap gap-3">
-        <button type="submit" disabled={busy} className={`${saveClass} disabled:opacity-60`}>{busy ? 'Saving…' : saveLabel}</button>
-        <button type="button" onClick={onClose} disabled={busy} className={SECONDARY_BUTTON}>Cancel</button>
-      </div>
-    </form>
-  )
-}
-
-function useAction(onDone) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  async function run(work) {
-    setBusy(true)
-    setError('')
-    try {
-      const message = await work()
-      await onDone(message)
-    } catch (actionError) {
-      setError(actionError.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-  return { busy, error, setError, run }
 }
 
 // "Update progress": the next step, prefilled, with an optional handover note.

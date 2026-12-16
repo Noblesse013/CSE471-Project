@@ -31,8 +31,9 @@ const OPEN_DISPUTE_STATUSES = ["open", "under_review"];
 // Whatever is in no part is still "remaining"; that is worked out, never stored, by the one rule
 // in utils/foodOutcome.js, so the parts and the remaining amount can't disagree.
 const OUTCOME_PARTS = ["shortage", "accepted", "distributed", "rejectedUnsafe", "disputed", "disposed", "redirected"];
-// #99 What can happen to an outcome. Round 1 only records the delivery; later rounds add more.
-const OUTCOME_EVENTS = ["delivered"];
+// #99 What can happen to an outcome: the delivery itself, then the orphanage confirming what
+// arrived. Later rounds add more.
+const OUTCOME_EVENTS = ["delivered", "confirmed"];
 
 const receiptSchema = new mongoose.Schema(
   {
@@ -63,9 +64,26 @@ const outcomeEventSchema = new mongoose.Schema({
   // Who did it: the collector who marked the pickup delivered, the coordinator, or an admin.
   actor: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
   quantity: { type: Number, min: 0, default: null },
+  // The amount this event put into each part, e.g. { accepted: 15, disputed: 3 }.
+  parts: { type: quantitiesSchema, default: undefined },
   note: { type: String, trim: true, maxlength: 500, default: null },
   at: { type: Date, required: true, default: Date.now }
 });
+
+// #99 What the orphanage that received the food confirmed. Saved once; the amounts themselves are
+// in `quantities` (what didn't arrive is the shortage).
+const confirmationSchema = new mongoose.Schema(
+  {
+    received: { type: Number, required: true, min: 0 },
+    safetyReason: { type: String, trim: true, maxlength: 300, default: null },
+    disputeReason: { type: String, enum: [...DISPUTE_REASONS, null], default: null },
+    disputeDetails: { type: String, trim: true, maxlength: 1000, default: null },
+    note: { type: String, trim: true, maxlength: 500, default: null },
+    by: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    at: { type: Date, required: true }
+  },
+  { _id: false }
+);
 
 const deliverySchema = new mongoose.Schema(
   {
@@ -87,6 +105,7 @@ const deliverySchema = new mongoose.Schema(
     unit: { type: String, enum: [...UNITS, null], default: null },
     deliveredAt: { type: Date, default: null },
     quantities: { type: quantitiesSchema, default: () => ({}) },
+    confirmation: { type: confirmationSchema, default: null },
     // Every change to the outcome: what happened, who did it, when.
     outcomeLog: { type: [outcomeEventSchema], default: [] }
   },

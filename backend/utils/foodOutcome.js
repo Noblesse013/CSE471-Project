@@ -15,8 +15,9 @@ const Delivery = require("../models/Delivery");
 const FoodListing = require("../models/FoodListing");
 const Reservation = require("../models/Reservation");
 const User = require("../models/User");
+const { CONTINUOUS_UNITS, amountText } = require("./units");
 
-const { OUTCOME_PARTS } = Delivery;
+const { OUTCOME_PARTS, DISPUTE_REASONS } = Delivery;
 
 // Amounts are rounded to 6 decimal places, so 0.1 kg + 0.2 kg counts as exactly 0.3 kg.
 const roundAmount = (value) => Math.round(value * 1e6) / 1e6;
@@ -64,15 +65,17 @@ function categoryOf(coordinatorType) {
 // Works on a document or a plain (lean) object.
 //   status: "not_delivered" (no outcome yet), "awaiting" (nothing recorded after delivery),
 //           "in_progress" (some recorded), "complete" (every bit of the food is accounted for)
+//   received: what the orphanage confirmed arrived (null until it confirms)
 function outcomeOf(delivery) {
   const delivered = delivery.deliveredQuantity;
   const recorded = Boolean(delivery.deliveredAt) && typeof delivered === "number";
   const parts = partsOf(delivery.quantities);
   const remaining = recorded ? remainingOf(delivered, parts) : null;
+  const confirmed = Boolean(delivery.confirmation);
   let status = "not_delivered";
   if (recorded) {
     if (remaining === 0) status = "complete";
-    else if (OUTCOME_PARTS.some((part) => parts[part] > 0)) status = "in_progress";
+    else if (confirmed || OUTCOME_PARTS.some((part) => parts[part] > 0)) status = "in_progress";
     else status = "awaiting";
   }
   return {
@@ -83,9 +86,122 @@ function outcomeOf(delivery) {
     unit: delivery.unit || null,
     delivered: recorded ? delivered : null,
     deliveredAt: delivery.deliveredAt || null,
+    received: confirmed ? delivery.confirmation.received : null,
     parts,
     remaining
   };
+}
+
+const textOf = (value) => (typeof value === "string" ? value.trim() : "");
+
+// The amounts an orphanage confirms, with the words its form uses.
+const ARRIVAL_AMOUNTS = [
+  ["received", "How much arrived"],
+  ["accepted", "Accepted"],
+  ["rejectedUnsafe", "Rejected as unsafe"],
+  ["disputed", "Disputed"]
+];
+
+// #99 Checks what the orphanage says arrived, against the delivered amount and the one rule.
+//   body: { received, accepted, rejectedUnsafe, safetyReason, disputed, disputeReason, disputeDetails, note }
+// `received` is required; the other amounts are 0 when left out. Whatever arrived but isn't
+// accepted, rejected or disputed stays as remaining (partial acceptance), and what didn't arrive is
+// the shortage. Returns { error } with a message for the screen, or { arrival } ready to save.
+function readArrival(body, { delivered, unit }) {
+  const input = body && typeof body === "object" ? body : {};
+  const amount = (value) => amountText(value, unit);
+  const numbers = {};
+  for (const [field, label] of ARRIVAL_AMOUNTS) {
+    const value = input[field];
+    if (value === undefined || value === null || value === "") {
+      if (field === "received") return { error: "Enter how much arrived." };
+      numbers[field] = 0;
+      continue;
+    }
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+      return { error: `${label} must be a number of 0 or more.` };
+    }
+    if (!CONTINUOUS_UNITS.includes(unit) && !Number.isInteger(value)) {
+      return { error: `${label} must be a whole number for '${unit}'. Only ${CONTINUOUS_UNITS.join(", ")} can have decimals.` };
+    }
+    numbers[field] = roundAmount(value);
+  }
+
+  const { received, accepted, rejectedUnsafe, disputed } = numbers;
+  if (received > roundAmount(delivered)) {
+    return { error: `How much arrived can't be more than the ${amount(delivered)} delivered.` };
+  }
+  const decided = roundAmount(accepted + rejectedUnsafe + disputed);
+  if (decided > received) {
+    return { error: `Accepted, rejected and disputed add up to ${amount(decided)}, which is more than the ${amount(received)} that arrived.` };
+  }
+
+  const safetyReason = textOf(input.safetyReason);
+  if (rejectedUnsafe > 0 && !safetyReason) return { error: "Say why the food was rejected as unsafe." };
+  if (safetyReason.length > 300) return { error: "Keep the safety reason to 300 characters." };
+  const disputeDetails = textOf(input.disputeDetails);
+  if (disputed > 0) {
+    if (!DISPUTE_REASONS.includes(input.disputeReason)) return { error: "Choose a reason for the dispute." };
+    if (!disputeDetails) return { error: "Describe what is disputed." };
+    if (disputeDetails.length > 1000) return { error: "Keep the dispute details to 1000 characters." };
+  }
+  const note = textOf(input.note);
+  if (note.length > 500) return { error: "Keep the note to 500 characters." };
+
+  const parts = { shortage: roundAmount(delivered - received), accepted, rejectedUnsafe, disputed };
+  const problem = balanceProblem(delivered, parts);
+  if (problem) return { error: problem };
+  return {
+    arrival: {
+      received,
+      parts,
+      // A reason is kept only with an amount it explains.
+      safetyReason: rejectedUnsafe > 0 ? safetyReason : null,
+      disputeReason: disputed > 0 ? input.disputeReason : null,
+      disputeDetails: disputed > 0 ? disputeDetails : null,
+      note: note || null
+    }
+  };
+}
+
+// #99 Saves the orphanage's confirmation, once (a conditional update, so two requests can't both
+// save). Confirming is the first change to an orphanage's outcome, so the parts are set, not added.
+// The Assignment 03 receipt and acceptance status are filled too, so its API and the event report
+// (#100) keep working; the exact amounts are in `quantities` (read them with outcomeOf()).
+// Returns the updated record, or null when it was already confirmed or has a receipt.
+async function confirmArrival(delivery, arrival, actor) {
+  const at = new Date();
+  const { received, parts } = arrival;
+  const $set = {
+    confirmation: {
+      received,
+      safetyReason: arrival.safetyReason,
+      disputeReason: arrival.disputeReason,
+      disputeDetails: arrival.disputeDetails,
+      note: arrival.note,
+      by: actor._id,
+      at
+    },
+    receipt: {
+      receivedQuantity: received,
+      unit: delivery.unit,
+      receiverName: String(actor.name || "Coordinator").slice(0, 100),
+      receivedAt: delivery.deliveredAt,
+      notes: arrival.note || "",
+      recordedAt: at
+    },
+    acceptanceStatus: parts.disputed > 0 ? "disputed" : "accepted"
+  };
+  for (const [part, value] of Object.entries(parts)) $set[`quantities.${part}`] = value;
+  const $push = { outcomeLog: { type: "confirmed", actor: actor._id, quantity: received, parts, note: arrival.note, at } };
+  // A disputed amount also opens an Assignment 03 dispute, where admins already review them.
+  if (parts.disputed > 0) $push.disputes = { reason: arrival.disputeReason, description: arrival.disputeDetails };
+
+  return Delivery.findOneAndUpdate(
+    { _id: delivery._id, deliveredAt: { $ne: null }, confirmation: null, receipt: null },
+    { $set, $push },
+    { new: true, runValidators: true }
+  );
 }
 
 // A delivery record follows the pickup from the first assignment (#83). Reassigning must not
@@ -162,23 +278,40 @@ async function recordDeliveredOutcome(pickup) {
 
 const person = (user) => (user && user.name !== undefined ? { _id: user._id, name: user.name } : null);
 
-// The API view of one outcome: the numbers, the names a screen shows, and the outcome's own log.
-// Only names are shared, never emails or phone numbers.
+// Only the parts an event changed: { accepted: 15, disputed: 3 }.
+const changedParts = (parts) => Object.fromEntries(Object.entries(partsOf(parts)).filter(([, amount]) => amount > 0));
+
+// The API view of one outcome: the numbers, the names a screen shows, what the orphanage
+// confirmed, and the outcome's own log. Only names are shared, never emails or phone numbers.
 async function outcomeView(delivery) {
   await delivery.populate([
     { path: "coordinator", select: "name" },
     { path: "donor", select: "name" },
+    { path: "confirmation.by", select: "name" },
     { path: "outcomeLog.actor", select: "name role" }
   ]);
+  const { confirmation } = delivery;
   return {
     _id: delivery._id,
     pickup: idOf(delivery.pickup),
     ...outcomeOf(delivery),
     coordinator: person(delivery.coordinator),
     donor: person(delivery.donor),
+    confirmation: confirmation
+      ? {
+          received: confirmation.received,
+          safetyReason: confirmation.safetyReason || null,
+          disputeReason: confirmation.disputeReason || null,
+          disputeDetails: confirmation.disputeDetails || null,
+          note: confirmation.note || null,
+          by: person(confirmation.by),
+          at: confirmation.at
+        }
+      : null,
     log: (delivery.outcomeLog || []).map((event) => ({
       type: event.type,
       quantity: event.quantity,
+      parts: event.parts ? changedParts(event.parts) : null,
       note: event.note || null,
       at: event.at,
       actor: event.actor && event.actor.name !== undefined ? { name: event.actor.name, role: event.actor.role } : null
@@ -194,6 +327,8 @@ module.exports = {
   balanceProblem,
   categoryOf,
   outcomeOf,
+  readArrival,
+  confirmArrival,
   ensureDelivery,
   foodSourceOf,
   recordDeliveredOutcome,
