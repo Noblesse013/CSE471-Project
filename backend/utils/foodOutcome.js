@@ -19,7 +19,7 @@ const User = require("../models/User");
 const { CONTINUOUS_UNITS, amountText } = require("./units");
 const { isValidDateString, todayInDhaka, dhakaDateOf } = require("./availability");
 
-const { OUTCOME_PARTS, DISPUTE_REASONS } = Delivery;
+const { OUTCOME_PARTS, DISPUTE_REASONS, DISPOSAL_REASONS } = Delivery;
 
 // Amounts are rounded to 6 decimal places, so 0.1 kg + 0.2 kg counts as exactly 0.3 kg.
 const roundAmount = (value) => Math.round(value * 1e6) / 1e6;
@@ -323,6 +323,83 @@ function recordDistribution(delivery, distribution, actor) {
   });
 }
 
+// The fields a disposal or a later shortage accepts. Anything else is refused, like distributions.
+const DISPOSAL_FIELDS = ["quantity", "reason", "note"];
+const SHORTAGE_FIELDS = ["quantity", "reason", "note"];
+
+// The amount of a lost-food entry, checked against the unit. Returns { error } or { quantity }.
+function readLostAmount(input, unit, action) {
+  const { quantity } = input;
+  if (quantity === undefined || quantity === null || quantity === "") return { error: `Enter how much ${action}.` };
+  if (typeof quantity !== "number" || !Number.isFinite(quantity) || quantity <= 0) {
+    return { error: `How much ${action} must be a number more than 0.` };
+  }
+  if (!CONTINUOUS_UNITS.includes(unit) && !Number.isInteger(quantity)) {
+    return { error: `How much ${action} must be a whole number for '${unit}'. Only ${CONTINUOUS_UNITS.join(", ")} can have decimals.` };
+  }
+  return { quantity: roundAmount(quantity) };
+}
+
+// #99 Checks one disposal (Round 4). Disposal is always taken from what is still remaining: the
+// atomic addToParts() makes that true even when two requests arrive together.
+//   body: { quantity, reason, note }
+function readDisposal(body, { unit }) {
+  const input = body && typeof body === "object" && !Array.isArray(body) ? body : {};
+  const extra = Object.keys(input).find((field) => !DISPOSAL_FIELDS.includes(field));
+  if (extra) return { error: `Only the amount, reason and note are recorded: "${extra}" can't be sent.` };
+
+  const read = readLostAmount(input, unit, "was thrown away");
+  if (read.error) return read;
+  if (!DISPOSAL_REASONS.includes(input.reason)) {
+    return { error: "Choose why the food was thrown away: spoiled, unsafe, expired or other." };
+  }
+  const note = textOf(input.note);
+  if (note.length > 500) return { error: "Keep the note to 500 characters." };
+  return { disposal: { quantity: read.quantity, reason: input.reason, note: note || null } };
+}
+
+// #99 Checks a shortage found after delivery (Round 4), with the reason it was found late.
+//   body: { quantity, reason, note }
+function readShortage(body, { unit }) {
+  const input = body && typeof body === "object" && !Array.isArray(body) ? body : {};
+  const extra = Object.keys(input).find((field) => !SHORTAGE_FIELDS.includes(field));
+  if (extra) return { error: `Only the amount, reason and note are recorded: "${extra}" can't be sent.` };
+
+  const read = readLostAmount(input, unit, "was found missing");
+  if (read.error) return read;
+  const reason = textOf(input.reason);
+  if (!reason) return { error: "Say why this shortage was found." };
+  if (reason.length > 300) return { error: "Keep the shortage reason to 300 characters." };
+  const note = textOf(input.note);
+  if (note.length > 500) return { error: "Keep the note to 500 characters." };
+  return { shortage: { quantity: read.quantity, reason, note: note || null } };
+}
+
+// #99 Saves one disposal: the amount added to `disposed`, the entry itself and a log line, all in
+// one conditional update. The balance rule keeps it inside what is still remaining.
+function recordDisposal(delivery, disposal, actor) {
+  const at = new Date();
+  const { quantity, reason, note } = disposal;
+  return addToParts(delivery, { disposed: quantity }, {
+    $push: {
+      disposals: { quantity, reason, note, by: actor._id, at },
+      outcomeLog: { type: "disposed", actor: actor._id, quantity, parts: { disposed: quantity }, note, at }
+    }
+  });
+}
+
+// #99 Saves a shortage found after delivery, the same way as a disposal.
+function recordShortage(delivery, shortage, actor) {
+  const at = new Date();
+  const { quantity, reason, note } = shortage;
+  return addToParts(delivery, { shortage: quantity }, {
+    $push: {
+      shortages: { quantity, reason, note, by: actor._id, at },
+      outcomeLog: { type: "shortage", actor: actor._id, quantity, parts: { shortage: quantity }, note, at }
+    }
+  });
+}
+
 // A delivery record follows the pickup from the first assignment (#83). Reassigning must not
 // create a second one; the unique index on Delivery.pickup is the final guard against a race.
 async function ensureDelivery(pickupId) {
@@ -409,6 +486,8 @@ async function outcomeView(delivery) {
     { path: "donor", select: "name" },
     { path: "confirmation.by", select: "name" },
     { path: "distributions.by", select: "name" },
+    { path: "shortages.by", select: "name" },
+    { path: "disposals.by", select: "name" },
     { path: "outcomeLog.actor", select: "name role" }
   ]);
   const { confirmation } = delivery;
@@ -441,6 +520,26 @@ async function outcomeView(delivery) {
         by: person(entry.by),
         at: entry.at
       })),
+    shortages: [...(delivery.shortages || [])]
+      .sort((a, b) => a.at - b.at)
+      .map((entry) => ({
+        _id: entry._id,
+        quantity: entry.quantity,
+        reason: entry.reason,
+        note: entry.note || null,
+        by: person(entry.by),
+        at: entry.at
+      })),
+    disposals: [...(delivery.disposals || [])]
+      .sort((a, b) => a.at - b.at)
+      .map((entry) => ({
+        _id: entry._id,
+        quantity: entry.quantity,
+        reason: entry.reason,
+        note: entry.note || null,
+        by: person(entry.by),
+        at: entry.at
+      })),
     log: (delivery.outcomeLog || []).map((event) => ({
       type: event.type,
       quantity: event.quantity,
@@ -465,6 +564,10 @@ module.exports = {
   readDistribution,
   addToParts,
   recordDistribution,
+  readDisposal,
+  recordDisposal,
+  readShortage,
+  recordShortage,
   ensureDelivery,
   foodSourceOf,
   recordDeliveredOutcome,

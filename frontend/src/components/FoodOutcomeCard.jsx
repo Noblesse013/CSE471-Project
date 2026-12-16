@@ -1,23 +1,25 @@
 import { useEffect, useState } from 'react'
 import { api } from '../lib/api.js'
 import { formatQuantity, unitLabel, unitTakesDecimals } from '../lib/food.js'
-import { confirmationDetails, distributionRows, outcomeHeadline, outcomeRows, peopleText } from '../lib/foodOutcome.js'
+import { confirmationDetails, distributionRows, lostRows, outcomeHeadline, outcomeRows, peopleText } from '../lib/foodOutcome.js'
 import { formatDateTime } from '../lib/pickups.js'
 import ConfirmArrivalForm from './ConfirmArrivalForm.jsx'
 import { NoteBox } from './ContextCard.jsx'
-import { Notice, PRIMARY_BUTTON } from './Dashboard.jsx'
+import { Notice, PRIMARY_BUTTON, SECONDARY_BUTTON } from './Dashboard.jsx'
 import RecordDistributionForm from './RecordDistributionForm.jsx'
+import RecordLostFoodForm from './RecordLostFoodForm.jsx'
 
 const CARD = 'rounded-xl border border-gray-200 bg-white p-5 shadow-sm'
 
 // #99 What happened to the food after delivery, on a delivered pickup's page: the amount delivered,
 // each recorded part, and what is still to record. The orphanage that received it confirms what
-// arrived here, and the street outreach group that received it records what it handed out, when the
-// server says this user may. `refreshKey` reloads it when the pickup changes.
+// arrived here, the street outreach group records what it handed out, and either coordinator records
+// lost food (disposal or a later shortage), when the server says this user may. `refreshKey` reloads
+// it when the pickup changes.
 export default function FoodOutcomeCard({ pickupId, units, refreshKey }) {
   const [outcome, setOutcome] = useState(null)
   const [error, setError] = useState('')
-  const [openForm, setOpenForm] = useState('') // '', 'confirm' or 'distribute'
+  const [openForm, setOpenForm] = useState('') // '', 'confirm', 'distribute', 'dispose' or 'shortage'
   const [notice, setNotice] = useState('')
   const [saves, setSaves] = useState(0)
 
@@ -34,6 +36,7 @@ export default function FoodOutcomeCard({ pickupId, units, refreshKey }) {
   const headline = outcomeHeadline(outcome, amount)
   const details = confirmationDetails(outcome, amount)
   const handedOut = distributionRows(outcome, amount)
+  const lost = lostRows(outcome, amount)
   const actions = (outcome && outcome.actions) || {}
   const confirmation = outcome && outcome.confirmation
 
@@ -105,6 +108,26 @@ export default function FoodOutcomeCard({ pickupId, units, refreshKey }) {
               </ul>
             </div>
           )}
+          {lost.length > 0 && (
+            <div className="mt-4 border-t border-gray-100 pt-4">
+              <p className="text-xs text-gray-500">Lost food</p>
+              <ul className="mt-1 divide-y divide-gray-100">
+                {lost.map((row) => (
+                  <li key={row.key} className="py-2 text-sm sm:flex sm:items-baseline sm:justify-between sm:gap-4">
+                    <div>
+                      <p className="text-gray-900">
+                        {row.label} <span className="text-gray-500">· {row.day}{row.by ? ` · ${row.by}` : ''}</span>
+                      </p>
+                      <p className="text-xs text-gray-500">
+                        {row.reason}{row.note ? ` — ${row.note}` : ''}
+                      </p>
+                    </div>
+                    <p className="font-semibold text-gray-900">{row.amount}</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {headline && (
             <div className="mt-4"><NoteBox tone={headline.tone} title={headline.title}>{headline.text}</NoteBox></div>
           )}
@@ -119,8 +142,20 @@ export default function FoodOutcomeCard({ pickupId, units, refreshKey }) {
               <button type="button" onClick={open('distribute')} className={PRIMARY_BUTTON}>Record distribution</button>
             </div>
           )}
+          {(actions.dispose || actions.shortage) && !openForm && (
+            <div className="mt-4 flex flex-wrap gap-3">
+              {actions.dispose && (
+                <button type="button" onClick={open('dispose')} className={SECONDARY_BUTTON}>Record disposal</button>
+              )}
+              {actions.shortage && (
+                <button type="button" onClick={open('shortage')} className={SECONDARY_BUTTON}>Record shortage</button>
+              )}
+            </div>
+          )}
           {actions.confirm && openForm === 'confirm' && <ConfirmArrivalForm {...formProps} />}
           {actions.distribute && openForm === 'distribute' && <RecordDistributionForm {...formProps} />}
+          {actions.dispose && openForm === 'dispose' && <RecordLostFoodForm {...formProps} kind="disposal" />}
+          {actions.shortage && openForm === 'shortage' && <RecordLostFoodForm {...formProps} kind="shortage" />}
         </>
       )}
     </section>

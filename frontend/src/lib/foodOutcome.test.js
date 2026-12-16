@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  arrivalAmounts, arrivalBody, arrivalProblem, arrivalSummary, confirmationDetails, dayLabel, dhakaDay, distributionBody,
-  distributionProblem, distributionRows, distributionSummary, outcomeHeadline, outcomeRows, peopleText,
+  arrivalAmounts, arrivalBody, arrivalProblem, arrivalSummary, confirmationDetails, dayLabel, dhakaDay, DISPOSAL_REASON_LABELS,
+  disposalBody, disposalProblem, distributionBody, distributionProblem, distributionRows, distributionSummary, lostRows,
+  outcomeHeadline, outcomeRows, peopleText, shortageBody, shortageProblem,
 } from './foodOutcome.js'
 
 const ZERO = { shortage: 0, accepted: 0, distributed: 0, rejectedUnsafe: 0, disputed: 0, disposed: 0, redirected: 0 }
@@ -184,4 +185,73 @@ test('distribution rows, and days in Dhaka time', () => {
     { key: 'a1', day: '13 Dec 2026', area: 'Kamalapur station', amount: '8 kg', people: 'about 40 people' },
   ])
   assert.deepEqual(distributionRows(null), [])
+})
+
+// Lost food (Round 4): disposal and later shortages.
+const lostForm = (overrides = {}) => ({ quantity: '2', reason: 'spoiled', note: '', ...overrides })
+const checkDisposal = (overrides, options = {}) => disposalProblem(
+  lostForm(overrides),
+  { remaining: 5, decimals: true, amount: kg, ...options },
+)
+const checkShortage = (overrides, options = {}) => shortageProblem(
+  lostForm({ reason: 'left behind at the kitchen', ...overrides }),
+  { remaining: 5, decimals: true, amount: kg, ...options },
+)
+
+test('the four disposal reasons have words, and problems are explained like the backend', () => {
+  assert.deepEqual(DISPOSAL_REASON_LABELS, {
+    spoiled: 'Spoiled', unsafe: 'Unsafe to eat', expired: 'Past its date', other: 'Something else',
+  })
+  assert.equal(checkDisposal({}), '')
+  assert.equal(checkDisposal({ quantity: '' }), 'Enter how much was thrown away.')
+  assert.equal(checkDisposal({ quantity: '0' }), 'How much was thrown away must be a number more than 0.')
+  assert.equal(checkDisposal({ quantity: '2.5' }, { decimals: false }), 'How much was thrown away must be a whole number.')
+  assert.equal(checkDisposal({ quantity: '6' }), 'Only 5 kg is left to record.')
+  assert.equal(checkDisposal({ reason: '' }), 'Choose why the food was thrown away.')
+  assert.equal(checkDisposal({ reason: 'smelly' }), 'Choose why the food was thrown away.')
+  assert.equal(checkDisposal({ note: 'x'.repeat(501) }), 'Keep the note to 500 characters.')
+})
+
+test('shortage problems: a reason is required, then an optional note', () => {
+  assert.equal(checkShortage({}), '')
+  assert.equal(checkShortage({ quantity: '' }), 'Enter how much was found missing.')
+  assert.equal(checkShortage({ quantity: '-1' }), 'How much was found missing must be a number more than 0.')
+  assert.equal(checkShortage({ quantity: '2.5' }, { decimals: false }), 'How much was found missing must be a whole number.')
+  assert.equal(checkShortage({ quantity: '9' }), 'Only 5 kg is left to record.')
+  assert.equal(checkShortage({ reason: '  ' }), 'Say why this shortage was found.')
+  assert.equal(checkShortage({ reason: 'x'.repeat(301) }), 'Keep the shortage reason to 300 characters.')
+  assert.equal(checkShortage({ note: 'x'.repeat(501) }), 'Keep the note to 500 characters.')
+})
+
+test('the lost food bodies send numbers and trimmed words, and drop an empty note', () => {
+  assert.deepEqual(disposalBody(lostForm({ quantity: '1.5', reason: 'expired', note: ' left in the sun ' })), {
+    quantity: 1.5, reason: 'expired', note: 'left in the sun',
+  })
+  assert.deepEqual(disposalBody(lostForm({ note: '   ' })), { quantity: 2, reason: 'spoiled' })
+  assert.deepEqual(shortageBody(lostForm({ quantity: '3', reason: ' box missing ', note: 'checked the van' })), {
+    quantity: 3, reason: 'box missing', note: 'checked the van',
+  })
+  assert.deepEqual(shortageBody(lostForm({ reason: 'box missing', note: '' })), { quantity: 2, reason: 'box missing' })
+})
+
+test('lost rows put disposals and shortages in the order they were recorded', () => {
+  const outcome = delivered({
+    disposals: [{
+      _id: 'd1', quantity: 1, reason: 'spoiled', note: 'left in the sun',
+      by: { name: 'Hope Orphanage' }, at: '2026-12-12T07:00:00Z',
+    }],
+    shortages: [{
+      _id: 's1', quantity: 2, reason: 'left behind at the kitchen', note: null,
+      by: { name: 'Hope Orphanage' }, at: '2026-12-12T06:00:00Z',
+    }],
+  })
+  assert.deepEqual(
+    lostRows(outcome, kg).map((row) => [row.kind, row.label, row.amount, row.reason, row.day, row.by]),
+    [
+      ['shortage', 'Found missing', '2 kg', 'left behind at the kitchen', '12 Dec 2026', 'Hope Orphanage'],
+      ['disposal', 'Thrown away', '1 kg', 'Spoiled', '12 Dec 2026', 'Hope Orphanage'],
+    ],
+  )
+  assert.equal(lostRows(outcome, kg)[1].note, 'left in the sun')
+  assert.deepEqual(lostRows(null), [])
 })
