@@ -1,1 +1,57 @@
 @import "tailwindcss";
+
+/*
+  Utshob colour theme: the warm palette of the landing page (cream, dark brown, burnt amber),
+  used across the whole app. The pages keep their Tailwind class names; only the colours behind
+  three families change here:
+    emerald -> burnt amber / clay, the brand colour (buttons, links, active states).
+               700 is the landing page's #b45309 and 800 its hover #92400e.
+    gray    -> warm stone, so text, borders and pale backgrounds match the landing's browns
+               (900 = #2b211c, 600 = #5c4d44, 500 = #7a6a5f).
+    amber   -> a clear yellow, so warnings ("Late", "Ending soon") still stand out from the
+               brand colour.
+  Red (errors), blue and sky (information) are unchanged.
+*/
+@theme {
+  --color-emerald-50: #fdf6ec;
+  --color-emerald-100: #f8e8d2;
+  --color-emerald-200: #f0d0a8;
+  --color-emerald-300: #e5b077;
+  --color-emerald-400: #d88d49;
+  --color-emerald-500: #c9722a;
+  --color-emerald-600: #bd5f15;
+  --color-emerald-700: #b45309;
+  --color-emerald-800: #92400e;
+  --color-emerald-900: #6f310d;
+  --color-emerald-950: #3f1b06;
+
+  --color-gray-50: #faf6f0;
+  --color-gray-100: #f3ece2;
+  --color-gray-200: #e7ddd0;
+  --color-gray-300: #d6c8b8;
+  --color-gray-400: #ab998a;
+  --color-gray-500: #7a6a5f;
+  --color-gray-600: #5c4d44;
+  --color-gray-700: #4a3a31;
+  --color-gray-800: #3a2d26;
+  --color-gray-900: #2b211c;
+  --color-gray-950: #1c1512;
+
+  --color-amber-50: #fefce8;
+  --color-amber-100: #fef9c3;
+  --color-amber-200: #fef08a;
+  --color-amber-300: #fde047;
+  --color-amber-400: #facc15;
+  --color-amber-500: #eab308;
+  --color-amber-600: #ca8a04;
+  --color-amber-700: #a16207;
+  --color-amber-800: #854d0e;
+  --color-amber-900: #713f12;
+  --color-amber-950: #422006;
+}
+
+/* The app's background and text, the landing page's off-white and dark brown. */
+body {
+  background-color: #fffdf9;
+  color: #2b211c;
+}

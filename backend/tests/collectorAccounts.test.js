@@ -361,3 +361,68 @@ describe("coordinator collector accounts (#82)", () => {
     assert.equal(setup.status, 200);
   });
 });
+
+describe("collectors set their own availability (#119)", () => {
+  const Notification = require("../models/Notification");
+  const Pickup = require("../models/Pickup");
+
+  async function collectorSession(overrides) {
+    const created = await createCollector(cookies.coord1, overrides);
+    const setup = await completeSetup(created);
+    assert.equal(setup.status, 200);
+    return { id: created.body.data.collector._id, cookie: setup.cookie };
+  }
+
+  test("a collector sees and changes their own availability; the coordinator is told", async () => {
+    const { id, cookie } = await collectorSession();
+    let res = await api("GET", "/api/collectors/me", undefined, { cookie });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.collector.availability, "available");
+    assert.equal(res.body.data.activePickups, 0);
+
+    res = await api("PATCH", "/api/collectors/me/availability", { availability: "busy" }, { cookie });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.collector.availability, "busy");
+    assert.equal((await Collector.findById(id)).availability, "busy");
+
+    const note = await Notification.findOne({ user: users.coord1._id }).sort({ createdAt: -1 });
+    assert.match(note.message, /Karim Ahmed is now busy/);
+
+    // The coordinator's list shows it, so the assign panel greys them out.
+    res = await api("GET", "/api/collectors/mine", undefined, { cookie: cookies.coord1 });
+    assert.equal(res.body.data.find((c) => c._id === id).availability, "busy");
+  });
+
+  test("going off duty with an active pickup keeps the pickup and warns the coordinator", async () => {
+    const { id, cookie } = await collectorSession({ email: "busy.collector@test.org" });
+    await Pickup.create({
+      coordinator: users.coord1._id, collector: id, foodName: "Rice and dal", quantity: 20, unit: "meal_box",
+      pickupLocation: "Road 7, Dhanmondi", destination: "Apon Shishu Nibash", scheduledPickupTime: new Date(Date.now() + 3600e3),
+      status: "assigned"
+    });
+
+    const res = await api("PATCH", "/api/collectors/me/availability", { availability: "off_duty" }, { cookie });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.activePickups, 1);
+    assert.equal(await Pickup.countDocuments({ collector: id, status: "assigned" }), 1, "the pickup stays assigned");
+
+    const note = await Notification.findOne({ user: users.coord1._id }).sort({ createdAt: -1 });
+    assert.match(note.message, /off duty\. They still have 1 active pickup\./);
+    await Pickup.deleteMany({});
+  });
+
+  test("bad values, other fields and other roles are refused", async () => {
+    const { cookie } = await collectorSession({ email: "strict.collector@test.org" });
+    let res = await api("PATCH", "/api/collectors/me/availability", { availability: "sleeping" }, { cookie });
+    assert.equal(res.status, 400);
+    res = await api("PATCH", "/api/collectors/me/availability", { availability: "busy", isActive: false }, { cookie });
+    assert.equal(res.status, 400);
+
+    res = await api("PATCH", "/api/collectors/me/availability", { availability: "busy" }, { cookie: cookies.coord1 });
+    assert.equal(res.status, 403);
+    res = await api("GET", "/api/collectors/me", undefined, { cookie: cookies.host });
+    assert.equal(res.status, 403);
+    res = await api("GET", "/api/collectors/me");
+    assert.equal(res.status, 401);
+  });
+});

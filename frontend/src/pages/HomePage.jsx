@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { useAuth } from '../auth/auth-context.js'
+import { vendorSearchPath } from '../lib/vendorBrowse.js'
 import './HomePage.css'
 
 // Public landing page (#8). Anyone can open it, logged in or not.
@@ -85,6 +87,41 @@ const WAYS = [
     link: 'Share or request food',
     photo: '/images/volunteers-packing.jpg',
     alt: 'Volunteers in gloves packing boxed meals into bags',
+  },
+]
+
+// "How it works", in three words.
+const HOW = [
+  { word: 'Celebrate.', text: 'Plan your event, invite guests, and find vendors an admin has checked.' },
+  { word: 'Share.', text: 'Fewer guests than planned? Post the food that is left in two minutes.' },
+  { word: 'Feed.', text: 'A verified orphanage or outreach group reserves it, and their collector delivers it.' },
+]
+
+// Questions people ask before they sign up. Every answer describes how the app works today.
+const FAQ = [
+  {
+    q: 'What is Utshob?',
+    a: 'One place to plan an event, find a caterer or venue you can trust, and send any extra food to an orphanage or street outreach group nearby.',
+  },
+  {
+    q: 'How do I know a vendor is real?',
+    a: 'Every vendor uploads business documents, such as a trade license and a food safety certificate. An admin checks them, and only approved vendors appear in search.',
+  },
+  {
+    q: 'Who can collect the food I share?',
+    a: 'Only orphanages and outreach groups that an admin has verified. They send collectors they added themselves, and you can see who is coming.',
+  },
+  {
+    q: 'Is the shared food free?',
+    a: 'Yes. Donors give it, and orphanages and outreach groups receive it without paying for the food.',
+  },
+  {
+    q: 'Do I pay for Telegram updates?',
+    a: 'Coordinators, collectors and donors get pickup updates on Telegram for free. Link Telegram from your account settings.',
+  },
+  {
+    q: 'I run a restaurant, catering or venue business. How do I join?',
+    a: 'Create a vendor account, add your business profile and packages, and upload your documents. You show up in search once an admin approves them.',
   },
 ]
 
@@ -322,6 +359,103 @@ function MobileStory() {
 
 // ---------- below the hero ----------
 
+// The closing card: an invitation with one vendor search box and the sign-up button, so the page
+// ends on one clear next step. The border is a simple alpona-like pattern.
+function InviteSearch() {
+  const { user } = useAuth()
+  const navigate = useNavigate()
+  const [text, setText] = useState('')
+  const [error, setError] = useState('')
+
+  function search(event) {
+    event.preventDefault()
+    const path = vendorSearchPath(text)
+    if (!path) {
+      setError('Type a vendor type or an area, for example "caterer in Gulshan".')
+      return
+    }
+    navigate(path)
+  }
+
+  return (
+    <Reveal aria-labelledby="invite-title" className="home-alpona rounded-[2rem] p-3 sm:p-4">
+      <div className="rounded-[1.6rem] bg-[#fffdf9] px-6 py-12 text-center sm:px-12">
+        <p className="text-xs font-bold tracking-[0.25em] text-[#b45309]">YOU'RE INVITED</p>
+        <h2 id="invite-title" className="mx-auto mt-4 max-w-2xl font-serif text-3xl font-bold leading-tight text-[#2b211c] sm:text-4xl">
+          Your next celebration can feed someone else too.
+        </h2>
+        <p className="mx-auto mt-3 max-w-xl text-[#5c4d44]">Find a vendor for your event, then share what's left with people nearby.</p>
+        <form onSubmit={search} noValidate className="mx-auto mt-8 flex max-w-2xl flex-col gap-3 sm:flex-row">
+          <label htmlFor="home-search" className="sr-only">What are you looking for?</label>
+          <input
+            id="home-search"
+            type="search"
+            value={text}
+            maxLength={100}
+            onChange={(e) => { setText(e.target.value); setError('') }}
+            placeholder="Venue, caterer or area…"
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? 'home-search-error' : undefined}
+            className="h-14 w-full rounded-full sm:flex-1 border border-[#2b211c]/20 bg-white px-6 text-[#2b211c] placeholder:text-[#7a6a5f] focus:border-[#b45309] focus:outline-none focus:ring-2 focus:ring-[#b45309]/30"
+          />
+          <button type="submit" className="h-14 rounded-full bg-[#2b211c] px-8 text-sm font-semibold text-[#fffdf9] transition-colors hover:bg-black">
+            Search
+          </button>
+        </form>
+        {error && <p id="home-search-error" role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-3 text-sm">
+          {!user && (
+            <Link to="/register" className="rounded-full bg-[#b45309] px-7 py-3.5 font-semibold text-white transition-colors motion-safe:transition motion-safe:hover:-translate-y-0.5 hover:bg-[#92400e]">
+              Create your account
+            </Link>
+          )}
+          <Link to="/vendors" className="font-semibold text-[#2b211c] underline decoration-[#b45309] decoration-2 underline-offset-4">
+            Browse every vendor
+          </Link>
+        </div>
+      </div>
+    </Reveal>
+  )
+}
+
+function HowItWorks() {
+  return (
+    <Reveal aria-labelledby="how-title" className="py-20">
+      <p className="text-center text-xs font-bold tracking-[0.25em] text-[#b45309]">HOW IT WORKS</p>
+      <h2 id="how-title" className="mt-3 text-center font-serif text-3xl font-bold text-[#2b211c] sm:text-4xl">Three steps, one celebration</h2>
+      <ol className="mt-10 grid gap-5 md:grid-cols-3">
+        {HOW.map((step, i) => (
+          <li key={step.word} className={`rounded-[1.75rem] p-7 ${i === 1 ? 'bg-[#2b211c] text-[#f5ede1]' : 'bg-[#fffdf9] text-[#2b211c]'}`}>
+            <span className={`font-serif text-5xl font-bold ${i === 1 ? 'text-[#f5c48a]' : 'text-[#b45309]'}`}>{i + 1}</span>
+            <h3 className="mt-3 font-serif text-3xl font-bold">{step.word}</h3>
+            <p className={`mt-2 ${i === 1 ? 'text-[#f5ede1]/85' : 'text-[#5c4d44]'}`}>{step.text}</p>
+          </li>
+        ))}
+      </ol>
+    </Reveal>
+  )
+}
+
+function Faq() {
+  return (
+    <Reveal aria-labelledby="faq-title" className="mx-auto max-w-3xl pb-20">
+      <p className="text-center text-xs font-bold tracking-[0.25em] text-[#b45309]">QUESTIONS</p>
+      <h2 id="faq-title" className="mt-3 text-center font-serif text-3xl font-bold text-[#2b211c] sm:text-4xl">Before you start</h2>
+      <div className="mt-8 space-y-3">
+        {FAQ.map((item) => (
+          <details key={item.q} className="home-faq group rounded-2xl bg-[#fffdf9] px-6 py-1 shadow-sm">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 font-semibold text-[#2b211c]">
+              {item.q}
+              <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#f3ece2] text-lg leading-none transition-transform group-open:rotate-45">+</span>
+            </summary>
+            <p className="pb-5 text-[#5c4d44]">{item.a}</p>
+          </details>
+        ))}
+      </div>
+    </Reveal>
+  )
+}
+
 // One row per way of using Utshob. Photo and words swap sides on every other row.
 function WayRow({ way, flip }) {
   return (
@@ -349,16 +483,15 @@ export default function HomePage() {
         <div className="md:hidden"><MobileStory /></div>
 
         <main>
-          <section id="ways" aria-label="Ways to use Utshob" className="space-y-16 py-20 md:space-y-24">
+          <HowItWorks />
+
+          <section id="ways" aria-label="Ways to use Utshob" className="space-y-16 pb-20 md:space-y-24">
             {WAYS.map((way, i) => <WayRow key={way.id} way={way} flip={i % 2 === 1} />)}
           </section>
 
-          <Reveal aria-labelledby="join-title" className="rounded-[2rem] bg-[#2b211c] px-6 py-14 text-center text-[#f5ede1] sm:px-12">
-            <h2 id="join-title" className="font-serif text-3xl font-bold sm:text-4xl">Your next celebration can feed someone else too.</h2>
-            <Link to="/register" className="mt-8 inline-block rounded-full bg-[#f5ede1] px-7 py-3.5 text-sm font-semibold text-[#2b211c] transition-colors motion-safe:transition motion-safe:hover:-translate-y-0.5 hover:bg-white">
-              Create your account
-            </Link>
-          </Reveal>
+          <Faq />
+
+          <InviteSearch />
         </main>
 
         <footer className="flex flex-col gap-2 py-8 text-xs text-[#7a6a5f] sm:flex-row sm:items-center sm:justify-between">

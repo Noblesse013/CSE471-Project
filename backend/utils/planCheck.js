@@ -9,6 +9,8 @@
 // (utils/planLimits.js: getPlan, checkPlanLimit, hasBenefit). When utils/planLimits.js exists it
 // is used automatically, so every limit lives in ONE table. Until then every account is on
 // Starter, as #88 says ("Until then, use the Starter limits from #75"): no subscription is Starter.
+// The active-event cap is the one exception: without real plans it would lock out hosts who
+// already have an event, so activeEvents is unlimited (limit: null) until #76 lands.
 //
 // Keys used here (they must exist in the #75 table):
 //   limits:   activeEvents, aiRequestsPerMonth, budgetOptionsPerEvent
@@ -36,9 +38,13 @@ function sharedPlanLimits() {
 }
 
 // { allowed, limit, used, plan }: may `user` go past `used` of `key`? allowed is used < limit.
+// limit is null when there is no cap yet (activeEvents before #76 is merged).
 async function checkLimit(user, key, used = 0) {
   const shared = module.exports.sharedPlanLimits();
   if (shared) return shared.checkPlanLimit(user, key, used);
+  // No real plans until #76 merges. Capping active events now would stop existing hosts from
+  // creating another event, so the cap stays off; the other limits keep Starter's values (#88).
+  if (key === "activeEvents") return { allowed: true, limit: null, used, plan: STARTER.plan };
   const limit = STARTER.limits[key];
   if (limit === undefined) throw new Error(`checkLimit: unknown plan limit "${key}"`);
   return { allowed: used < limit, limit, used, plan: STARTER.plan };

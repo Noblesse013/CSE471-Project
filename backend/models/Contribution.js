@@ -6,6 +6,10 @@ const MONEY_KINDS = ["cash", "sponsorship"];
 const CONTRIBUTOR_TYPES = ["guest", "family", "friend", "sponsor", "organization"];
 const CONTRIBUTION_STATUSES = ["pledged", "received", "cancelled"];
 const PAYMENT_METHODS = ["cash", "bank_transfer", "mobile_banking", "sandbox_checkout"];
+// Set only by the shared checkout (#78) after the gateway validated the payment on the server
+// (utils/contributionPayments.js). The host can never pick it when marking a pledge received by hand.
+const CHECKOUT_PAYMENT_METHOD = "sandbox_checkout";
+const MANUAL_PAYMENT_METHODS = PAYMENT_METHODS.filter((m) => m !== CHECKOUT_PAYMENT_METHOD);
 
 // A pledge is a promise. It only counts as money in hand once it is marked received.
 const STATUS_TRANSITIONS = {
@@ -31,6 +35,9 @@ const contributionSchema = new mongoose.Schema(
     receivedAmount: { type: Number, min: 0, default: null },
     paymentMethod: { type: String, enum: PAYMENT_METHODS, default: null },
     receivedAt: { type: Date, default: null },
+    // The checkout's transaction id (#78) when the money was paid online. One payment confirms at
+    // most one contribution, and confirming the same payment again changes nothing.
+    paymentTranId: { type: String, trim: true, maxlength: 100, default: null },
     cancellationReason: { type: String, trim: true, maxlength: 300, default: null },
     note: { type: String, trim: true, maxlength: 500, default: "" },
     // Same contributor + kind + amount/item. Used only to block a pledge being submitted twice.
@@ -48,6 +55,12 @@ contributionSchema.index(
   { unique: true, partialFilterExpression: { status: "pledged" }, name: "one_open_identical_pledge" }
 );
 
+// A payment's transaction id can belong to only one contribution.
+contributionSchema.index(
+  { paymentTranId: 1 },
+  { unique: true, partialFilterExpression: { paymentTranId: { $type: "string" } }, name: "one_contribution_per_payment" }
+);
+
 function dedupeKeyFor({ contributorName, kind, pledgedAmount, itemDescription }) {
   const what = MONEY_KINDS.includes(kind) ? String(pledgedAmount) : String(itemDescription).toLowerCase();
   return [kind, contributorName.trim().toLowerCase(), what].join("|");
@@ -61,5 +74,7 @@ Object.assign(module.exports, {
   CONTRIBUTOR_TYPES,
   CONTRIBUTION_STATUSES,
   PAYMENT_METHODS,
+  CHECKOUT_PAYMENT_METHOD,
+  MANUAL_PAYMENT_METHODS,
   STATUS_TRANSITIONS
 });

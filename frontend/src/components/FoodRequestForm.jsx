@@ -195,7 +195,7 @@ export default function FoodRequestForm({ request = null, aside = null, submitLa
                 legend="Where should the food go?"
                 addressLabel="Delivery or pickup address · required"
                 addressPlaceholder="e.g. Road 3, Mirpur 10, Dhaka"
-                hint="Latitude and longitude are used to suggest food close to you. The examples are Gulshan, Dhaka."
+                hint="The map point is used to suggest food close to you."
                 values={values}
                 errors={errors}
                 onChange={update}

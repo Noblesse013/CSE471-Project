@@ -4,6 +4,7 @@ import { useAuth } from '../auth/auth-context.js'
 import FoodListingForm from '../components/FoodListingForm.jsx'
 import { api } from '../lib/api.js'
 import { formatDhaka } from '../lib/events.js'
+import { formatQuantity } from '../lib/quantity.js'
 
 // /food/new: post surplus food (#24). Donors post any extra food; hosts share leftovers from
 // one of their completed events (#23).
@@ -37,7 +38,7 @@ export default function NewFoodListingPage() {
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-6">
           <h1 className="text-xl font-semibold text-emerald-950">Surplus food posted</h1>
           <p className="mt-2 text-sm text-emerald-900">
-            <strong>{posted.title}</strong> ({posted.quantity} {posted.unit}) can be picked up until{' '}
+            <strong>{posted.title}</strong> ({formatQuantity(posted.quantity, posted.unit)}) can be picked up until{' '}
             {formatDhaka(posted.pickupEnd)}.
           </p>
           <div className="mt-5 flex flex-wrap gap-3">

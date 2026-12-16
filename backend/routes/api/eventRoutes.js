@@ -44,6 +44,8 @@ router.get("/:id/balances", owner, asyncHandler(finance.getBalances));
 router.post("/:id/contributions", owner, asyncHandler(finance.addContribution));
 router.get("/:id/contributions", owner, asyncHandler(finance.listContributions));
 router.patch("/:id/contributions/:contributionId", owner, asyncHandler(finance.updateContribution));
+// Pay a cash or sponsorship pledge online through the shared sandbox checkout (#78, #97).
+router.post("/:id/contributions/:contributionId/checkout", owner, asyncHandler(finance.startContributionCheckout));
 
 // Reports (#100): money and food outcomes. On screen for every plan; the file from Plus up.
 router.get("/:id/report", owner, asyncHandler(reports.getEventReport));
