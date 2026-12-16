@@ -20,6 +20,7 @@ import NewFoodListingPage from './pages/NewFoodListingPage.jsx'
 import NewFoodRequestPage from './pages/NewFoodRequestPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
 import RegisterPage from './pages/RegisterPage.jsx'
+import PlansPage from './pages/PlansPage.jsx'
 import InvitationEditorPage from './pages/InvitationEditorPage.jsx'
 import InvitationPage from './pages/InvitationPage.jsx'
 import VendorOnly from './components/VendorOnly.jsx'
@@ -50,6 +51,8 @@ export default function App() {
             <Route path="/" element={<HomePage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
+            {/* Plans overview (#70): where the Upgrade links go until #80 builds the purchase pages. */}
+            <Route path="/plans" element={<PlansPage />} />
             <Route path="/invite/:token" element={<InvitationPage />} />
             {/* Collector accounts (#82): the one-time password setup link a coordinator sends. */}
             <Route path="/collector/setup/:token" element={<CollectorSetupPage />} />

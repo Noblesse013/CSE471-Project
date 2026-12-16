@@ -45,6 +45,7 @@ async function assertCanAddActiveEvent(user, options) {
 // check above, so count again: if the user is now over the limit, this new event is removed and
 // refused (like the AI request count in utils/gemini.js). The limit is never exceeded.
 async function keepWithinActiveLimit(user, event, check) {
+  if (check.limit === null) return; // no active-event cap until the shared plan check (#76) lands
   const active = await Event.countDocuments(activeEventFilter(user._id));
   if (active <= check.limit) return;
   await Event.deleteOne({ _id: event._id });

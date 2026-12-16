@@ -333,7 +333,7 @@ draft ──► published ──► completed
 **Active events and the plan (#70):**
 - An event is **active** while it is `draft` or `published` **and** its date hasn't passed. Completed and cancelled events, and events whose date has passed, don't count.
 - Each plan allows a number of active events: Starter 1, Plus 3, Pro 5, Enterprise 10. Creating one more answers `403 PLAN_LIMIT_REACHED` with the limit, the plan and an upgrade hint. Moving a past event's date into the future also counts as adding one.
-- The limit comes from `utils/planCheck.js`, which uses the shared plan check (#76, `utils/planLimits.js`) once it is merged. Until then every account is on **Starter**.
+- The limit comes from `utils/planCheck.js`, which uses the shared plan check (#76, `utils/planLimits.js`) once it is merged. Until then there are no capped plans: active events are unlimited (`limit: null`) so existing hosts aren't locked out. AI requests and other limits keep Starter's values.
 - Existing events are never hidden or locked by the limit: they stay readable and editable, also after a plan ends.
 - Two events created at the same moment can't go over the limit: the count is checked again after saving, and an event over the limit is removed and refused.
 
