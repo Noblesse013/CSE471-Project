@@ -236,6 +236,32 @@ describe("POST /api/events/:id/ai/food-plan", () => {
     assert.equal(saved.history.at(-1).note, "Applied an AI suggestion.");
   });
 
+  test("same dishes and portions for a new headcount still update the plan", async () => {
+    const event = await newEvent();
+    geminiAnswers({
+      items: [
+        { dish: "Kacchi biryani", quantity: 60, unit: "kg" },
+        { dish: "Vegetable pulao", quantity: 45, unit: "kg" },
+        { dish: "Borhani", quantity: 150, unit: "piece" }
+      ],
+      newDishes: []
+    });
+    const res = await askFoodPlan(event);
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    const suggestion = res.body.data.suggestion;
+    assert.equal(suggestion.output.headcount, 150);
+    // No portion changed: only the headcount (200 -> 150) and so the planned amounts are new.
+    assert.deepEqual(suggestion.changes.menu.map((m) => m.portionPerGuest), [0.4, 0.3, 1]);
+
+    const applied = await api("POST", `/api/ai/suggestions/${suggestion._id}/apply`);
+    assert.equal(applied.status, 200, JSON.stringify(applied.body));
+    assert.equal(applied.body.data.changed, true);
+    const saved = await Event.findById(event._id);
+    assert.equal(saved.foodPlan.headcount, 150, "the headcount moved to the one AI planned for");
+    assert.deepEqual(saved.menu.map((m) => m.plannedQuantity), [60, 45, 150]);
+    assert.equal(buildFoodPlan(saved).needsUpdate, false);
+  });
+
   test("an answer that leaves a diet uncovered is refused and not counted", async () => {
     const event = await newEvent({ rsvps: [reply("Jamal Hossain", "jamal@example.com", "yes", 10, ["vegan"])] });
     geminiAnswers(GOOD_FOR_10);
