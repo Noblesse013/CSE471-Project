@@ -7,7 +7,7 @@ function apiNotFound(req, res) {
 
 // Every error thrown in an /api controller ends up here and is returned as JSON.
 function apiErrorHandler(error, req, res, next) {
-  if (error instanceof ApiError) return sendError(res, error.status, error.code, error.message);
+  if (error instanceof ApiError) return sendError(res, error.status, error.code, error.message, error.details);
   if (error.type === "entity.parse.failed") return sendError(res, 400, "MALFORMED_JSON", "Request body is not valid JSON.");
   // A malformed MongoDB id (e.g. /api/pickups/abc) -> 400 instead of a crash.
   if (error.name === "CastError" && error.kind === "ObjectId") return sendError(res, 400, "INVALID_ID", "Invalid id.");
