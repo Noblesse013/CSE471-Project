@@ -12,11 +12,13 @@ const FoodRequest = require("../models/FoodRequest");
 const Reservation = require("../models/Reservation");
 const Pickup = require("../models/Pickup");
 const Delivery = require("../models/Delivery");
+const OutcomeRequest = require("../models/OutcomeRequest");
 const Notification = require("../models/Notification");
 const foodOutcome = require("../utils/foodOutcome");
 const { dhakaDateOf } = require("../utils/availability");
 const pickupCoordinationRoutes = require("../routes/api/pickupCoordinationRoutes");
 const foodOutcomeRoutes = require("../routes/api/foodOutcomeRoutes");
+const outcomeRequestRoutes = require("../routes/api/outcomeRequestRoutes");
 const { apiNotFound, apiErrorHandler } = require("../middleware/apiErrors");
 
 // #99 Every delivered pickup gets a food outcome record, and only the coordinator who received the
@@ -39,6 +41,7 @@ function buildApp() {
   });
   app.use("/api", pickupCoordinationRoutes);
   app.use("/api", foodOutcomeRoutes);
+  app.use("/api", outcomeRequestRoutes);
   app.use("/api", apiNotFound);
   app.use("/api", apiErrorHandler);
   return app;
@@ -78,10 +81,25 @@ const dispose = (pickup, body, user = users.coordinator) =>
   api("POST", `/api/pickups/${pickup._id}/outcome/disposals`, body, user && actor(user));
 const recordShortage = (pickup, body, user = users.coordinator) =>
   api("POST", `/api/pickups/${pickup._id}/outcome/shortages`, body, user && actor(user));
+const requestChange = (pickup, body, user = users.donor) =>
+  api("POST", `/api/pickups/${pickup._id}/outcome-requests`, body, user && actor(user));
+const pickupRequests = (pickup, user = users.donor) =>
+  api("GET", `/api/pickups/${pickup._id}/outcome-requests`, undefined, user && actor(user));
+const adminRequests = (query = "", user = users.admin) =>
+  api("GET", `/api/outcome-requests${query}`, undefined, user && actor(user));
+const decide = (request, body, user = users.admin) =>
+  api("POST", `/api/outcome-requests/${request._id || request}/decision`, body, user && actor(user));
 const errorMessage = (res) => res.body && res.body.error && res.body.error.message;
 // What the donor was told about the outcome (the pickup's own status messages are left out).
 const outcomeMessages = async (user) =>
   (await Notification.find({ user: user._id, message: /confirmed your|handed out|threw away|found .* missing/ }).sort({ createdAt: 1, _id: 1 }))
+    .map((n) => n.message);
+// The admin's decision messages (the outcome messages above never start with the admin's name).
+const decisionMessages = async (user) =>
+  (await Notification.find({ user: user._id, message: { $regex: `^${users.admin.name} (approved|rejected)` } }).sort({ createdAt: 1, _id: 1 }))
+    .map((n) => n.message);
+const destinationMessages = async (user) =>
+  (await Notification.find({ user: user._id, message: /^Hope Orphanage is sending you/ }).sort({ createdAt: 1, _id: 1 }))
     .map((n) => n.message);
 
 // A reserved 5 kg of Chicken biryani, already assigned to Karim, the coordinator's collector.
@@ -219,6 +237,7 @@ beforeEach(async () => {
   await Promise.all([
     Pickup.deleteMany({}),
     Delivery.deleteMany({}),
+    OutcomeRequest.deleteMany({}),
     Reservation.deleteMany({}),
     FoodListing.deleteMany({}),
     FoodRequest.deleteMany({}),
@@ -506,7 +525,9 @@ describe("POST /api/pickups/:id/outcome/confirm: the orphanage confirms what arr
     assert.equal(data.remaining, 0);
     assert.equal(data.confirmation.by.name, "Hope Orphanage");
     assert.equal(data.confirmation.note, "Served at lunch");
-    assert.deepEqual(data.actions, { confirm: false, distribute: false, dispose: false, shortage: false });
+    assert.deepEqual(data.actions, {
+      confirm: false, distribute: false, dispose: false, shortage: false, requestCorrection: true, requestDestination: false
+    });
     assert.deepEqual(data.log.map((event) => [event.type, event.actor && event.actor.name, event.parts]), [
       ["delivered", "Karim Collector", null],
       ["confirmed", "Hope Orphanage", { accepted: 5 }]
@@ -631,7 +652,9 @@ describe("POST /api/pickups/:id/outcome/confirm: the orphanage confirms what arr
     await deliver(pickup);
     const res = await confirm(pickup, { received: 5, accepted: 5 }, users.outreach);
     assert.equal(res.status, 403, res.text);
-    assert.deepEqual((await outcomeOf(pickup, users.outreach)).body.data.actions, { confirm: false, distribute: true, dispose: true, shortage: true });
+    assert.deepEqual((await outcomeOf(pickup, users.outreach)).body.data.actions, {
+      confirm: false, distribute: true, dispose: true, shortage: true, requestCorrection: true, requestDestination: true
+    });
   });
 
   test("it is confirmed only once, even when two requests arrive together", async () => {
@@ -678,7 +701,9 @@ describe("POST /api/pickups/:id/outcome/confirm: the orphanage confirms what arr
       { pickup: pickup._id },
       { $set: { receipt: { receivedQuantity: 5, unit: "kg", receiverName: "Salma Begum", receivedAt: now, recordedAt: now }, acceptanceStatus: "accepted" } }
     );
-    assert.deepEqual((await outcomeOf(pickup, users.coordinator)).body.data.actions, { confirm: false, distribute: false, dispose: true, shortage: true });
+    assert.deepEqual((await outcomeOf(pickup, users.coordinator)).body.data.actions, {
+      confirm: false, distribute: false, dispose: true, shortage: true, requestCorrection: true, requestDestination: true
+    });
     const res = await confirm(pickup, { received: 5, accepted: 5 });
     assert.equal(res.status, 409);
     assert.equal(code(res), "ALREADY_CONFIRMED");
@@ -710,11 +735,17 @@ describe("POST /api/pickups/:id/outcome/confirm: the orphanage confirms what arr
     const { pickup } = await makePickup();
     await deliver(pickup);
     const own = await outcomeOf(pickup, users.coordinator);
-    assert.deepEqual(own.body.data.actions, { confirm: true, distribute: false, dispose: false, shortage: false });
+    assert.deepEqual(own.body.data.actions, {
+      confirm: true, distribute: false, dispose: false, shortage: false, requestCorrection: true, requestDestination: true
+    });
     assert.equal(own.body.data.confirmation, null);
     assert.equal(own.body.data.received, null);
+    const expected = {
+      [users.donor.name]: { confirm: false, distribute: false, dispose: false, shortage: false, requestCorrection: true, requestDestination: false },
+      [users.admin.name]: { confirm: false, distribute: false, dispose: false, shortage: false, requestCorrection: false, requestDestination: false }
+    };
     for (const user of [users.donor, users.admin]) {
-      assert.deepEqual((await outcomeOf(pickup, user)).body.data.actions, { confirm: false, distribute: false, dispose: false, shortage: false }, user.name);
+      assert.deepEqual((await outcomeOf(pickup, user)).body.data.actions, expected[user.name], user.name);
     }
   });
 });
@@ -778,14 +809,18 @@ describe("POST /api/pickups/:id/outcome/distributions: the outreach group record
     assert.match(first.body.message, /let the donor know/);
     assert.equal(first.body.data.status, "in_progress");
     assert.deepEqual([first.body.data.parts.distributed, first.body.data.remaining, first.body.data.peopleServed], [2, 3, 10]);
-    assert.deepEqual(first.body.data.actions, { confirm: false, distribute: true, dispose: true, shortage: true });
+    assert.deepEqual(first.body.data.actions, {
+      confirm: false, distribute: true, dispose: true, shortage: true, requestCorrection: true, requestDestination: true
+    });
 
     const second = await distribute(pickup, entry(3, "Sadarghat launch terminal"));
     assert.equal(second.status, 201, second.text);
     const { data } = second.body;
     assert.equal(data.status, "complete");
     assert.deepEqual([data.parts.distributed, data.remaining, data.peopleServed], [5, 0, 25]);
-    assert.deepEqual(data.actions, { confirm: false, distribute: false, dispose: false, shortage: false });
+    assert.deepEqual(data.actions, {
+      confirm: false, distribute: false, dispose: false, shortage: false, requestCorrection: true, requestDestination: false
+    });
     assert.deepEqual(
       data.distributions.map((saved) => [saved.quantity, saved.peopleServed, saved.area, saved.distributedOn, saved.by.name]),
       [
@@ -879,11 +914,15 @@ describe("POST /api/pickups/:id/outcome/distributions: the outreach group record
   test("only the outreach group that received the food can record it", async () => {
     const { pickup } = await streetPickup();
     const body = entry(2, "Kamalapur station");
+    const expected = {
+      [users.donor.name]: { confirm: false, distribute: false, dispose: false, shortage: false, requestCorrection: true, requestDestination: false },
+      [users.admin.name]: { confirm: false, distribute: false, dispose: false, shortage: false, requestCorrection: false, requestDestination: false }
+    };
     for (const user of [users.donor, users.admin]) {
       const res = await distribute(pickup, body, user);
       assert.equal(res.status, 403, `${user.name}: ${res.text}`);
       assert.equal(code(res), "NOT_ALLOWED");
-      assert.deepEqual((await outcomeOf(pickup, user)).body.data.actions, { confirm: false, distribute: false, dispose: false, shortage: false }, user.name);
+      assert.deepEqual((await outcomeOf(pickup, user)).body.data.actions, expected[user.name], user.name);
     }
     for (const user of [users.coordinator, users.otherCoordinator, users.otherDonor, users.collector]) {
       assert.equal((await distribute(pickup, body, user)).status, 404, user.name);
@@ -1078,7 +1117,9 @@ describe("POST /api/pickups/:id/outcome/disposals and /shortages: lost food (Rou
     assert.equal(res.body.data.disposals[0].reason, "spoiled");
     assert.equal(res.body.data.disposals[0].note, "left in the sun");
     assert.equal(res.body.data.disposals[0].by.name, "Hope Orphanage");
-    assert.deepEqual(res.body.data.actions, { confirm: false, distribute: false, dispose: true, shortage: true });
+    assert.deepEqual(res.body.data.actions, {
+      confirm: false, distribute: false, dispose: true, shortage: true, requestCorrection: true, requestDestination: true
+    });
     assert.ok(!res.text.includes("@test.org"), "no email addresses are shared");
 
     assert.deepEqual(await outcomeMessages(users.donor), [
@@ -1099,7 +1140,9 @@ describe("POST /api/pickups/:id/outcome/disposals and /shortages: lost food (Rou
     assert.equal(res.body.data.remaining, 1);
     assert.equal(res.body.data.shortages[0].reason, "left behind at the kitchen");
     assert.equal(res.body.data.shortages[0].note, "checked the van");
-    assert.deepEqual(res.body.data.actions, { confirm: false, distribute: false, dispose: true, shortage: true });
+    assert.deepEqual(res.body.data.actions, {
+      confirm: false, distribute: false, dispose: true, shortage: true, requestCorrection: true, requestDestination: true
+    });
     assert.deepEqual(await outcomeMessages(users.donor), [
       'Hope Orphanage confirmed your "Chicken biryani": accepted 2 of 5 kg, 3 kg not decided yet.',
       'Hope Orphanage found 2 kg of your "Chicken biryani" missing: left behind at the kitchen.'
@@ -1198,5 +1241,379 @@ describe("POST /api/pickups/:id/outcome/disposals and /shortages: lost food (Rou
     assert.match(errorMessage(half), /whole number/);
     const ok = await dispose(pickup, { quantity: 2, reason: "spoiled" });
     assert.equal(ok.status, 201, ok.text);
+  });
+});
+
+describe("POST /api/pickups/:id/outcome-requests: corrections and destination changes (Round 6)", () => {
+  const correction = (overrides = {}) => ({
+    type: "correction",
+    reason: "The kitchen counted the wrong amount.",
+    parts: { accepted: 3, disputed: 1 },
+    ...overrides
+  });
+  const destination = (overrides = {}) => ({
+    type: "destination_change",
+    reason: "Street Meals can use the rest.",
+    destinationCoordinator: String(users.outreach._id),
+    quantity: 1,
+    ...overrides
+  });
+
+  test("a donor requests a correction, and nothing changes until an admin decides", async () => {
+    const { pickup } = await makePickup();
+    await deliver(pickup);
+    await confirm(pickup, { received: 5, accepted: 4 });
+
+    const res = await requestChange(pickup, correction(), users.donor);
+    assert.equal(res.status, 201, res.text);
+    assert.match(res.body.message, /admin/);
+    const { data } = res.body;
+    assert.equal(data.type, "correction");
+    assert.equal(data.status, "pending");
+    assert.equal(data.reason, "The kitchen counted the wrong amount.");
+    assert.equal(data.parts.accepted, 3);
+    assert.equal(data.parts.disputed, 1);
+    assert.equal(data.parts.shortage, 0);
+    assert.equal(data.requestedBy.name, "Dana Donor");
+    assert.equal(data.delivery.foodName, "Chicken biryani");
+    assert.equal(data.delivery.unit, "kg");
+    assert.equal(data.decision, null);
+    assert.ok(!res.text.includes("@test.org"));
+
+    // The request itself changed no food.
+    const record = await Delivery.findOne({ pickup: pickup._id });
+    assert.equal(record.quantities.accepted, 4);
+    assert.equal(record.quantities.disputed, 0);
+    const saved = await OutcomeRequest.findOne({ delivery: record._id });
+    assert.equal(saved.status, "pending");
+    assert.equal(String(saved.requestedBy), String(users.donor._id));
+  });
+
+  test("the receiving coordinator requests a destination change", async () => {
+    const { pickup } = await makePickup();
+    await deliver(pickup);
+    await confirm(pickup, { received: 5, accepted: 3 });
+
+    const res = await requestChange(pickup, destination({ quantity: 2 }), users.coordinator);
+    assert.equal(res.status, 201, res.text);
+    const { data } = res.body;
+    assert.equal(data.type, "destination_change");
+    assert.equal(data.status, "pending");
+    assert.equal(data.destinationCoordinator.name, "Street Meals");
+    assert.equal(data.quantity, 2);
+    assert.equal(data.parts, null);
+
+    const record = await Delivery.findOne({ pickup: pickup._id });
+    assert.equal(record.quantities.redirected, 0, "the food hasn't moved yet");
+  });
+
+  test("only the right people request; strangers get 404 and admins don't request", async () => {
+    const { pickup } = await makePickup();
+    await deliver(pickup);
+    await confirm(pickup, { received: 5, accepted: 3 });
+
+    const asDonor = await requestChange(pickup, destination(), users.donor);
+    assert.equal(asDonor.status, 403, asDonor.text);
+    assert.equal(code(asDonor), "NOT_ALLOWED");
+    assert.match(errorMessage(asDonor), /coordinator who received/);
+
+    const asAdmin = await requestChange(pickup, correction(), users.admin);
+    assert.equal(asAdmin.status, 403, asAdmin.text);
+
+    for (const user of [users.otherCoordinator, users.outreach, users.otherDonor, users.collector]) {
+      assert.equal((await requestChange(pickup, correction(), user)).status, 404, user.name);
+    }
+    const unapproved = await api(
+      "POST",
+      `/api/pickups/${pickup._id}/outcome-requests`,
+      correction(),
+      actor(users.coordinator, { status: "pending" })
+    );
+    assert.equal(unapproved.status, 404);
+    assert.equal((await requestChange(pickup, correction(), null)).status, 401);
+
+    const own = await requestChange(pickup, correction({ parts: { accepted: 2 } }), users.coordinator);
+    assert.equal(own.status, 201, own.text);
+    assert.equal(await OutcomeRequest.countDocuments({}), 1);
+  });
+
+  test("one pending request of each type, and bad requests are refused", async () => {
+    const { pickup } = await makePickup();
+    await deliver(pickup);
+    await confirm(pickup, { received: 5, accepted: 4 });
+
+    assert.equal((await requestChange(pickup, correction({ parts: { accepted: 3 } }), users.donor)).status, 201);
+    const again = await requestChange(pickup, correction({ parts: { accepted: 2 } }), users.donor);
+    assert.equal(again.status, 409);
+    assert.equal(code(again), "REQUEST_PENDING");
+
+    assert.equal((await requestChange(pickup, destination(), users.coordinator)).status, 201);
+    const againDestination = await requestChange(pickup, destination({ quantity: 1 }), users.coordinator);
+    assert.equal(againDestination.status, 409);
+
+    const bad = [
+      [correction({ type: "refund" }), users.donor],
+      [correction({ reason: "  " }), users.donor],
+      [correction({ parts: { eaten: 1 } }), users.donor],
+      [correction({ parts: { accepted: 6 } }), users.donor],
+      [correction({ parts: {} }), users.donor],
+      [destination({ destinationCoordinator: String(users.coordinator._id) }), users.coordinator],
+      [destination({ destinationCoordinator: String(users.donor._id) }), users.coordinator],
+      [destination({ quantity: 2 }), users.coordinator],
+      [destination({ quantity: 1, parts: { accepted: 1 } }), users.coordinator]
+    ];
+    for (const [body, user] of bad) {
+      const res = await requestChange(pickup, body, user);
+      assert.equal(res.status, 400, `${JSON.stringify(body)}: ${res.text}`);
+      assert.equal(code(res), "VALIDATION_ERROR");
+    }
+    assert.equal(await OutcomeRequest.countDocuments({ status: "pending" }), 2, "only the two good requests");
+  });
+
+  test("the outcome offers request actions and names the other approved coordinators", async () => {
+    const { pickup } = await makePickup();
+    await deliver(pickup);
+    await confirm(pickup, { received: 5, accepted: 3 });
+
+    const asCoordinator = await outcomeOf(pickup, users.coordinator);
+    assert.equal(asCoordinator.status, 200, asCoordinator.text);
+    assert.equal(asCoordinator.body.data.actions.requestCorrection, true);
+    assert.equal(asCoordinator.body.data.actions.requestDestination, true);
+    assert.deepEqual(
+      asCoordinator.body.data.destinations.map((destination) => destination.name).sort(),
+      ["Other Orphanage", "Street Meals"]
+    );
+    assert.ok(asCoordinator.body.data.destinations.every((destination) => Object.keys(destination).sort().join(",") === "_id,name"));
+
+    const asDonor = await outcomeOf(pickup, users.donor);
+    assert.equal(asDonor.body.data.actions.requestCorrection, true);
+    assert.equal(asDonor.body.data.actions.requestDestination, false);
+    assert.deepEqual(asDonor.body.data.destinations, []);
+
+    const asAdmin = await outcomeOf(pickup, users.admin);
+    assert.equal(asAdmin.body.data.actions.requestCorrection, false);
+    assert.equal(asAdmin.body.data.actions.requestDestination, false);
+    assert.deepEqual(asAdmin.body.data.destinations, []);
+
+    // Nothing left to move: no destination request is offered.
+    assert.equal((await dispose(pickup, { quantity: 2, reason: "spoiled" })).status, 201);
+    const noneLeft = await outcomeOf(pickup, users.coordinator);
+    assert.equal(noneLeft.status, 200, noneLeft.text);
+    assert.equal(noneLeft.body.data.actions.requestDestination, false);
+    assert.deepEqual(noneLeft.body.data.destinations, []);
+    assert.equal(noneLeft.body.data.actions.requestCorrection, true);
+  });
+
+  test("the pickup's requests follow the outcome's access, and the admin list is admin-only", async () => {
+    const { pickup } = await makePickup();
+    await deliver(pickup);
+    await confirm(pickup, { received: 5, accepted: 3 });
+    await requestChange(pickup, correction({ parts: { accepted: 2 } }), users.donor);
+
+    for (const user of [users.donor, users.coordinator, users.admin]) {
+      const res = await pickupRequests(pickup, user);
+      assert.equal(res.status, 200, `${user.name}: ${res.text}`);
+      assert.equal(res.body.data.requests.length, 1);
+      assert.equal(res.body.data.requests[0].requestedBy.name, "Dana Donor");
+      assert.ok(!res.text.includes("@test.org"));
+    }
+    for (const user of [users.otherCoordinator, users.outreach, users.otherDonor, users.collector]) {
+      assert.equal((await pickupRequests(pickup, user)).status, 404, user.name);
+    }
+
+    const pending = await adminRequests("?status=pending");
+    assert.equal(pending.status, 200, pending.text);
+    assert.equal(pending.body.data.requests.length, 1);
+    assert.equal(pending.body.data.requests[0].delivery.foodName, "Chicken biryani");
+    assert.equal((await adminRequests("?status=approved")).body.data.requests.length, 0);
+    assert.equal((await adminRequests("", users.donor)).status, 403);
+    assert.equal((await adminRequests("", users.coordinator)).status, 403);
+    const badStatus = await adminRequests("?status=done");
+    assert.equal(badStatus.status, 400);
+    assert.equal(code(badStatus), "VALIDATION_ERROR");
+    assert.equal((await adminRequests("", null)).status, 401);
+  });
+
+  test("a pickup that isn't delivered can't take requests", async () => {
+    const { pickup } = await makePickup();
+    const res = await requestChange(pickup, correction(), users.donor);
+    assert.equal(res.status, 409);
+    assert.equal(code(res), "NOT_DELIVERED_YET");
+    assert.equal(await OutcomeRequest.countDocuments({}), 0);
+  });
+
+  test("an admin approves a correction, and only the named parts change", async () => {
+    const { pickup } = await makePickup();
+    await deliver(pickup);
+    await confirm(pickup, { received: 5, accepted: 4 });
+    const created = await requestChange(pickup, correction({ parts: { accepted: 3, disputed: 1 } }), users.donor);
+    assert.equal(created.status, 201, created.text);
+
+    const res = await decide(created.body.data, { decision: "approved", note: "Counted again with the kitchen." });
+    assert.equal(res.status, 200, res.text);
+    assert.match(res.body.message, /approved/);
+    assert.equal(res.body.data.status, "approved");
+    assert.equal(res.body.data.decision.by.name, "Ayesha Admin");
+    assert.equal(res.body.data.decision.note, "Counted again with the kitchen.");
+
+    const record = await Delivery.findOne({ pickup: pickup._id });
+    assert.equal(record.quantities.accepted, 3);
+    assert.equal(record.quantities.disputed, 1);
+    assert.equal(record.quantities.distributed, 0, "a part nobody named is left alone");
+    assert.equal(record.quantities.shortage, 0);
+    const event = record.outcomeLog.at(-1);
+    assert.equal(event.type, "correction");
+    assert.equal(event.actor.toString(), users.admin._id.toString());
+    assert.deepEqual(
+      [event.parts.accepted, event.parts.disputed, event.parts.shortage],
+      [3, 1, 0]
+    );
+    assert.deepEqual(await decisionMessages(users.donor), [
+      'Ayesha Admin approved a correction to "Chicken biryani": accepted 3 kg, disputed 1 kg. Note: Counted again with the kitchen.'
+    ]);
+  });
+
+  test("an approved destination change moves only remaining food and tells the new coordinator", async () => {
+    const { pickup } = await makePickup();
+    await deliver(pickup);
+    await confirm(pickup, { received: 5, accepted: 3 });
+    const created = await requestChange(pickup, destination({ quantity: 2 }), users.coordinator);
+    assert.equal(created.status, 201, created.text);
+
+    const res = await decide(created.body.data, { decision: "approved", note: "Street Meals can use it." });
+    assert.equal(res.status, 200, res.text);
+    const record = await Delivery.findOne({ pickup: pickup._id });
+    assert.equal(record.quantities.redirected, 2);
+    assert.equal(record.quantities.accepted, 3);
+    const event = record.outcomeLog.at(-1);
+    assert.equal(event.type, "redirected");
+    assert.equal(event.note, "Moved to Street Meals");
+    assert.deepEqual(await decisionMessages(users.coordinator), [
+      'Ayesha Admin approved moving 2 kg of "Chicken biryani" to Street Meals. Note: Street Meals can use it.'
+    ]);
+    assert.equal((await decisionMessages(users.donor)).length, 1, "the donor is told too");
+    assert.deepEqual(await destinationMessages(users.outreach), [
+      'Hope Orphanage is sending you 2 kg of "Chicken biryani". Note: Street Meals can use it.'
+    ]);
+  });
+
+  test("rejecting a request changes no food and keeps the note", async () => {
+    const { pickup } = await makePickup();
+    await deliver(pickup);
+    await confirm(pickup, { received: 5, accepted: 4 });
+    const created = await requestChange(pickup, correction({ parts: { accepted: 2 } }), users.donor);
+
+    const res = await decide(created.body.data, { decision: "rejected", note: "The original count was right." });
+    assert.equal(res.status, 200, res.text);
+    assert.equal(res.body.data.status, "rejected");
+    assert.equal(res.body.data.decision.note, "The original count was right.");
+    const record = await Delivery.findOne({ pickup: pickup._id });
+    assert.equal(record.quantities.accepted, 4);
+    assert.ok(!record.outcomeLog.some((event) => event.type === "correction"));
+    assert.equal(await OutcomeRequest.countDocuments({ status: "pending" }), 0);
+    assert.deepEqual(await decisionMessages(users.donor), [
+      'Ayesha Admin rejected a correction to "Chicken biryani": The original count was right.'
+    ]);
+  });
+
+  test("only an admin decides, the note is required, and a decision is final", async () => {
+    const { pickup } = await makePickup();
+    await deliver(pickup);
+    await confirm(pickup, { received: 5, accepted: 4 });
+    const created = await requestChange(pickup, correction(), users.donor);
+    const request = created.body.data;
+
+    for (const user of [users.donor, users.coordinator, users.outreach]) {
+      const res = await decide(request, { decision: "approved", note: "Fix it" }, user);
+      assert.equal(res.status, 403, `${user.name}: ${res.text}`);
+      assert.equal(code(res), "NOT_ALLOWED");
+    }
+    assert.equal((await decide(request, { decision: "approved", note: "Fix it" }, null)).status, 401);
+    assert.equal((await decide(new mongoose.Types.ObjectId(), { decision: "approved", note: "Fix it" })).status, 404);
+
+    for (const body of [
+      { decision: "approved" },
+      { decision: "maybe", note: "Fix it" },
+      { decision: "approved", note: "   " },
+      { decision: "approved", note: "Fix it", extra: true }
+    ]) {
+      const res = await decide(request, body);
+      assert.equal(res.status, 400, `${JSON.stringify(body)}: ${res.text}`);
+      assert.equal(code(res), "VALIDATION_ERROR");
+    }
+
+    assert.equal((await decide(request, { decision: "approved", note: "Fix it" })).status, 200);
+    const again = await decide(request, { decision: "rejected", note: "Changed my mind" });
+    assert.equal(again.status, 409);
+    assert.equal(code(again), "ALREADY_DECIDED");
+    assert.equal((await OutcomeRequest.findById(request._id)).status, "approved");
+  });
+
+  test("two admins deciding at once: one wins and the food moves once", async () => {
+    const { pickup } = await makePickup();
+    await deliver(pickup);
+    await confirm(pickup, { received: 5, accepted: 3 });
+    const created = await requestChange(pickup, destination({ quantity: 2 }), users.coordinator);
+
+    const both = await Promise.all([
+      decide(created.body.data, { decision: "approved", note: "First look" }),
+      decide(created.body.data, { decision: "approved", note: "Second look" })
+    ]);
+    assert.deepEqual(both.map((res) => res.status).sort(), [200, 409]);
+    const record = await Delivery.findOne({ pickup: pickup._id });
+    assert.equal(record.quantities.redirected, 2, "the amount is applied once");
+    assert.equal(record.outcomeLog.filter((event) => event.type === "redirected").length, 1);
+  });
+
+  test("safety-rejected food can't be moved, and the request waits again", async () => {
+    const { pickup } = await makePickup();
+    await deliver(pickup);
+    await confirm(pickup, { received: 5, accepted: 0, rejectedUnsafe: 3, safetyReason: "Sat out too long." });
+    const created = await requestChange(pickup, destination({ quantity: 2 }), users.coordinator);
+    assert.equal(created.status, 201, created.text);
+
+    // The two safe kilograms are thrown away before the admin decides.
+    assert.equal((await dispose(pickup, { quantity: 2, reason: "spoiled" })).status, 201);
+
+    const res = await decide(created.body.data, { decision: "approved", note: "Move the rest." });
+    assert.equal(res.status, 409);
+    assert.equal(code(res), "BALANCE_CHANGED");
+    const waiting = await OutcomeRequest.findById(created.body.data._id);
+    assert.equal(waiting.status, "pending");
+    assert.equal(waiting.decision, null);
+    const record = await Delivery.findOne({ pickup: pickup._id });
+    assert.equal(record.quantities.redirected, 0);
+
+    const rejected = await decide(created.body.data, { decision: "rejected", note: "No safe food is left to move." });
+    assert.equal(rejected.status, 200, rejected.text);
+    assert.equal(rejected.body.data.status, "rejected");
+    assert.deepEqual(await destinationMessages(users.outreach), [], "the new coordinator is never told");
+  });
+
+  test("a failed notification doesn't undo an approved correction", async () => {
+    const { pickup } = await makePickup();
+    await deliver(pickup);
+    await confirm(pickup, { received: 5, accepted: 4 });
+    const created = await requestChange(pickup, correction({ parts: { accepted: 3 } }), users.donor);
+
+    const realCreate = Notification.create;
+    const realError = console.error;
+    const logged = [];
+    Notification.create = async () => {
+      throw new Error("bell is down");
+    };
+    console.error = (...args) => logged.push(args.join(" "));
+    let res;
+    try {
+      res = await decide(created.body.data, { decision: "approved", note: "Recount" });
+    } finally {
+      Notification.create = realCreate;
+      console.error = realError;
+    }
+    assert.equal(res.status, 200, res.text);
+    assert.ok(logged.some((line) => line.includes("bell is down")), "the failure is logged");
+    const record = await Delivery.findOne({ pickup: pickup._id });
+    assert.equal(record.quantities.accepted, 3);
+    assert.equal((await OutcomeRequest.findById(created.body.data._id)).status, "approved");
   });
 });

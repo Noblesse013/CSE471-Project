@@ -310,6 +310,32 @@ async function addToParts(delivery, amounts, update = {}) {
   return { busy: true };
 }
 
+// #99 Sets parts to exact amounts, e.g. a correction { accepted: 14, disputed: 1 }. The update is
+// conditional in the same way as addToParts(): it saves only while the parts are still the ones that
+// were checked, so an approval can't overwrite a disposal or distribution recorded in between.
+// Returns { delivery }, { remaining } when the amounts don't fit, { problem } when the rule says no,
+// or { busy: true } when the record changed three times in a row.
+async function setParts(delivery, changes, update = {}) {
+  let current = delivery;
+  for (let attempt = 0; attempt < 3 && current; attempt += 1) {
+    const parts = partsOf(current.quantities);
+    const next = { ...parts, ...changes };
+    const problem = balanceProblem(current.deliveredQuantity, next);
+    if (problem) return { remaining: remainingOf(current.deliveredQuantity, parts), problem };
+
+    const $set = { ...update.$set };
+    for (const part of Object.keys(changes)) $set[`quantities.${part}`] = next[part];
+    const saved = await Delivery.findOneAndUpdate(
+      { _id: current._id, deliveredAt: { $ne: null }, ...samePartsFilter(parts) },
+      { ...update, $set },
+      { new: true, runValidators: true }
+    );
+    if (saved) return { delivery: saved };
+    current = await Delivery.findById(current._id);
+  }
+  return { busy: true };
+}
+
 // #99 Saves one street distribution: its totals, the amount added to `distributed`, and a log
 // entry, all in one conditional update (addToParts).
 function recordDistribution(delivery, distribution, actor) {
@@ -563,6 +589,7 @@ module.exports = {
   confirmArrival,
   readDistribution,
   addToParts,
+  setParts,
   recordDistribution,
   readDisposal,
   recordDisposal,

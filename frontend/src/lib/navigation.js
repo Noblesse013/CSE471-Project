@@ -78,6 +78,7 @@ export function navigationFor(user) {
       return {
         main: [
           { to: '/dashboard/admin', label: 'Dashboard' },
+          { to: '/admin/outcome-requests', label: 'Outcome requests' },
           { to: '/vendors', label: 'Vendors' },
           { to: '/history', label: 'History' },
         ],

@@ -3,7 +3,7 @@
 // like the pickup messages: a failure is logged and never undoes the action.
 const { notify } = require("./notify");
 const { amountText } = require("./units");
-const { outcomeOf } = require("./foodOutcome");
+const { outcomeOf, partsOf } = require("./foodOutcome");
 
 // 'Hope Orphanage confirmed your "Chicken biryani": accepted 15 of 20 kg, 3 kg disputed, 2 kg didn't arrive.'
 function arrivalMessage(delivery, coordinatorName) {
@@ -80,13 +80,86 @@ function notifyShortage(delivery, shortage, coordinator) {
   return tellDonor(delivery, () => shortageMessage(delivery, shortage, name));
 }
 
+// An admin's decision on a correction or a destination change (Round 6).
+
+const PART_NAMES = {
+  accepted: "accepted",
+  distributed: "handed out",
+  shortage: "didn't arrive",
+  rejectedUnsafe: "rejected as unsafe",
+  disputed: "disputed",
+  disposed: "thrown away",
+  redirected: "sent elsewhere"
+};
+
+const personId = (value) => (value && value._id ? value._id : value);
+const personName = (value, fallback) => (value && value.name) || fallback;
+
+// 'Ayesha Admin approved a correction to "Chicken biryani": accepted 3 kg, disputed 1 kg. Note: ...'
+function decisionMessage(request, delivery, adminName) {
+  const amount = (value) => amountText(value, delivery.unit);
+  const note = (request.decision && request.decision.note) || "";
+  if (request.type === "correction") {
+    if (request.status === "rejected") {
+      return `${adminName} rejected a correction to "${delivery.foodName}": ${note}`;
+    }
+    const parts = partsOf(request.parts);
+    const changed = Object.keys(PART_NAMES)
+      .filter((part) => parts[part] > 0)
+      .map((part) => `${PART_NAMES[part]} ${amount(parts[part])}`);
+    const what = changed.length > 0 ? changed.join(", ") : "the amounts were corrected";
+    return `${adminName} approved a correction to "${delivery.foodName}": ${what}. Note: ${note}`;
+  }
+  const destination = personName(request.destinationCoordinator, "another coordinator");
+  if (request.status === "rejected") {
+    return `${adminName} rejected moving ${amount(request.quantity)} of "${delivery.foodName}" to ${destination}: ${note}`;
+  }
+  return `${adminName} approved moving ${amount(request.quantity)} of "${delivery.foodName}" to ${destination}. Note: ${note}`;
+}
+
+// 'Hope Orphanage is sending you 2 kg of "Chicken biryani". Note: ...'
+function destinationMessage(request, delivery) {
+  const origin = personName(delivery.coordinator, "The receiving organization");
+  const note = (request.decision && request.decision.note) || "";
+  return `${origin} is sending you ${amountText(request.quantity, delivery.unit)} of "${delivery.foodName}". Note: ${note}`;
+}
+
+// One best-effort message to a person; a failure only logs.
+async function tellUser(userId, writeMessage) {
+  if (!userId) return;
+  try {
+    await notify(userId, writeMessage());
+  } catch (error) {
+    console.error("Couldn't send the outcome request notification:", error.message);
+  }
+}
+
+// The requester hears the decision; the donor hears it too when they are someone else.
+async function notifyRequestDecision(request, delivery) {
+  const adminName = personName(request.decision && request.decision.by, "An admin");
+  const write = () => decisionMessage(request, delivery, adminName);
+  const requester = personId(request.requestedBy);
+  const donor = personId(delivery.donor);
+  await tellUser(requester, write);
+  if (donor && String(donor) !== String(requester)) await tellUser(donor, write);
+}
+
+// The new coordinator is told only when the move is approved.
+function notifyDestination(request, delivery) {
+  return tellUser(personId(request.destinationCoordinator), () => destinationMessage(request, delivery));
+}
+
 module.exports = {
   arrivalMessage,
   distributionMessage,
   disposalMessage,
   shortageMessage,
+  decisionMessage,
+  destinationMessage,
   notifyArrivalConfirmed,
   notifyDistribution,
   notifyDisposal,
-  notifyShortage
+  notifyShortage,
+  notifyRequestDecision,
+  notifyDestination
 };

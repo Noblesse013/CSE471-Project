@@ -37,6 +37,7 @@ import RoleOnly from './components/RoleOnly.jsx'
 import HistoryOnly from './components/HistoryOnly.jsx'
 import AdminDashboardPage from './pages/AdminDashboardPage.jsx'
 import AdminReviewPage from './pages/AdminReviewPage.jsx'
+import OutcomeRequestsPage from './pages/OutcomeRequestsPage.jsx'
 import CollectorDashboardPage from './pages/CollectorDashboardPage.jsx'
 import ComingSoonPage from './pages/ComingSoonPage.jsx'
 import CollectorSetupPage from './pages/CollectorSetupPage.jsx'
@@ -96,6 +97,8 @@ export default function App() {
             <Route path="/vendor/packages/:packageId/edit" element={<VendorOnly><PackageEditorPage /></VendorOnly>} />
             {/* Verification (#20): admins review; coordinators upload their proof. */}
             <Route path="/admin/review/:id" element={<RoleOnly role="admin"><AdminReviewPage /></RoleOnly>} />
+            {/* Outcome requests (#99, Round 6): admins review corrections and destination changes. */}
+            <Route path="/admin/outcome-requests" element={<RoleOnly role="admin"><OutcomeRequestsPage /></RoleOnly>} />
             <Route path="/coordinator/proof" element={<RoleOnly role="coordinator"><CoordinatorProofPage /></RoleOnly>} />
             <Route path="/food/mine" element={<FoodPosterOnly><MyFoodListingsPage /></FoodPosterOnly>} />
             <Route path="/food/:id/edit" element={<FoodPosterOnly><EditFoodListingPage /></FoodPosterOnly>} />

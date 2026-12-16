@@ -5,11 +5,13 @@
 const mongoose = require("mongoose");
 const Pickup = require("../models/Pickup");
 const Delivery = require("../models/Delivery");
+const User = require("../models/User");
 const { ApiError } = require("../utils/apiResponse");
 const { FOOD_POSTER_ROLES } = require("../middleware/foodAccess");
 const { amountText } = require("../utils/units");
 const foodOutcome = require("../utils/foodOutcome");
 const outcomeNotify = require("../utils/outcomeNotify");
+const { mayRequest } = require("../utils/outcomeRequests");
 
 const sameId = (a, b) => Boolean(a) && Boolean(b) && String(a._id || a) === String(b._id || b);
 
@@ -51,11 +53,29 @@ const actionsFor = (user, delivery) => ({
   confirm: isReceivingOrphanage(user, delivery) && !alreadyConfirmed(delivery),
   distribute: isReceivingOutreach(user, delivery) && remainingOf(delivery) > 0,
   dispose: isReceivingCoordinator(user, delivery) && !needsConfirmationFirst(delivery) && remainingOf(delivery) > 0,
-  shortage: isReceivingCoordinator(user, delivery) && !needsConfirmationFirst(delivery) && remainingOf(delivery) > 0
+  shortage: isReceivingCoordinator(user, delivery) && !needsConfirmationFirst(delivery) && remainingOf(delivery) > 0,
+  requestCorrection: mayRequest(user, delivery, "correction"),
+  requestDestination: mayRequest(user, delivery, "destination_change") && remainingOf(delivery) > 0
 });
 
+// The other approved coordinators a destination change may name, names only. Empty for everyone
+// except the coordinator who received the food.
+async function destinationsFor(delivery) {
+  const current = delivery.coordinator && delivery.coordinator._id ? delivery.coordinator._id : delivery.coordinator;
+  return User.find({ role: "coordinator", status: "active", _id: { $ne: current } })
+    .select("name")
+    .sort({ name: 1 })
+    .lean();
+}
+
 async function outcomeFor(user, delivery) {
-  return { ...(await foodOutcome.outcomeView(delivery)), actions: actionsFor(user, delivery) };
+  const view = await foodOutcome.outcomeView(delivery);
+  const actions = actionsFor(user, delivery);
+  return {
+    ...view,
+    actions,
+    destinations: actions.requestDestination ? await destinationsFor(delivery) : []
+  };
 }
 
 // The delivery record of a delivered pickup this user may see. Someone else's pickup answers 404,
@@ -188,4 +208,14 @@ async function recordShortage(req, res) {
   });
 }
 
-module.exports = { getPickupOutcome, confirmArrival, recordDistribution, recordDisposal, recordShortage };
+module.exports = {
+  getPickupOutcome,
+  confirmArrival,
+  recordDistribution,
+  recordDisposal,
+  recordShortage,
+  // Shared with the request routes (#149): the same visibility and receiving-coordinator rules.
+  findVisibleOutcome,
+  isReceivingCoordinator,
+  remainingOf
+};
