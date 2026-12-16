@@ -54,6 +54,8 @@ Open `http://localhost:3000`. The available routes are `GET /` and `GET /users`.
 
 Accounts and login (`/api/auth/register`, `/login`, `/logout`, `/me`) are described in [docs/AUTH_API_GUIDE.md](docs/AUTH_API_GUIDE.md). Create an admin with `npm run create-admin`.
 
+Plans (`/api/plans`) and each user's subscription (`/api/subscriptions/me`) are described in [docs/PLANS_API_GUIDE.md](docs/PLANS_API_GUIDE.md).
+
 `npm run dev` uses Nodemon to restart the server automatically when files change.
 
 Run `npm run seed` after configuring MongoDB to insert the example users. Existing users are matched by email and skipped, so the command is safe to run more than once.
