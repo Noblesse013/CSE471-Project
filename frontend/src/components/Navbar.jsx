@@ -1,24 +1,54 @@
-import { useState } from 'react'
-import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/auth-context.js'
+import { initials, navigationFor } from '../lib/navigation.js'
 import { ROLE_LABELS } from '../lib/roles.js'
 import NotificationBell from './NotificationBell.jsx'
 
-// Vendors are for hosts planning events. Admins check them, and logged-out visitors can browse
-// before signing up. Donors, coordinators and vendors don't get the link (the page stays public).
-const SEES_VENDORS = ['host', 'admin']
-
-const linkClass = ({ isActive }) => `rounded-md px-2 py-2 text-sm font-medium sm:px-3 ${
+const linkClass = ({ isActive }) => `rounded-md px-3 py-2 text-sm font-medium ${
   isActive ? 'bg-emerald-50 text-emerald-800' : 'text-gray-700 hover:bg-gray-100'
 }`
+const mobileLinkClass = ({ isActive }) => `block rounded-md px-3 py-2 text-sm font-medium ${
+  isActive ? 'bg-emerald-50 text-emerald-800' : 'text-gray-700 hover:bg-gray-100'
+}`
+const menuItemClass = ({ isActive }) => `block px-4 py-2 text-sm ${
+  isActive ? 'bg-emerald-50 text-emerald-800' : 'text-gray-700 hover:bg-gray-50'
+}`
 
-// The site navbar, on every page. Logged out: Log in / Join. Logged in: dashboard, the pages
-// their role may use, their name and Log out (#8, #23).
+// The site navbar, on every page (#8, #23). Each role gets links to the pages it can use
+// (lib/navigation.js); the account menu under the user's name holds the rest and Log out.
+// On small screens the links fold into a menu button.
 export default function Navbar() {
   const { user, loading, logout } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
   const [leaving, setLeaving] = useState(false)
   const [error, setError] = useState('')
+  const [accountOpen, setAccountOpen] = useState(false)
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const accountRef = useRef(null)
+  const { main, account } = navigationFor(user)
+
+  // Close both menus after moving to another page.
+  const [lastPath, setLastPath] = useState(location.pathname)
+  if (lastPath !== location.pathname) {
+    setLastPath(location.pathname)
+    setAccountOpen(false)
+    setMobileOpen(false)
+  }
+
+  // Close the account menu on a click outside it, or on Escape.
+  useEffect(() => {
+    if (!accountOpen) return undefined
+    const onClick = (event) => { if (accountRef.current && !accountRef.current.contains(event.target)) setAccountOpen(false) }
+    const onKey = (event) => { if (event.key === 'Escape') setAccountOpen(false) }
+    document.addEventListener('mousedown', onClick)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onClick)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [accountOpen])
 
   async function handleLogout() {
     setLeaving(true)
@@ -32,41 +62,75 @@ export default function Navbar() {
       // Always reset, also after a successful log out: the navbar stays on screen, and the next
       // person to log in must get a working "Log out" button, not a stuck "Logging out…".
       setLeaving(false)
+      setAccountOpen(false)
+      setMobileOpen(false)
     }
   }
 
+  const roleLabel = user ? ROLE_LABELS[user.role] || user.role : ''
+
   return (
     <header className="sticky top-0 z-40 border-b border-gray-200 bg-white/95 backdrop-blur">
-      <nav aria-label="Main" className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-4 sm:gap-3">
-        <Link to="/" className="flex shrink-0 items-baseline gap-2">
-          <span className="font-serif text-xl font-bold text-gray-900 sm:text-2xl">Utshob</span>
-          <span className="hidden text-sm text-amber-700 sm:inline" lang="bn">উৎসব</span>
-        </Link>
+      <nav aria-label="Main" className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4">
+        <div className="flex min-w-0 items-center gap-6">
+          <Link to="/" className="flex shrink-0 items-baseline gap-2">
+            <span className="font-serif text-xl font-bold text-gray-900 sm:text-2xl">Utshob</span>
+            <span className="hidden text-sm text-amber-700 sm:inline" lang="bn">উৎসব</span>
+          </Link>
+          {!loading && (
+            <div className="hidden items-center gap-1 md:flex">
+              {main.map((item) => <NavLink key={item.to} to={item.to} className={linkClass}>{item.label}</NavLink>)}
+            </div>
+          )}
+        </div>
 
         {!loading && (
           <div className="flex items-center gap-1">
-            {(!user || SEES_VENDORS.includes(user.role)) && <NavLink to="/vendors" className={linkClass}>Find vendors</NavLink>}
             {user ? (
               <>
-                <NavLink to={`/dashboard/${user.role}`} className={linkClass}>Dashboard</NavLink>
                 <NotificationBell />
-                <span className="hidden px-2 text-sm text-gray-600 md:inline">
-                  {user.name}
-                  <span className="ml-1 text-xs text-gray-500">· {ROLE_LABELS[user.role] || user.role}</span>
-                </span>
-                {user.status === 'pending' && (
-                  <span className="hidden rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 lg:inline">
-                    Pending approval
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  disabled={leaving}
-                  className="rounded-md border border-gray-300 px-2 py-2 text-sm text-gray-800 hover:bg-gray-50 disabled:opacity-60 sm:px-3"
-                >
-                  {leaving ? 'Logging out…' : 'Log out'}
-                </button>
+                <div ref={accountRef} className="relative hidden md:block">
+                  <button
+                    type="button"
+                    onClick={() => setAccountOpen((open) => !open)}
+                    aria-expanded={accountOpen}
+                    aria-haspopup="menu"
+                    className="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-gray-100"
+                  >
+                    <span aria-hidden="true" className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-50 text-xs font-semibold text-emerald-800">
+                      {initials(user.name)}
+                    </span>
+                    <span className="hidden text-left leading-tight lg:block">
+                      <span className="block text-sm font-medium text-gray-900">{user.name}</span>
+                      <span className="block text-xs text-gray-500">{roleLabel}</span>
+                    </span>
+                    <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4 text-gray-500"><path d="M5.5 7.5 10 12l4.5-4.5" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                    <span className="sr-only">Account menu</span>
+                  </button>
+                  {accountOpen && (
+                    <div role="menu" className="absolute right-0 mt-2 w-60 overflow-hidden rounded-xl border border-gray-200 bg-white py-1 shadow-lg">
+                      <div className="border-b border-gray-100 px-4 py-3">
+                        <p className="truncate text-sm font-semibold text-gray-900">{user.name}</p>
+                        <p className="truncate text-xs text-gray-500">{user.email || roleLabel}</p>
+                        {user.status === 'pending' && (
+                          <span className="mt-2 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">Pending approval</span>
+                        )}
+                      </div>
+                      {account.map((item) => (
+                        <NavLink key={item.to} to={item.to} role="menuitem" className={menuItemClass}>{item.label}</NavLink>
+                      ))}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={handleLogout}
+                        disabled={leaving}
+                        className="block w-full border-t border-gray-100 px-4 py-2 text-left text-sm text-red-700 hover:bg-red-50 disabled:opacity-60"
+                      >
+                        {leaving ? 'Logging out…' : 'Log out'}
+                      </button>
+                    </div>
+                  )}
+                </div>
               </>
             ) : (
               <>
@@ -76,9 +140,53 @@ export default function Navbar() {
                 </Link>
               </>
             )}
+
+            {(user || main.length > 0) && (
+              <button
+                type="button"
+                onClick={() => setMobileOpen((open) => !open)}
+                aria-expanded={mobileOpen}
+                aria-controls="mobile-menu"
+                className="rounded-md p-2 text-gray-700 hover:bg-gray-100 md:hidden"
+              >
+                <span className="sr-only">{mobileOpen ? 'Close menu' : 'Open menu'}</span>
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-6 w-6">
+                  {mobileOpen
+                    ? <path d="M6 6l12 12M18 6 6 18" strokeLinecap="round" />
+                    : <path d="M4 7h16M4 12h16M4 17h16" strokeLinecap="round" />}
+                </svg>
+              </button>
+            )}
           </div>
         )}
       </nav>
+
+      {mobileOpen && !loading && (
+        <div id="mobile-menu" className="border-t border-gray-200 bg-white px-4 py-3 md:hidden">
+          {user && (
+            <div className="mb-2 flex items-center gap-3 px-3 py-2">
+              <span aria-hidden="true" className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-50 text-sm font-semibold text-emerald-800">{initials(user.name)}</span>
+              <span className="leading-tight">
+                <span className="block text-sm font-semibold text-gray-900">{user.name}</span>
+                <span className="block text-xs text-gray-500">{roleLabel}</span>
+              </span>
+            </div>
+          )}
+          <div className="space-y-1">
+            {[...main, ...account].map((item) => <NavLink key={item.to} to={item.to} className={mobileLinkClass}>{item.label}</NavLink>)}
+          </div>
+          {user && (
+            <button
+              type="button"
+              onClick={handleLogout}
+              disabled={leaving}
+              className="mt-2 block w-full rounded-md border-t border-gray-100 px-3 py-2 text-left text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-60"
+            >
+              {leaving ? 'Logging out…' : 'Log out'}
+            </button>
+          )}
+        </div>
+      )}
       {error && <p role="alert" className="bg-red-50 px-4 py-2 text-center text-sm text-red-700">{error}</p>}
     </header>
   )

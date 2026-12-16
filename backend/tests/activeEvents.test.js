@@ -91,21 +91,22 @@ beforeEach(async () => {
   await Promise.all([Event.deleteMany({}), AiRequest.deleteMany({})]);
 });
 
-describe("until the shared plan check (#76) is merged, everyone is on Starter", () => {
-  test("one active event; the second is refused with an upgrade message", async () => {
+describe("until the shared plan check (#76) is merged", () => {
+  test("active events aren't capped, so existing hosts can still create events", async () => {
     noSharedPlanCheck();
-    assert.equal((await create()).status, 201);
-    const res = await create(HOST, { title: "Second Party" });
-    assert.equal(res.status, 403);
-    assert.equal(code(res), "PLAN_LIMIT_REACHED");
-    assert.match(res.body.error.message, /Starter plan allows 1 active event\b/);
-    assert.match(res.body.error.message, /upgrade your plan/i);
-    assert.equal(await Event.countDocuments(), 1);
+    for (const title of ["First Party", "Second Party", "Third Party"]) {
+      assert.equal((await create(HOST, { title })).status, 201);
+    }
+    assert.equal(await Event.countDocuments({ owner: HOST._id }), 3);
+    const res = await api("GET", "/api/events/active-limit");
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.data, { used: 3, limit: null, plan: "starter", canCreate: true });
   });
 
-  test("planCheck reads Starter's limits and no benefits", async () => {
+  test("planCheck keeps Starter's AI request limit and no benefits", async () => {
     noSharedPlanCheck();
-    assert.deepEqual(await planCheck.checkLimit(HOST, "activeEvents", 0), { allowed: true, limit: 1, used: 0, plan: "starter" });
+    assert.deepEqual(await planCheck.checkLimit(HOST, "activeEvents", 0), { allowed: true, limit: null, used: 0, plan: "starter" });
+    assert.equal((await planCheck.checkLimit(HOST, "activeEvents", 99)).allowed, true);
     assert.equal((await planCheck.checkLimit(HOST, "budgetOptionsPerEvent")).limit, 1);
     assert.equal((await planCheck.checkLimit(HOST, "aiRequestsPerMonth", 10)).allowed, false);
     assert.equal(await planCheck.hasBenefit(HOST, "downloadableReports"), false);

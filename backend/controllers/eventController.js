@@ -459,7 +459,10 @@ async function editEvent(eventId, body, { note, user, planFor } = {}) {
     if (field === "menu") {
       const same = JSON.stringify(before.menu.map(({ name, category, portionPerGuest, unit, unitPrice, dietaryTags }) =>
         ({ name, category, portionPerGuest, unit, unitPrice: unitPrice || 0, dietaryTags }))) === JSON.stringify(value);
-      if (same) continue;
+      // An AI food plan is often the same portions for a new headcount (#72): that still changes
+      // foodPlan.headcount and the planned quantities, so the menu isn't a no-op.
+      const newHeadcount = planFor !== undefined && planFor !== event.foodPlan.headcount;
+      if (same && !newHeadcount) continue;
       // New menu is planned for the same headcount as the current plan, or the one asked for.
       const headcount = planFor ?? event.foodPlan.headcount ?? event.guestCount;
       event.menu = value.map((item) => ({ ...item, plannedQuantity: quantityFor(item, headcount) }));
