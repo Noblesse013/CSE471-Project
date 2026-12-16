@@ -1,11 +1,13 @@
 // Food outcomes (#99): what happened to food after it was delivered.
-// Read one delivered pickup's outcome, and let the orphanage that received it confirm what arrived.
+// Read one delivered pickup's outcome, let the orphanage that received it confirm what arrived, and
+// let the outreach group that received it record what it handed out in the street.
 // The rule and the record live in utils/foodOutcome.js.
 const mongoose = require("mongoose");
 const Pickup = require("../models/Pickup");
 const Delivery = require("../models/Delivery");
 const { ApiError } = require("../utils/apiResponse");
 const { FOOD_POSTER_ROLES } = require("../middleware/foodAccess");
+const { amountText } = require("../utils/units");
 const foodOutcome = require("../utils/foodOutcome");
 const outcomeNotify = require("../utils/outcomeNotify");
 
@@ -23,18 +25,24 @@ async function canSeeOutcome(user, pickup, delivery) {
   return false;
 }
 
-// Only the approved orphanage coordinator who received the food confirms what arrived. Street
-// outreach groups record what they handed out instead.
-function isReceivingOrphanage(user, delivery) {
-  return user.role === "coordinator" && user.status === "active"
-    && sameId(delivery.coordinator, user._id) && delivery.coordinatorType === "orphanage";
-}
+// The approved coordinator who received the food, when their organisation is of this type.
+const isReceiving = (user, delivery, coordinatorType) => user.role === "coordinator" && user.status === "active"
+  && sameId(delivery.coordinator, user._id) && delivery.coordinatorType === coordinatorType;
+
+// Only the orphanage that received the food confirms what arrived, and only the street outreach
+// group that received it records what it handed out.
+const isReceivingOrphanage = (user, delivery) => isReceiving(user, delivery, "orphanage");
+const isReceivingOutreach = (user, delivery) => isReceiving(user, delivery, "outreach");
 
 // An Assignment 03 receipt counts too: it is the same confirmation, recorded by an admin.
 const alreadyConfirmed = (delivery) => Boolean(delivery.confirmation || delivery.receipt);
+const remainingOf = (delivery) => foodOutcome.remainingOf(delivery.deliveredQuantity, delivery.quantities);
 
 // What this user can do next, so the screen only offers what the server allows.
-const actionsFor = (user, delivery) => ({ confirm: isReceivingOrphanage(user, delivery) && !alreadyConfirmed(delivery) });
+const actionsFor = (user, delivery) => ({
+  confirm: isReceivingOrphanage(user, delivery) && !alreadyConfirmed(delivery),
+  distribute: isReceivingOutreach(user, delivery) && remainingOf(delivery) > 0
+});
 
 async function outcomeFor(user, delivery) {
   return { ...(await foodOutcome.outcomeView(delivery)), actions: actionsFor(user, delivery) };
@@ -89,4 +97,32 @@ async function confirmArrival(req, res) {
   });
 }
 
-module.exports = { getPickupOutcome, confirmArrival };
+const notEnoughLeft = (remaining, unit) =>
+  new ApiError(409, "NOT_ENOUGH_LEFT", `Only ${amountText(remaining, unit)} is left to record.`);
+
+// POST /api/pickups/:id/outcome/distributions
+//   body: { quantity, peopleServed, area, distributedOn }
+// The street outreach group that received the food records what it handed out: totals only, one
+// entry each time, until nothing remains. Nothing about the people served is taken, so any other
+// field is refused. The amounts are checked against what remains as they are saved.
+async function recordDistribution(req, res) {
+  const delivery = await findVisibleOutcome(req);
+  if (!isReceivingOutreach(req.user, delivery)) {
+    throw new ApiError(403, "NOT_ALLOWED", "Only the outreach group that received this food can record what it handed out.");
+  }
+  if (remainingOf(delivery) === 0) throw new ApiError(409, "NOTHING_LEFT", "All of this food is already recorded.");
+  const { error, distribution } = foodOutcome.readDistribution(req.body, { unit: delivery.unit, deliveredAt: delivery.deliveredAt });
+  if (error) throw new ApiError(400, "VALIDATION_ERROR", error);
+
+  const saved = await foodOutcome.recordDistribution(delivery, distribution, req.user);
+  if (saved.busy) throw new ApiError(409, "TRY_AGAIN", "Someone changed this food's outcome at the same moment. Try again.");
+  if (!saved.delivery) throw notEnoughLeft(saved.remaining, delivery.unit);
+  await outcomeNotify.notifyDistribution(saved.delivery, distribution, req.user);
+  res.status(201).json({
+    success: true,
+    message: saved.delivery.donor ? "Distribution saved. We've let the donor know." : "Distribution saved.",
+    data: await outcomeFor(req.user, saved.delivery)
+  });
+}
+
+module.exports = { getPickupOutcome, confirmArrival, recordDistribution };

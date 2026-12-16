@@ -43,6 +43,9 @@ export function outcomeHeadline(outcome, amount = String) {
   if (outcome.category === 'orphanage') {
     return { tone: 'amber', title: 'Not confirmed yet', text: `${receiver} hasn't recorded how much arrived and was accepted.` }
   }
+  if (outcome.category === 'street' && outcome.actions && outcome.actions.distribute) {
+    return { tone: 'amber', title: 'No distribution recorded yet', text: 'Record each time you hand out this food: how much, to about how many people, and where.' }
+  }
   if (outcome.category === 'street') {
     return { tone: 'amber', title: 'No distribution recorded yet', text: `${receiver} hasn't recorded how much was handed out.` }
   }
@@ -152,4 +155,87 @@ export function confirmationDetails(outcome, amount = String) {
   }
   if (confirmation.note) rows.push({ key: 'note', label: 'Note', text: confirmation.note })
   return rows
+}
+
+// Street distribution by an outreach group: totals only, one entry each time food is handed out.
+
+const HOUR_MS = 60 * 60 * 1000
+const MAX_PEOPLE = 10000
+// A phone number (9 or more digits, maybe split by spaces or dashes) or an email address.
+const CONTACT_DETAILS = /(?:\d[\s-]?){9,}|\S+@\S+\.\S+/
+
+// The Dhaka day of a moment, "YYYY-MM-DD" (Bangladesh is UTC+6 all year), like the backend.
+export const dhakaDay = (date) => new Date(new Date(date).getTime() + 6 * HOUR_MS).toISOString().slice(0, 10)
+
+// "2026-12-12" -> "12 Dec 2026"
+export const dayLabel = (day) => new Date(`${day}T00:00:00+06:00`)
+  .toLocaleDateString('en-GB', { timeZone: 'Asia/Dhaka', day: 'numeric', month: 'short', year: 'numeric' })
+
+// "about 40 people", "about 1 person"
+export const peopleText = (count) => `about ${count} ${count === 1 ? 'person' : 'people'}`
+
+const blank = (value) => value === undefined || value === null || String(value).trim() === ''
+
+// Why "Record distribution" can't be saved yet ('' when it can), checked like the backend does.
+// `remaining` is what is left to record; `decimals` says whether the unit takes decimals;
+// `deliveredOn` and `today` are the first and last day allowed; `amount` writes a number with its unit.
+export function distributionProblem(form, { remaining, decimals, deliveredOn, today, amount = String }) {
+  if (blank(form.quantity)) return 'Enter how much you handed out.'
+  const quantity = Number(form.quantity)
+  if (!Number.isFinite(quantity) || quantity <= 0) return 'How much you handed out must be a number more than 0.'
+  if (!decimals && !Number.isInteger(quantity)) return 'How much you handed out must be a whole number.'
+  if (round(quantity) > remaining) return `Only ${amount(remaining)} is left to record.`
+  if (blank(form.peopleServed)) return 'Enter about how many people you gave food to.'
+  const people = Number(form.peopleServed)
+  if (!Number.isInteger(people) || people < 1 || people > MAX_PEOPLE) {
+    return 'About how many people must be a whole number from 1 to 10,000.'
+  }
+  const area = textOf(form.area)
+  if (!area) return 'Enter the area where you handed it out.'
+  if (area.length > 100) return 'Keep the area to 100 characters.'
+  if (CONTACT_DETAILS.test(area)) return 'Leave phone numbers and email addresses out of the area: only totals are recorded.'
+  if (!form.distributedOn) return 'Choose the day you handed it out.'
+  if (form.distributedOn > today) return 'The date can\'t be in the future.'
+  if (form.distributedOn < deliveredOn) return `The date can't be before the food was delivered on ${dayLabel(deliveredOn)}.`
+  return ''
+}
+
+// The body for POST /api/pickups/:id/outcome/distributions: the four totals and nothing else.
+export function distributionBody(form) {
+  return {
+    quantity: Number(form.quantity),
+    peopleServed: Number(form.peopleServed),
+    area: textOf(form.area),
+    distributedOn: form.distributedOn,
+  }
+}
+
+// The running total the form shows: this entry, then the totals once it is saved, e.g.
+// { entry: '8 kg to about 40 people in Kamalapur station.',
+//   total: 'In total: 15 of 20 kg handed out, to about 70 people.', left: '5 kg left to record.' }
+// null until the amount and the people add up.
+export function distributionSummary(form, outcome, amount = String) {
+  const quantity = Number(form.quantity)
+  const people = Number(form.peopleServed)
+  if (!(quantity > 0) || round(quantity) > outcome.remaining || !Number.isInteger(people) || people < 1) return null
+  const area = textOf(form.area)
+  const handedOut = round(((outcome.parts && outcome.parts.distributed) || 0) + quantity)
+  const left = round(outcome.remaining - quantity)
+  const share = handedOut === outcome.delivered ? `all ${amount(outcome.delivered)}` : `${handedOut} of ${amount(outcome.delivered)}`
+  return {
+    entry: `${amount(round(quantity))} to ${peopleText(people)}${area ? ` in ${area}` : ''}.`,
+    total: `In total: ${share} handed out, to ${peopleText((outcome.peopleServed || 0) + people)}.`,
+    left: left > 0 ? `${amount(left)} left to record.` : 'Nothing left to record.',
+  }
+}
+
+// What the outreach group handed out, as rows for the card (oldest day first, as the API sends them).
+export function distributionRows(outcome, amount = String) {
+  return ((outcome && outcome.distributions) || []).map((entry) => ({
+    key: entry._id,
+    day: dayLabel(entry.distributedOn),
+    area: entry.area,
+    amount: amount(entry.quantity),
+    people: peopleText(entry.peopleServed),
+  }))
 }
