@@ -25,3 +25,18 @@
   .home-fade { animation: none; }
   .home-reveal { opacity: 1; transform: none; transition: none; }
 }
+
+/* The invitation card's border: a small repeating alpona-like pattern (dots and petals). */
+.home-alpona {
+  background-color: #b45309;
+  background-image:
+    radial-gradient(circle at 50% 50%, #fffdf9 0 2.5px, transparent 3px),
+    radial-gradient(ellipse 5px 9px at 50% 0%, #f5c48a 0 100%, transparent 100%),
+    radial-gradient(ellipse 5px 9px at 50% 100%, #f5c48a 0 100%, transparent 100%),
+    radial-gradient(ellipse 9px 5px at 0% 50%, #f5c48a 0 100%, transparent 100%),
+    radial-gradient(ellipse 9px 5px at 100% 50%, #f5c48a 0 100%, transparent 100%);
+  background-size: 28px 28px;
+}
+
+/* The FAQ uses its own + sign, so hide the browser's triangle. */
+.home-faq summary::-webkit-details-marker { display: none; }

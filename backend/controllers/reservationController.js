@@ -26,9 +26,15 @@ const { fail, requireObjectBody, rejectUnknownFields, readNumber, readString, re
 const { toPublic: listingToPublic } = require("./foodListingController");
 const { toPublic: requestToPublic, findOwnRequest } = require("./foodRequestController");
 const { pickupSummary } = require("./pickupController");
+const {
+  holdOnRequest,
+  releaseOnRequest,
+  takeFromListing,
+  returnToListing,
+  releaseReservationStock
+} = require("../utils/reservationStock");
 
 const MAX_QUANTITY = 10000;
-const round = (expression) => ({ $round: [expression, 6] });
 
 function toPublic(reservation) {
   return {
@@ -61,89 +67,6 @@ async function tellDonor(donorId, coordinatorName, message) {
   } catch (error) {
     console.error("Couldn't notify the donor:", error.message);
   }
-}
-
-// ---------- the single-step updates ----------
-
-// 1. Adds `amount` (request's unit) to what's reserved for the request, only if it still needs that much.
-function holdOnRequest(request, amount, now) {
-  return FoodRequest.findOneAndUpdate(
-    {
-      _id: request._id,
-      coordinator: request.coordinator,
-      status: { $in: FoodRequest.OPEN_STATUSES },
-      deadline: { $gt: now },
-      $expr: { $lte: [{ $add: [{ $ifNull: ["$reservedQuantity", 0] }, amount] }, { $add: ["$quantity", 1e-9] }] }
-    },
-    [
-      { $set: { reservedQuantity: round({ $add: [{ $ifNull: ["$reservedQuantity", 0] }, amount] }), status: "matched" } },
-      { $set: { __v: { $add: [{ $ifNull: ["$__v", 0] }, 1] } } }
-    ],
-    { new: true }
-  );
-}
-
-// Gives `amount` back to the request. Back to "pending" once nothing is reserved for it.
-function releaseOnRequest(requestId, amount) {
-  return FoodRequest.findOneAndUpdate(
-    { _id: requestId },
-    [
-      { $set: { reservedQuantity: round({ $max: [{ $subtract: [{ $ifNull: ["$reservedQuantity", 0] }, amount] }, 0] }) } },
-      {
-        $set: {
-          status: { $cond: [{ $and: [{ $eq: ["$status", "matched"] }, { $lte: ["$reservedQuantity", 0] }] }, "pending", "$status"] },
-          __v: { $add: [{ $ifNull: ["$__v", 0] }, 1] }
-        }
-      }
-    ],
-    { new: true }
-  );
-}
-
-// 2. Takes `quantity` (post's unit) off the post, only if that much is still there and it's open.
-function takeFromListing(listingId, quantity, now) {
-  return FoodListing.findOneAndUpdate(
-    {
-      _id: listingId,
-      status: { $in: FoodListing.ACTIVE_STATUSES },
-      pickupEnd: { $gt: now },
-      remainingQuantity: { $gte: quantity }
-    },
-    [
-      { $set: { remainingQuantity: round({ $max: [{ $subtract: ["$remainingQuantity", quantity] }, 0] }) } },
-      {
-        $set: {
-          status: { $cond: [{ $lte: ["$remainingQuantity", 0] }, "reserved", "partially_reserved"] },
-          // The donor's edit (#24) checks __v, so an edit read before this reservation can't overwrite it.
-          __v: { $add: [{ $ifNull: ["$__v", 0] }, 1] }
-        }
-      }
-    ],
-    { new: true }
-  );
-}
-
-// Gives `quantity` back to the post (never above its total). Back to "open" once nothing is reserved.
-function returnToListing(listingId, quantity) {
-  return FoodListing.findOneAndUpdate(
-    { _id: listingId },
-    [
-      { $set: { remainingQuantity: round({ $min: [{ $add: ["$remainingQuantity", quantity] }, "$quantity"] }) } },
-      {
-        $set: {
-          status: {
-            $cond: [
-              { $in: ["$status", ["reserved", "partially_reserved"]] },
-              { $cond: [{ $gte: ["$remainingQuantity", "$quantity"] }, "open", "partially_reserved"] },
-              "$status"
-            ]
-          },
-          __v: { $add: [{ $ifNull: ["$__v", 0] }, 1] }
-        }
-      }
-    ],
-    { new: true }
-  );
 }
 
 // ---------- the routes ----------
@@ -269,10 +192,7 @@ async function cancelReservation(req, res) {
     throw new ApiError(409, `RESERVATION_${existing.status.toUpperCase()}`, `This reservation is already ${existing.status}.`);
   }
 
-  const [listing, request] = await Promise.all([
-    returnToListing(reservation.listing, reservation.quantity),
-    releaseOnRequest(reservation.request, reservation.requestQuantity)
-  ]);
+  const { listing, request } = await releaseReservationStock(reservation, { now });
   if (listing) {
     await tellDonor(listing.donor, req.user.name, (who) =>
       `${who} cancelled their reservation of ${amountText(reservation.quantity, reservation.unit)} of your "${listing.title}". `
