@@ -6,6 +6,7 @@ import { OverviewCards, RecentActivity } from '../components/AdminOverview.jsx'
 import {
   DashboardPage, FilterSelect, ListPanel, Notice, PanelEmpty, PanelNote, Row, RowActions, RowList, StatTiles,
 } from '../components/Dashboard.jsx'
+import ExchangeRateBox from '../components/ExchangeRateBox.jsx'
 import LoadError from '../components/LoadError.jsx'
 import { api } from '../lib/api.js'
 import { formatDhaka } from '../lib/events.js'
@@ -162,6 +163,8 @@ export default function AdminDashboardPage() {
           </RowList>
         )}
       </ListPanel>
+
+      <ExchangeRateBox />
 
       {/* 3. Who uses the platform, and the detailed counts. */}
       {overview && (
