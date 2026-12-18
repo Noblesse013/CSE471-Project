@@ -6,11 +6,14 @@ import {
   DashboardPage, FilterSelect, ListPanel, Notice, PanelEmpty, PanelError, PanelNote, PRIMARY_BUTTON, SECONDARY_BUTTON,
 } from '../components/Dashboard.jsx'
 import ActiveEventLimit from '../components/ActiveEventLimit.jsx'
+import { EventAlerts } from '../components/EventInsights.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
 import { dayWord, daysAway, hostBento } from '../lib/dashboards.js'
+import { hostAlerts } from '../lib/eventInsights.js'
 import { EVENT_TYPE_LABELS, formatDhaka } from '../lib/events.js'
 import { UPGRADE_PATH, useActiveEventLimit } from '../lib/plans.js'
+import { useNow } from '../lib/useNow.js'
 
 // Each filter picks events by when they are or by status.
 const GROUPS = {
@@ -49,6 +52,8 @@ export default function MyEventsPage() {
   const [loadError, setLoadError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [filter, setFilter] = useState('all')
+  const [spentByEvent, setSpentByEvent] = useState({})
+  const now = useNow()
   // "2 of 3 active events" (#70). At the limit, the Create button becomes an Upgrade link.
   const activeLimit = useActiveEventLimit()
   const atLimit = Boolean(activeLimit && !activeLimit.canCreate)
@@ -70,7 +75,21 @@ export default function MyEventsPage() {
     return () => { active = false }
   }, [attempt])
 
+  useEffect(() => {
+    if (!events) return
+    let active = true
+    const tracked = events.filter((event) => event.when === 'upcoming' && event.status !== 'cancelled' && event.status !== 'completed')
+    Promise.all(tracked.map((event) => api(`/api/events/${event._id}/expenses`).then(
+      ({ budget }) => [event._id, budget && typeof budget.spent === 'number' ? budget.spent : null],
+      () => [event._id, null],
+    ))).then((pairs) => {
+      if (active) setSpentByEvent(Object.fromEntries(pairs))
+    })
+    return () => { active = false }
+  }, [events])
+
   const bento = events ? hostBento(events) : null
+  const alerts = events ? hostAlerts(events, { spentByEvent, now }) : []
   const lastCompleted = (events || []).find((event) => event.status === 'completed')
   const shown = (events || []).filter((event) => filter === 'all' || GROUPS[filter](event))
 
@@ -92,6 +111,7 @@ export default function MyEventsPage() {
     >
       <Notice>{notice}</Notice>
       <ActiveEventLimit limit={activeLimit} className="mt-6" />
+      <EventAlerts alerts={alerts} />
 
       <BentoGrid label="Your events at a glance">
         <NextEvent bento={bento} />

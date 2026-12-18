@@ -31,7 +31,7 @@ function Money({ amount }) {
   return <>{formatTaka(amount)}</>
 }
 
-export default function EventFinance({ event }) {
+export default function EventFinance({ event, onFinancesChanged }) {
   // Expenses and contributions can change the balances, so bump this to refetch them.
   const [refreshKey, setRefreshKey] = useState(0)
   const readOnly = event.status === 'cancelled'
@@ -49,7 +49,14 @@ export default function EventFinance({ event }) {
         </p>
       )}
 
-      <ExpensesPanel event={event} readOnly={readOnly} onChanged={() => setRefreshKey((key) => key + 1)} />
+      <ExpensesPanel
+        event={event}
+        readOnly={readOnly}
+        onChanged={() => {
+          setRefreshKey((key) => key + 1)
+          if (onFinancesChanged) onFinancesChanged()
+        }}
+      />
       <BalancesPanel event={event} refreshKey={refreshKey} />
       <ContributionsPanel event={event} readOnly={readOnly} onChanged={() => setRefreshKey((key) => key + 1)} />
     </section>
