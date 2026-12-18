@@ -1,6 +1,8 @@
 // Bookings (#101). These lists must match backend/models/Booking.js. The server is the source of
 // truth; these helpers only decide which buttons to show and word the history timeline.
 
+import { formatTaka } from './events.js'
+
 export const MAX_NOTE = 1000
 
 // UI STYLE: badge colours and labels for each booking status.
@@ -24,6 +26,7 @@ export const BOOKING_HISTORY_LABELS = {
   declined: 'Declined',
   cancelled: 'Cancelled',
   completed: 'Marked completed',
+  deposit_paid: 'Deposit paid',
 }
 
 // Which buttons a host or vendor gets for this booking on this day (the server checks again).
@@ -48,4 +51,13 @@ export function reasonError(reason) {
   if (!text) return 'Please give a reason.'
   if (text.length > MAX_NOTE) return `At most ${MAX_NOTE} characters.`
   return null
+}
+
+// True when the host can still pay the deposit (an active booking without one).
+export const canPayDeposit = (booking, role) => role === 'host' && ['pending', 'confirmed'].includes(booking.status) && !booking.deposit && booking.depositDue > 0
+
+// "Paid ৳17,000 · ৳68,000 due later" once paid, or "৳17,000 to pay" before.
+export function depositText(booking) {
+  if (booking.deposit) return `Paid ${formatTaka(booking.deposit.amountBdt)} · ${formatTaka(booking.deposit.balanceDue)} due later`
+  return `${formatTaka(booking.depositDue)} to pay`
 }
