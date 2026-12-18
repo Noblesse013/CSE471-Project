@@ -107,7 +107,7 @@ export default function ConfirmArrivalForm({ pickupId, outcome, unitName, decima
         <input type="text" value={form.note} onChange={change('note')} maxLength={500} className={INPUT} />
       </label>
       {summary && (
-        <NoteBox tone={amounts.undecided > 0 ? 'amber' : 'green'} title="What will be recorded">
+        <NoteBox tone={amounts.undecided > 0 ? 'amber' : 'green'}>
           {summary}{amounts.undecided > 0 ? ' What isn’t decided yet stays as still to record.' : ''}
         </NoteBox>
       )}

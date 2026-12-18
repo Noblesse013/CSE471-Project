@@ -55,6 +55,9 @@ import FoodOutcomePage from './pages/FoodOutcomePage.jsx'
 import HostQuotationsPage from './pages/HostQuotationsPage.jsx'
 import RequestQuotationPage from './pages/RequestQuotationPage.jsx'
 import VendorQuotationsPage from './pages/VendorQuotationsPage.jsx'
+import HostBookingsPage from './pages/HostBookingsPage.jsx'
+import BookingDetailsPage from './pages/BookingDetailsPage.jsx'
+import VendorBookingsPage from './pages/VendorBookingsPage.jsx'
 
 // Add each page here. Keep one file per page in src/pages/.
 export default function App() {
@@ -110,6 +113,10 @@ export default function App() {
             <Route path="/quotations" element={<HostOnly><HostQuotationsPage /></HostOnly>} />
             <Route path="/quotations/new" element={<HostOnly><RequestQuotationPage /></HostOnly>} />
             <Route path="/vendor/quotations" element={<VendorOnly><VendorQuotationsPage /></VendorOnly>} />
+            {/* Bookings (#101): hosts and vendors see their own; the server answers 404 for anyone else's. */}
+            <Route path="/bookings" element={<HostOnly><HostBookingsPage /></HostOnly>} />
+            <Route path="/bookings/:id" element={<RoleOnly><BookingDetailsPage /></RoleOnly>} />
+            <Route path="/vendor/bookings" element={<VendorOnly><VendorBookingsPage /></VendorOnly>} />
             {/* Verification (#20): admins review; coordinators upload their proof. */}
             <Route path="/admin/review/:id" element={<RoleOnly role="admin"><AdminReviewPage /></RoleOnly>} />
             {/* Outcome requests (#99, Round 6): admins review corrections and destination changes. */}

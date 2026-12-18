@@ -23,6 +23,7 @@ export function navigationFor(user) {
         ],
         account: [
           { to: '/quotations', label: 'Quotations' },
+          { to: '/bookings', label: 'Bookings' },
           { to: '/plans', label: 'Plans' },
           { to: '/history', label: 'Food history' },
           telegram,
@@ -38,6 +39,7 @@ export function navigationFor(user) {
         ],
         account: [
           { to: '/vendor/quotations', label: 'Quotation requests' },
+          { to: '/vendor/bookings', label: 'Bookings' },
           { to: '/vendor/documents', label: 'Business documents' },
           telegram,
         ],

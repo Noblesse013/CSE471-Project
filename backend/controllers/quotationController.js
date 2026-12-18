@@ -10,6 +10,7 @@ const { ApiError } = require("../utils/apiResponse");
 const { isBookable } = require("../middleware/providerAccess");
 const { isAvailable, isValidDateString, todayInDhaka } = require("../utils/availability");
 const { packageTotal } = require("../utils/packagePrice");
+const { attachBookedSlots } = require("../utils/bookings");
 const {
   requireObjectBody, rejectUnknownFields, readString, readNumber, readEnum, readStringArray, readQueryEnum, canManageEvent, fail
 } = require("../utils/eventHelpers");
@@ -105,6 +106,7 @@ async function createQuotation(req, res) {
   if ((minGuests && guestCount < minGuests) || (maxGuests && guestCount > maxGuests)) {
     throw new ApiError(409, "GUESTS_OUT_OF_RANGE", `This vendor takes ${minGuests || 1} to ${maxGuests || "any number of"} guests.`);
   }
+  await attachBookedSlots(provider, { date }); // a booked day and shift can't be quoted (#101)
   if (!isAvailable(provider, date, shift)) throw new ApiError(409, "PROVIDER_NOT_AVAILABLE", "This vendor isn't available on that day and shift.");
 
   let pkg = { id: null };
