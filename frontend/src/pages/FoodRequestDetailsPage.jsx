@@ -150,7 +150,6 @@ export default function FoodRequestDetailsPage() {
               },
             ]}
           >
-            {pending && <NoteBox tone="amber" title="Still editable">You can edit or cancel this request until food is reserved for it.</NoteBox>}
             {request.status === 'matched' && (
               <NoteBox title="Food reserved">The request is locked while food is held for it. Cancel the reservations to edit it.</NoteBox>
             )}
