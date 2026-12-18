@@ -83,7 +83,7 @@ async function getStatus(req, res) {
     data: {
       linked: Boolean(user.telegramChatId),
       reminders: Boolean(user.telegramChatId && user.telegramReminders),
-      canUseReminders: hasTelegramReminders(user),
+      canUseReminders: await hasTelegramReminders(user),
       linkedAt: user.telegramLinkedAt || null,
       botUsername: botUsername() || null
     }
@@ -129,7 +129,7 @@ async function setReminders(req, res) {
   if (!user.telegramChatId) {
     throw new ApiError(409, "TELEGRAM_NOT_LINKED", "Link Telegram before turning reminders on.");
   }
-  if (enabled && !hasTelegramReminders(user)) {
+  if (enabled && !(await hasTelegramReminders(user))) {
     throw new ApiError(
       403,
       "PLAN_LIMIT_REACHED",
@@ -173,7 +173,7 @@ async function handleStart(chatId, code) {
     return;
   }
 
-  const reminders = hasTelegramReminders(user);
+  const reminders = await hasTelegramReminders(user);
   user.telegramChatId = chatIdText;
   user.telegramReminders = reminders;
   user.telegramLinkedAt = new Date();
@@ -227,7 +227,7 @@ async function handleStatus(chatId) {
   }
 
   let reminders;
-  if (!hasTelegramReminders(user)) {
+  if (!(await hasTelegramReminders(user))) {
     reminders = "🔕 Reminders: off. Telegram reminders need a paid plan for hosts.";
   } else if (user.telegramReminders) {
     reminders = "🔔 Reminders: on. I'll message you about your pickups. Send /stop to pause.";
@@ -253,7 +253,7 @@ async function linkedUser(chatId) {
 }
 
 async function handleResume(chatId, user) {
-  if (!hasTelegramReminders(user)) return sendMessage(chatId, RESUME_NEEDS_PLAN);
+  if (!(await hasTelegramReminders(user))) return sendMessage(chatId, RESUME_NEEDS_PLAN);
   if (user.telegramReminders) return sendMessage(chatId, ALREADY_ON);
   user.telegramReminders = true;
   await user.save();
