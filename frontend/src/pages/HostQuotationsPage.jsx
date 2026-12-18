@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useLocation, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import LoadError from '../components/LoadError.jsx'
 import QuotationHistory from '../components/QuotationHistory.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
@@ -154,6 +154,7 @@ function QuotationCard({ quotation, cheapest, onChange }) {
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState(null)
+  const navigate = useNavigate()
   const actions = hostActions(quotation)
   const latest = quotation.latest
 
@@ -177,6 +178,20 @@ function QuotationCard({ quotation, cheapest, onChange }) {
   function approve() {
     if (window.confirm(`Approve version ${quotation.currentVersion} for ${priceText(quotation)}? This locks the quotation.`)) {
       act('approve', { version: quotation.currentVersion })
+    }
+  }
+
+  // Books the approved quotation at its approved price, then opens the new booking (#101 phase B).
+  async function book() {
+    if (!window.confirm(`Book ${quotation.provider.name} on ${quotation.date} for ${priceText(quotation)}?`)) return
+    setBusy(true)
+    setMessage(null)
+    try {
+      const { data } = await api('/api/bookings', { method: 'POST', body: { quotationId: quotation.id } })
+      navigate(`/bookings/${data.id}`)
+    } catch (bookError) {
+      setMessage(bookError.message)
+      setBusy(false)
     }
   }
 
@@ -222,6 +237,11 @@ function QuotationCard({ quotation, cheapest, onChange }) {
         </ul>
       )}
       {quotation.approvedAt && <p className={STYLES.approved}>Approved {formatDhaka(quotation.approvedAt, { dateStyle: 'medium', timeStyle: 'short' })}</p>}
+      {quotation.status === 'approved' && (
+        <div className={STYLES.actions}>
+          <button type="button" disabled={busy} onClick={book} className={STYLES.primary}>Book now</button>
+        </div>
+      )}
 
       {actions.length > 0 && !form && (
         <div className={STYLES.actions}>
