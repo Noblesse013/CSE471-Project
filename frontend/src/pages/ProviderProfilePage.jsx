@@ -4,6 +4,7 @@ import { useAuth } from '../auth/auth-context.js'
 import HiddenProfileBanner from '../components/HiddenProfileBanner.jsx'
 import LoadError from '../components/LoadError.jsx'
 import MonthCalendar from '../components/MonthCalendar.jsx'
+import ProviderReviews from '../components/ProviderReviews.jsx'
 import { api } from '../lib/api.js'
 import { CATEGORY_LABELS, CREDENTIAL_STYLES, SHIFT_LABELS, mapUrl, packageGuestsLabel, packagePriceLabel } from '../lib/providers.js'
 import { addMonths, todayInDhaka, useMonthAvailability } from '../lib/availability.js'
@@ -208,6 +209,7 @@ export default function ProviderProfilePage() {
           )}
         </aside>
       </div>
+      <ProviderReviews providerId={id} />
     </main>
   )
 }
