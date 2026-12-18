@@ -22,6 +22,7 @@ export function navigationFor(user) {
           { to: '/food/new', label: 'Share leftovers' },
         ],
         account: [
+          { to: '/quotations', label: 'Quotations' },
           { to: '/history', label: 'Food history' },
           telegram,
         ],
@@ -35,6 +36,7 @@ export function navigationFor(user) {
           { to: '/vendor/availability', label: 'Availability' },
         ],
         account: [
+          { to: '/vendor/quotations', label: 'Quotation requests' },
           { to: '/vendor/documents', label: 'Business documents' },
           telegram,
         ],
