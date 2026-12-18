@@ -58,6 +58,8 @@ Plans (`/api/plans`) and each user's subscription (`/api/subscriptions/me`) are 
 
 Quotations, bookings and reviews (`/api/quotations`, #101) are described in [docs/BOOKINGS_API.md](docs/BOOKINGS_API.md).
 
+Buying or upgrading a plan (`/api/subscriptions/checkout`) and the paid-step rules are described in [docs/SUBSCRIPTION_CHECKOUT.md](docs/SUBSCRIPTION_CHECKOUT.md).
+
 `npm run dev` uses Nodemon to restart the server automatically when files change.
 
 Run `npm run seed` after configuring MongoDB to insert the example users. Existing users are matched by email and skipped, so the command is safe to run more than once.
