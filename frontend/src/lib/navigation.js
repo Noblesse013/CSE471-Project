@@ -23,6 +23,7 @@ export function navigationFor(user) {
         ],
         account: [
           { to: '/quotations', label: 'Quotations' },
+          { to: '/plans', label: 'Plans' },
           { to: '/history', label: 'Food history' },
           telegram,
         ],
