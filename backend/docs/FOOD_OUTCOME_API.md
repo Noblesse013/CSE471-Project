@@ -82,12 +82,13 @@ When a pickup becomes `delivered` (`PATCH /api/pickups/:id/status`), `recordDeli
 - `rejectedUnsafe` needs `safetyReason` (up to 300 characters). Food rejected as unsafe is only recorded: it never goes back on the food post or to anyone else.
 - `disputed` needs `disputeReason` (one of Assignment 03's `quantity_mismatch`, `quality_issue`, `spoiled`, `wrong_item`, `damaged_packaging`, `late_delivery`, `other`) and `disputeDetails` (up to 1000 characters). It also opens an Assignment 03 dispute (`status: "open"`) for admins to review.
 - `note` is optional (up to 500 characters). A reason sent without its amount is ignored.
+- Until it is confirmed, nobody can ask for a correction or a destination change for orphanage food (`409 CONFIRM_FIRST`), and an admin can't approve one that was sent earlier (it stays pending; rejecting is still allowed). Otherwise an approved change plus a later confirmation would count the same food twice.
 - It can be confirmed **once** (a conditional update, so two requests at the same moment can't both save). The log gets `{ type: "confirmed", actor, quantity: received, parts }`.
 - The donor (or host) is told in the app, and on Telegram when they linked it and turned reminders on: *Hope Orphanage confirmed your "Chicken biryani": accepted 15 of 20 kg, 3 kg disputed, 2 kg not decided yet.* A failed message never undoes the confirmation.
 
 `200`: `{ "success": true, "message": "What arrived is confirmed. We've let the donor know.", "data": <the outcome, as above> }`, where `data.confirmation` is `{ received, safetyReason, disputeReason, disputeDetails, note, by: { _id, name }, at }`.
 
-Errors: `400 VALIDATION_ERROR` with the reason (e.g. *Accepted, rejected and disputed add up to 21 kg, which is more than the 20 kg that arrived.*) · `401` · `403 NOT_ALLOWED` for others who can see the outcome (the donor, admins, and the street outreach group, which records distribution instead) · `404` like reading · `409 NOT_DELIVERED_YET` · `409 ALREADY_CONFIRMED` (also when an admin already recorded an Assignment 03 receipt).
+Errors: `400 VALIDATION_ERROR` with the reason (e.g. *Accepted, rejected and disputed add up to 21 kg, which is more than the 20 kg that arrived.*) · `401` · `403 NOT_ALLOWED` for others who can see the outcome (the donor, admins, and the street outreach group, which records distribution instead) · `404` like reading · `409 NOT_DELIVERED_YET` · `409 ALREADY_CONFIRMED` (also when an admin already recorded an Assignment 03 receipt) · `409 OUTCOME_CHANGED` (something, such as an approved correction, was already recorded for this food, so what arrived can't be confirmed as a whole; an admin corrects it instead).
 
 ## Recording street distribution (outreach)
 `POST /api/pickups/a03b00000000000000000002/outcome/distributions`, once for each time food is handed out:

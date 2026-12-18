@@ -43,8 +43,9 @@ const isReceivingCoordinator = (user, delivery) =>
 const alreadyConfirmed = (delivery) => Boolean(delivery.confirmation || delivery.receipt);
 const remainingOf = (delivery) => foodOutcome.remainingOf(delivery.deliveredQuantity, delivery.quantities);
 
-// An orphanage confirms first, because confirming sets the parts once. A disposal or shortage before
-// that could be overwritten. Street outreach never confirms, so it can always record.
+// An orphanage confirms first, because confirming sets the parts once. A disposal, a shortage, or a
+// correction or destination change approved before that could be overwritten or push the parts past
+// the delivered amount. Street outreach never confirms, so it can always record.
 const needsConfirmationFirst = (delivery) =>
   delivery.coordinatorType === "orphanage" && !alreadyConfirmed(delivery);
 
@@ -54,8 +55,9 @@ const actionsFor = (user, delivery) => ({
   distribute: isReceivingOutreach(user, delivery) && remainingOf(delivery) > 0,
   dispose: isReceivingCoordinator(user, delivery) && !needsConfirmationFirst(delivery) && remainingOf(delivery) > 0,
   shortage: isReceivingCoordinator(user, delivery) && !needsConfirmationFirst(delivery) && remainingOf(delivery) > 0,
-  requestCorrection: mayRequest(user, delivery, "correction"),
-  requestDestination: mayRequest(user, delivery, "destination_change") && remainingOf(delivery) > 0
+  requestCorrection: mayRequest(user, delivery, "correction") && !needsConfirmationFirst(delivery),
+  requestDestination: mayRequest(user, delivery, "destination_change") && !needsConfirmationFirst(delivery)
+    && remainingOf(delivery) > 0
 });
 
 // The other approved coordinators a destination change may name, names only. Empty for everyone
@@ -118,7 +120,12 @@ async function confirmArrival(req, res) {
   if (error) throw new ApiError(400, "VALIDATION_ERROR", error);
 
   const updated = await foodOutcome.confirmArrival(delivery, arrival, req.user);
-  if (!updated) throw alreadyConfirmedError();
+  if (!updated) {
+    // Confirmed a moment ago, or something was recorded first (only possible in older records).
+    const latest = await Delivery.findById(delivery._id);
+    if (!latest || alreadyConfirmed(latest)) throw alreadyConfirmedError();
+    throw new ApiError(409, "OUTCOME_CHANGED", "Something was already recorded for this food, so what arrived can't be confirmed as a whole. Ask an admin to correct it.");
+  }
   await outcomeNotify.notifyArrivalConfirmed(updated, req.user);
   res.json({
     success: true,
@@ -217,5 +224,6 @@ module.exports = {
   // Shared with the request routes (#149): the same visibility and receiving-coordinator rules.
   findVisibleOutcome,
   isReceivingCoordinator,
+  needsConfirmationFirst,
   remainingOf
 };
