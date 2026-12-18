@@ -16,6 +16,7 @@
     "seed:event:reset": "node scripts/seedEvent.js --reset",
     "seed:food": "node scripts/seedFood.js",
     "seed:all": "node scripts/seedAll.js",
+    "seed:showcase": "node scripts/seedShowcase.js",
     "test": "node --test --test-concurrency=1 \"tests/**/*.test.js\""
   },
   "keywords": [
