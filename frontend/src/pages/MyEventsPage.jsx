@@ -83,6 +83,7 @@ export default function MyEventsPage() {
         <>
           {/* Leftovers shared from completed events (#24): who reserved them, edit or delete. */}
           <Link to="/food/mine" className={SECONDARY_BUTTON}>My food posts</Link>
+          <Link to="/reports" className={SECONDARY_BUTTON}>All-events report</Link>
           {atLimit
             ? <Link to={UPGRADE_PATH} className={PRIMARY_BUTTON}>Upgrade plan</Link>
             : <Link to="/events/new" className={PRIMARY_BUTTON}>+ Create event</Link>}
@@ -185,6 +186,7 @@ function EventCard({ event }) {
         <div className="mt-2 flex flex-wrap gap-4 text-sm">
           <Link to={`/events/${event._id}`} className="font-medium text-emerald-700 hover:underline">Open event →</Link>
           <Link to={`/events/${event._id}/guests`} className="text-emerald-700 hover:underline">Guest list</Link>
+          <Link to={`/events/${event._id}/report`} className="text-emerald-700 hover:underline">Report</Link>
         </div>
       </div>
     </li>

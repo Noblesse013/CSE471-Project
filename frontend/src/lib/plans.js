@@ -7,6 +7,10 @@ import { api } from './api.js'
 // Where the "Upgrade" links go: the plan pages from #80.
 export const UPGRADE_PATH = '/plans'
 
+// A refusal that an upgrade fixes: a reached limit (#70) or a benefit the plan doesn't include,
+// such as downloadable reports (#100). Show an upgrade link with these.
+export const needsUpgrade = (error) => Boolean(error && ['PLAN_LIMIT_REACHED', 'PLAN_UPGRADE_REQUIRED'].includes(error.code))
+
 // "plus" -> "Plus". Accepts a plan key, or a plan object with a name or key.
 export function planName(plan) {
   const text = plan && typeof plan === 'object' ? plan.name || plan.key || plan.id : plan

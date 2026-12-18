@@ -9,6 +9,8 @@ import DashboardPage from './pages/DashboardPage.jsx'
 import EditEventPage from './pages/EditEventPage.jsx'
 import EditFoodRequestPage from './pages/EditFoodRequestPage.jsx'
 import EventDetailsPage from './pages/EventDetailsPage.jsx'
+import EventReportPage from './pages/EventReportPage.jsx'
+import ConsolidatedReportPage from './pages/ConsolidatedReportPage.jsx'
 import FoodRequestDetailsPage from './pages/FoodRequestDetailsPage.jsx'
 import GuestListPage from './pages/GuestListPage.jsx'
 import HomePage from './pages/HomePage.jsx'
@@ -82,6 +84,8 @@ export default function App() {
             <Route path="/events/:id/edit" element={<HostOnly><EditEventPage /></HostOnly>} />
         <Route path="/events/:id/invitation" element={<HostOnly><InvitationEditorPage /></HostOnly>} />
         <Route path="/events/:id/guests" element={<HostOnly><GuestListPage /></HostOnly>} />
+            <Route path="/events/:id/report" element={<HostOnly><EventReportPage /></HostOnly>} />
+            <Route path="/reports" element={<HostOnly><ConsolidatedReportPage /></HostOnly>} />
             {/* Surplus food (#24): donors and hosts only. */}
             <Route path="/food/new" element={<FoodPosterOnly><NewFoodListingPage /></FoodPosterOnly>} />
             {/* Vendor profiles (#16): vendors edit their own; anyone views approved ones. */}

@@ -5,6 +5,7 @@ const { requireEventOwner } = require("../../utils/eventHelpers");
 const { receiveFile } = require("../../utils/upload");
 const events = require("../../controllers/eventController");
 const finance = require("../../controllers/eventFinanceController");
+const reports = require("../../controllers/eventReportController");
 const aiHelp = require("../../controllers/aiHelpController");
 
 // Mounted at /api/events
@@ -20,6 +21,8 @@ router.post("/", host, asyncHandler(events.createEvent));
 router.get("/", host, asyncHandler(events.listEvents));
 // "2 of 3 active events" (#70). Before /:id, or "active-limit" would be read as an event id.
 router.get("/active-limit", host, asyncHandler(events.getActiveEventLimit));
+// All the host's events in one report (#100, Enterprise). Before /:id for the same reason.
+router.get("/reports/consolidated", host, asyncHandler(reports.getConsolidatedReport));
 router.get("/:id", owner, asyncHandler(events.getEvent));
 router.patch("/:id", owner, asyncHandler(events.updateEvent));
 router.delete("/:id", owner, asyncHandler(events.deleteEvent));
@@ -44,6 +47,10 @@ router.get("/:id/contributions", owner, asyncHandler(finance.listContributions))
 router.patch("/:id/contributions/:contributionId", owner, asyncHandler(finance.updateContribution));
 // Pay a cash or sponsorship pledge online through the shared sandbox checkout (#78, #97).
 router.post("/:id/contributions/:contributionId/checkout", owner, asyncHandler(finance.startContributionCheckout));
+
+// Reports (#100): money and food outcomes. On screen for every plan; the file from Plus up.
+router.get("/:id/report", owner, asyncHandler(reports.getEventReport));
+router.get("/:id/report/download", owner, asyncHandler(reports.downloadEventReport));
 
 // AI help (#88). AI only suggests; the host applies or discards each suggestion with /api/ai/suggestions.
 router.post("/:id/ai/budget-options", owner, asyncHandler(aiHelp.suggestBudgetOptions));

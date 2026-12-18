@@ -122,6 +122,9 @@ POST, PUT and PATCH requests need the header `Content-Type: application/json`. E
 | 14 | GET | `/:id/contributions?status=&kind=` | List contributions. Pledged and received money are reported separately. | 200, 400, 404 |
 | 15 | PATCH | `/:id/contributions/:contributionId` | Mark a pledge received, or cancel it | 200, 400, 404, 409 |
 | 16 | POST | `/:id/contributions/:contributionId/checkout` | Pay a cash or sponsorship pledge online through the shared SSLCOMMERZ sandbox checkout (#78, #97). Returns the payment page URL. | 201, 400, 404, 409, 502, 503 |
+| 17 | GET | `/:id/report` | The event report (#100): money and food outcomes, at the level of the host's plan | 200, 400, 404 |
+| 17b | GET | `/:id/report/download` | The same report as a CSV file (Plus and above) | 200, 403, 404 |
+| 17c | GET | `/reports/consolidated?format=json\|csv` | One report across all the host's events (Enterprise) | 200, 400, 403 |
 
 Also: **`GET /api/dietary-tags`** (no login needed) returns the shared diet list for pages, e.g. `{ "tag": "gluten_free", "label": "Gluten-free", "allergy": true }`. It comes from `utils/dietaryTags.js`, so pages never keep their own copy (#11).
 
@@ -316,6 +319,20 @@ In-kind: `{ "contributorName": "Monir Hossain", "contributorType": "friend", "ki
 - The pledge becomes `received` only when SSLCOMMERZ's validation API confirms the payment (#79), with `paymentMethod: "sandbox_checkout"` and the payment's `tranId`. A failed or cancelled payment leaves it `pledged`.
 - If the pledge was received or cancelled by hand while the contributor was paying, the payment stays `paid` with the reason in its `fulfillmentError`, and the pledge is not changed: refund or review that payment by hand. The same happens to a second checkout for the same pledge, so the money is never counted twice.
 
+### Feature 3: Event reports (#100)
+
+**17. The event report**: `GET /api/events/a03a00000000000000000001/report`
+
+`200`: `{ "data": { "event": {...}, "access": { "plan": "Starter", "level": "standard", "canDownload": false, "canConsolidate": false }, "money": {...}, "food": {...} } }`
+
+- **money**: `budget`, `spent`, `byCategory`; `contributions.confirmed { count, amount }` counts only **received** cash and sponsorships; `openPledges` is shown apart and is **never** counted as money in; `confirmedInKind { count, estimatedValue }`; `netCost` = spent − confirmed; `balances` and `settlements` (the same as `GET /:id/balances`) and `outstanding`, the total still to settle between organizers; `contributors`, one row per contributor recognised for what actually arrived.
+- **Each confirmed contribution is counted once**, by its id. A pledge can be received only once (a second "received" is `409`), and editing it later doesn't add it again.
+- **food**: the event's leftover food (listings with this `eventId` → reservations → pickups → deliveries). `orphanage { deliveries, received, accepted, disputed, awaitingConfirmation }` and `street { deliveries, distributed, disputed }` are **separate categories and are never added together**. A delivery's category comes from its coordinator's `coordinatorType`. Quantities are lists per unit, e.g. `[{ "unit": "kg", "quantity": 14.5 }]`, because kg and plates can't be added. Also `offered`, `inProgress`, `cancelledPickups`, and `unclassified` for old deliveries whose coordinator type isn't known. The received quantity is the delivery receipt's, or the pickup's until a receipt is recorded. Street distribution is aggregate only: no receiver names.
+- **Plan levels** (#75 benefits, via `utils/planCheck.js`): Starter on screen; Plus `downloadableReports` (17b); Pro `detailedReports` adds `money.expenses`, `money.contributionLines` and `food.deliveries` (also in the file); Enterprise `consolidatedReports` (17c). Without the benefit: `403 PLAN_UPGRADE_REQUIRED`, naming the plan that has it.
+- The CSV starts with a byte-order mark (so spreadsheet apps read Bangla names), and any text starting with `=`, `+`, `-` or `@` is prefixed with `'` so it can't run as a spreadsheet formula.
+- **17c** sums money across the host's own events (at most 200, newest first) and food per unit, still keeping orphanage and street apart.
+- When #99 adds partial acceptance and remaining quantities to deliveries, `utils/eventReport.js` is the one place to read them.
+
 ---
 
 ## 5. Business rules
@@ -370,6 +387,7 @@ draft ──► published ──► completed
 | 401 | `AUTH_REQUIRED` | Not logged in |
 | 403 | `FORBIDDEN` | The account isn't a `host` |
 | 403 | `PLAN_LIMIT_REACHED` | The plan's active event limit is reached (#70) |
+| 403 | `PLAN_UPGRADE_REQUIRED` | The plan doesn't include this report level (#100): downloads need Plus, the consolidated report Enterprise |
 | 404 | `EVENT_NOT_FOUND` | No event with that id, or it belongs to another host |
 | 404 | `CONTRIBUTION_NOT_FOUND` | No contribution with that id for that event |
 | 404 | `ROUTE_NOT_FOUND` | Unknown `/api` URL (shared middleware) |

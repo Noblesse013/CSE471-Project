@@ -103,6 +103,9 @@ export default function EventDetailsPage() {
               Share leftover food
             </Link>
           )}
+          <Link to={`/events/${id}/report`} className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-800 hover:bg-gray-50">
+            Report
+          </Link>
           {!locked && (
             <>
               <Link to={`/events/${id}/edit`} className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-800 hover:bg-gray-50">

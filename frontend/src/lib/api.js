@@ -6,7 +6,8 @@
 // Failed requests throw an ApiError with the backend's status, code and message, e.g.
 //   catch (error) { if (error.code === 'EMAIL_TAKEN') ... else setMessage(error.message) }
 
-export const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:1024'
+// (import.meta.env is missing outside Vite, e.g. in `npm test`.)
+export const API_URL = (import.meta.env && import.meta.env.VITE_API_URL) || 'http://localhost:1024'
 
 export class ApiError extends Error {
   constructor(status, code, message, details = null) {
@@ -40,4 +41,34 @@ export async function api(path, { method = 'GET', body } = {}) {
     throw new ApiError(res.status, error ? error.code : 'UNKNOWN_ERROR', error ? error.message : `Request failed (${res.status}).`, error || null)
   }
   return json
+}
+
+// The file name in a Content-Disposition header, e.g. attachment; filename="report.csv" -> report.csv.
+export function fileNameFrom(disposition, fallback = 'download') {
+  const match = /filename="?([^";]+)"?/i.exec(disposition || '')
+  return match ? match[1] : fallback
+}
+
+// Downloads a file from the backend (e.g. a CSV report, #100) and saves it in the browser.
+// Errors throw an ApiError, like api().
+export async function apiDownload(path, fallbackName) {
+  let res
+  try {
+    res = await fetch(`${API_URL}${path}`, { credentials: 'include' })
+  } catch {
+    throw new ApiError(0, 'NETWORK_ERROR', `Can't reach the server at ${API_URL}. Is the backend running?`)
+  }
+  if (!res.ok) {
+    const json = await res.json().catch(() => null)
+    const error = json && json.error
+    throw new ApiError(res.status, error ? error.code : 'UNKNOWN_ERROR', error ? error.message : `Download failed (${res.status}).`, error || null)
+  }
+  const url = URL.createObjectURL(await res.blob())
+  const link = document.createElement('a')
+  link.href = url
+  link.download = fileNameFrom(res.headers.get('Content-Disposition'), fallbackName)
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
 }
