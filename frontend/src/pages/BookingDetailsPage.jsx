@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../auth/auth-context.js'
 import BookingActions from '../components/BookingActions.jsx'
+import BookingReviewForm from '../components/BookingReviewForm.jsx'
 import BookingTimeline from '../components/BookingTimeline.jsx'
 import LoadError from '../components/LoadError.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
@@ -119,6 +120,8 @@ export default function BookingDetailsPage() {
             {payError && <p role="alert" className={STYLES.payError}>{payError}</p>}
             {user.role !== 'admin' && <BookingActions booking={booking} role={user.role} onChange={setBooking} />}
           </section>
+
+          {booking.status === 'completed' && <BookingReviewForm booking={booking} canWrite={user.role === 'host'} />}
 
           <section className={STYLES.section}>
             <h2 className={STYLES.heading}>History</h2>
