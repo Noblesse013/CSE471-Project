@@ -80,3 +80,28 @@ A suggestion has `kind` (`budget`, `food_plan`, `wording`, `template`), `before`
   title, guest names or contacts.
 - Errors before AI is asked: `409 MENU_EMPTY` (no dishes yet), `409 NO_GUESTS_TO_PLAN` (headcount
   is 0), `409 EVENT_LOCKED` (completed or cancelled).
+
+## AI invitation wording (#73)
+`POST /api/events/:id/ai/invitation-wording` with `{ tone, language? }` → `201 { suggestion, usage }`
+
+- `tone`: `formal`, `friendly` or `festive` (required). `language`: `en` (default) or `bn` (Bangla).
+- The invitation must have been saved once (it holds the RSVP deadline): otherwise
+  `409 INVITATION_NOT_SET_UP`, before AI is asked. AI improves the saved message.
+- The RSVP deadline must still be in the future: otherwise `409 RSVP_DEADLINE_PASSED`
+  ("update it before asking AI"), before AI is asked and without using a request. A past deadline
+  would make the suggestion impossible to apply through `saveInvitation`.
+- AI answers `{ title, message }`. The suggestion (kind `wording`) has
+  `output { title, message, text, tone, language }` and `changes { message: text }`, where `text` is
+  the title, a blank line, then the message. Applying replaces only the invitation message; the
+  design, cover picture and RSVP deadline stay as they are.
+- **The date, time and venue always come from the event.** The message must use `{date}` and
+  `{venue}` (filled in for guests like any placeholder), and AI's text may not contain a date, a
+  day of the week, a month (English or Bangla calendar), a year, a clock time, or words like
+  today/tomorrow (English and Bangla). The only time of day it may name is the part of the day the
+  event is really in (morning, afternoon, evening or night, in Dhaka time).
+- The same limits as the invitation editor: the whole text 10 to 1000 characters, only the known
+  placeholders. The title is 3 to 80 characters with no placeholders. No HTML or markdown.
+  Any other answer is refused (`502 AI_BAD_ANSWER`, not counted).
+- Gemini is told the event type, division, expected guests, the part of the day, the tone and
+  language, and the saved message. Never the title, venue, date, guest names or contacts.
+- Completed or cancelled events: `409 EVENT_LOCKED`. A body field other than tone/language: `400`.
