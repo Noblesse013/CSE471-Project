@@ -16,17 +16,17 @@
 // - Tests never call the real Gemini: replace gemini.callGemini (see tests/gemini.test.js).
 const AiRequest = require("../models/AiRequest");
 const { ApiError } = require("./apiResponse");
+const planCheck = require("./planCheck");
 
 const DEFAULT_MODEL = "gemini-2.5-flash";
 const DEFAULT_TIMEOUT_MS = 20000;
 const DHAKA_OFFSET_MS = 6 * 60 * 60 * 1000; // Bangladesh is UTC+6 all year (no daylight saving)
 
-// AI requests a user may make each month. Until the plan check (#76) is merged this is Starter's
-// limit from the plans table (#75). Then this becomes the one call to checkPlanLimit(user,
-// "aiRequestsPerMonth", used), so the limits live only in utils/plans.js.
-const STARTER_AI_REQUESTS_PER_MONTH = 10;
-function monthlyLimit(user) {
-  return STARTER_AI_REQUESTS_PER_MONTH;
+// AI requests a user may make each month come from their plan (Starter 10, Plus 30, Pro 60,
+// Enterprise 100) through utils/planCheck.js, which uses the shared plan check (#76) once it is merged.
+const STARTER_AI_REQUESTS_PER_MONTH = planCheck.STARTER.limits.aiRequestsPerMonth;
+function aiLimit(user, used) {
+  return planCheck.checkLimit(user, "aiRequestsPerMonth", used);
 }
 
 // The Dhaka calendar month `now` falls in: when it started, and the date the next one starts.
@@ -47,7 +47,8 @@ function countThisMonth(userId, now = new Date()) {
 // GET /api/ai/usage: { used, limit, resetsOn }.
 async function aiUsage(user, now = new Date()) {
   const used = await countThisMonth(user._id, now);
-  return { used, limit: monthlyLimit(user), resetsOn: dhakaMonth(now).resetsOn };
+  const { limit } = await aiLimit(user, used);
+  return { used, limit, resetsOn: dhakaMonth(now).resetsOn };
 }
 
 function limitReached(limit, resetsOn) {
@@ -91,9 +92,9 @@ async function askGemini(user, kind, prompt, { event = null, check } = {}) {
   }
 
   const now = new Date();
-  const limit = monthlyLimit(user);
   const { resetsOn } = dhakaMonth(now);
-  if (await countThisMonth(user._id, now) >= limit) throw limitReached(limit, resetsOn);
+  const { allowed, limit } = await aiLimit(user, await countThisMonth(user._id, now));
+  if (!allowed) throw limitReached(limit, resetsOn);
 
   // Hold a place first, then count again, so two requests at once can't both take the last one.
   const request = await AiRequest.create({ user: user._id, kind, event });

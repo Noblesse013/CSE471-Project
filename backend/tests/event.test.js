@@ -12,6 +12,7 @@ const Expense = require("../models/Expense");
 const Contribution = require("../models/Contribution");
 const Notification = require("../models/Notification");
 const { splitCents } = require("../controllers/eventFinanceController");
+const { usePlans, restorePlans } = require("./helpers/plans");
 
 let mongod;
 let server;
@@ -66,6 +67,9 @@ const newEvent = (overrides = {}) => ({
 const rsvp = (overrides = {}) => ({ guestName: "Test Guest", contact: "guest@example.com", response: "yes", partySize: 2, ...overrides });
 
 before(async () => {
+  // These tests create many events for the demo host and aren't about plan limits
+  // (tests/activeEvents.test.js is), so the host gets room for as many active events as needed.
+  usePlans(() => "roomy");
   mongod = await MongoMemoryServer.create();
   const uri = mongod.getUri();
   assert.match(uri, /^mongodb:\/\/127\.0\.0\.1:/, "tests must only use the local in-memory database");
@@ -100,6 +104,7 @@ async function registerAs(email, role = "host") {
 }
 
 after(async () => {
+  restorePlans();
   if (server) server.close();
   await mongoose.disconnect();
   if (mongod) await mongod.stop();

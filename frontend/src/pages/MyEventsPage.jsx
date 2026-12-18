@@ -5,10 +5,12 @@ import { BentoGrid, BigTile, Strip, Tile } from '../components/Bento.jsx'
 import {
   DashboardPage, FilterSelect, ListPanel, Notice, PanelEmpty, PanelError, PanelNote, PRIMARY_BUTTON, SECONDARY_BUTTON,
 } from '../components/Dashboard.jsx'
+import ActiveEventLimit from '../components/ActiveEventLimit.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
 import { dayWord, daysAway, hostBento } from '../lib/dashboards.js'
 import { EVENT_TYPE_LABELS, formatDhaka } from '../lib/events.js'
+import { UPGRADE_PATH, useActiveEventLimit } from '../lib/plans.js'
 
 // Each filter picks events by when they are or by status.
 const GROUPS = {
@@ -47,6 +49,9 @@ export default function MyEventsPage() {
   const [loadError, setLoadError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [filter, setFilter] = useState('all')
+  // "2 of 3 active events" (#70). At the limit, the Create button becomes an Upgrade link.
+  const activeLimit = useActiveEventLimit()
+  const atLimit = Boolean(activeLimit && !activeLimit.canCreate)
 
   useEffect(() => {
     let active = true
@@ -78,11 +83,14 @@ export default function MyEventsPage() {
         <>
           {/* Leftovers shared from completed events (#24): who reserved them, edit or delete. */}
           <Link to="/food/mine" className={SECONDARY_BUTTON}>My food posts</Link>
-          <Link to="/events/new" className={PRIMARY_BUTTON}>+ Create event</Link>
+          {atLimit
+            ? <Link to={UPGRADE_PATH} className={PRIMARY_BUTTON}>Upgrade plan</Link>
+            : <Link to="/events/new" className={PRIMARY_BUTTON}>+ Create event</Link>}
         </>
       )}
     >
       <Notice>{notice}</Notice>
+      <ActiveEventLimit limit={activeLimit} className="mt-6" />
 
       <BentoGrid label="Your events at a glance">
         <NextEvent bento={bento} />

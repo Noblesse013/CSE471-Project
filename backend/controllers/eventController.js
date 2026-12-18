@@ -24,6 +24,7 @@ const {
 const { DIETARY_LABELS, ALLERGY_TAGS, normalizeDietaryTag, normalizeDietaryTags } = require("../utils/dietaryTags");
 const { notify } = require("../utils/notify");
 const { uploadFile, IMAGE_TYPES } = require("../utils/upload");
+const { activeEventLimit, assertCanAddActiveEvent, keepWithinActiveLimit, isActiveEvent } = require("../utils/activeEvents");
 
 const {
   EVENT_TYPES, DIVISIONS, EVENT_STATUSES, LOCKED_STATUSES, STATUS_TRANSITIONS, MENU_CATEGORIES,
@@ -326,6 +327,8 @@ function readContact(body) {
 // ---------- API 1 - POST /api/events ----------
 async function createEvent(req, res) {
   const fields = parseEventFields(req.body, { partial: false });
+  // A new event is active (a draft with a future date), so the plan's active event limit applies (#70).
+  const limit = await assertCanAddActiveEvent(req.user);
   const now = new Date();
   const menu = (fields.menu || []).map((item) => ({ ...item, plannedQuantity: quantityFor(item, fields.guestCount) }));
 
@@ -337,7 +340,15 @@ async function createEvent(req, res) {
     foodPlan: { headcount: fields.guestCount, updatedAt: now },
     history: [{ type: "created", note: "Event created as a draft.", at: now }]
   });
+  await keepWithinActiveLimit(req.user, event, limit);
   res.status(201).json({ success: true, message: "Event created as a draft.", data: withSummary(event) });
+}
+
+// ---------- GET /api/events/active-limit ----------
+// "2 of 3 active events" on the host dashboard (#70): { used, limit, plan, canCreate }.
+async function getActiveEventLimit(req, res) {
+  const check = await activeEventLimit(req.user);
+  res.json({ success: true, data: { used: check.used, limit: check.limit, plan: check.plan, canCreate: check.allowed } });
 }
 
 // ---------- API 2 - GET /api/events?when=upcoming&status=published&division=Dhaka&q=wedding ----------
@@ -384,7 +395,7 @@ async function getEvent(req, res) {
 
 // ---------- API 4 - PATCH /api/events/:id   (edit details, reschedule, change guests/budget/menu) ----------
 async function updateEvent(req, res) {
-  const { event, changes, foodPlanNeedsUpdate } = await editEvent(req.params.id, req.body);
+  const { event, changes, foodPlanNeedsUpdate } = await editEvent(req.params.id, req.body, { user: req.user });
   if (changes.length === 0) {
     return res.json({ success: true, message: "Nothing changed.", data: withSummary(event) });
   }
@@ -400,7 +411,8 @@ async function updateEvent(req, res) {
 // applying an AI suggestion (#69), so both follow exactly the same rules.
 // Returns { event, changes, foodPlanNeedsUpdate }; changes is empty if nothing changed (not saved).
 // `note` is added to the event's history entry (e.g. "Applied an AI suggestion").
-async function editEvent(eventId, body, { note } = {}) {
+// `user`: who is editing, for the plan's active event limit (#70); the event's owner if not given.
+async function editEvent(eventId, body, { note, user } = {}) {
   // Optional "version": the event's __v when the edit form was opened. If the event was saved
   // since (another tab, another device), answer 409 instead of silently overwriting that change.
   const { version, ...rest } = requireObjectBody(body);
@@ -422,6 +434,10 @@ async function editEvent(eventId, body, { note } = {}) {
   if (fields.eventDate && event.invitation && fields.eventDate <= event.invitation.rsvpDeadline) {
     throw new ApiError(409, "DEADLINE_AFTER_EVENT",
       "The new eventDate is not after the RSVP deadline. Move the deadline with PUT /api/events/:id/invitation first.");
+  }
+  // Moving a past event's date into the future makes it active again: that's one more active event (#70).
+  if (fields.eventDate && !isActiveEvent(event) && isActiveEvent({ status: event.status, eventDate: fields.eventDate })) {
+    await assertCanAddActiveEvent(user || { _id: event.owner }, { except: event._id });
   }
   if (fields.organizers) {
     const kept = fields.organizers.map((o) => o.toLowerCase());
@@ -773,6 +789,7 @@ async function getEventRsvps(req, res) {
 
 module.exports = {
   createEvent,
+  getActiveEventLimit,
   listEvents,
   getEvent,
   updateEvent,
