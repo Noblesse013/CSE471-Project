@@ -1,7 +1,8 @@
 # Quotations, bookings and reviews API (#101)
 
 Module 3: hosts compare provider quotations, book verified providers and review completed
-bookings. This file grows with each phase. **Phase A (quotations and revisions)** is described below.
+bookings. This file grows with each phase: **Phase A (quotations and revisions)** and
+**Phase B (bookings)** are described below.
 
 All responses use the usual envelope: `{ "success": true, "data": ... }` or
 `{ "success": false, "error": { "code", "message" } }`. Dates are Dhaka days (`YYYY-MM-DD`).
@@ -112,4 +113,83 @@ A failed notification never fails the action.
 }
 ```
 
-Phase B (bookings) creates a booking from an `approved` quotation, using `revisions[approvedVersion - 1].price`.
+## Bookings
+
+A host books a bookable provider for one of their events, either from an **approved quotation** (price,
+day, shift and guests all come from it, the price from the approved version) or **straight from a
+package** (price = package total for the guest count, `packageTotal`). The browser never sends a price.
+Bookings are never deleted.
+
+### Statuses and allowed transitions
+
+| From | To | Who | History action |
+| --- | --- | --- | --- |
+| `pending` | `confirmed` | vendor | `confirmed` |
+| `pending` | `cancelled` | vendor (declines, reason required) | `declined` |
+| `pending` | `cancelled` | host or vendor (reason required) | `cancelled` |
+| `confirmed` | `cancelled` | host or vendor (reason required) | `cancelled` |
+| `confirmed` | `completed` | host or vendor, only after the booking day (Dhaka) | `completed` |
+
+`cancelled` and `completed` are final. Any other move answers `409 INVALID_TRANSITION`; two requests
+at once: one wins, the other gets `409 BOOKING_CHANGED`. Every change appends to `history`
+(`action`, `from`, `to`, `actor`, `actorRole`, `note`, `at`). A cancellation also saves
+`cancellation: { by, role, reason, at }`.
+
+### No double booking
+
+A venue or restaurant holds one event per day and shift. While a booking of one is `pending` or
+`confirmed` it has `holdsSlot: true`, and a partial unique index on `{ provider, date, shift }`
+makes a second one impossible, also for simultaneous requests (`409 SLOT_TAKEN`). Cancelling or
+completing frees the slot. Caterers and event planners can take several bookings per shift.
+
+Booked shifts count as busy everywhere availability is checked (the provider calendar, the
+capacity check, provider search, quotation requests and bookings): callers attach the provider's
+active bookings with `attachBookedSlots`, and `dayAvailability` / `isAvailable` answer `BOOKED`.
+
+An approved quotation can have only one active booking (`409 QUOTATION_ALREADY_BOOKED`).
+
+### Endpoints
+
+| Method and path | Who | What |
+| --- | --- | --- |
+| `POST /api/bookings` | host | Book (see below) |
+| `GET /api/bookings?status=&event=` | host, vendor, admin | List: hosts their own, vendors their provider's, admins all |
+| `GET /api/bookings/:id` | host, vendor, admin | One booking (404 if it isn't yours) |
+| `POST /api/bookings/:id/confirm` | vendor | Confirm a pending booking |
+| `POST /api/bookings/:id/decline` | vendor | `{ reason }`: decline a pending booking |
+| `POST /api/bookings/:id/cancel` | host or vendor | `{ reason }`: cancel a pending or confirmed booking |
+| `POST /api/bookings/:id/complete` | host or vendor | Complete a confirmed booking after its day |
+
+Logged out: `401`. Wrong role (including admins on actions): `403`.
+
+#### `POST /api/bookings`
+
+From an approved quotation: `{ "quotationId": "..." }` (only the host's own, `404` otherwise;
+`409 QUOTATION_NOT_APPROVED` if it isn't approved).
+
+Straight from a package:
+
+```json
+{ "eventId": "...", "providerId": "...", "packageId": "...", "date": "2026-12-20", "shift": "evening", "guestCount": 150, "notes": "optional" }
+```
+
+Both check: the event is the host's own and not completed or cancelled (`404` / `409 EVENT_LOCKED`),
+the provider is bookable (`409 VENDOR_NOT_BOOKABLE`), the guests fit its capacity and the package
+(`409 GUESTS_OUT_OF_RANGE`), the day hasn't passed (`409 DATE_PASSED`), and the day and shift are
+free (`409 PROVIDER_NOT_AVAILABLE` for blackout days and switched-off shifts, `409 SLOT_TAKEN` when booked).
+
+### Notifications
+
+The vendor hears about a new booking and a host's cancellation; the host hears about a
+confirmation, a decline and a vendor's cancellation. A failed notification never fails the action.
+
+### What the booking looks like
+
+```json
+{
+  "id": "...", "status": "confirmed", "date": "2026-12-20", "shift": "evening", "guestCount": 200, "price": 85000,
+  "event": { "id": "...", "title": "Rafi Wedding" }, "provider": { "id": "...", "name": "Grand Hall", "category": "venue" },
+  "quotation": "...", "quotationVersion": 2, "package": null,
+  "confirmedAt": "...", "completedAt": null, "cancellation": null, "history": [ ... ]
+}
+```

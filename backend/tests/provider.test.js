@@ -1079,7 +1079,7 @@ describe("availability", () => {
 });
 
 describe("availability helpers (utils/availability.js, #18)", () => {
-  const { isAvailable, todayInDhaka, dhakaDateOf } = require("../utils/availability");
+  const { isAvailable, dayAvailability, todayInDhaka, dhakaDateOf } = require("../utils/availability");
   const provider = {
     blackoutDates: [{ date: "2026-12-20", reason: "Wedding" }],
     shifts: [
@@ -1116,11 +1116,15 @@ describe("availability helpers (utils/availability.js, #18)", () => {
     assert.equal(isAvailable(allOff, "2026-12-15", undefined, { now }), false, "every shift off");
   });
 
-  // MODULE 3: remove .skip once bookings exist and dayAvailability() counts them (utils/availability.js).
-  test.skip("a confirmed booking makes that day and shift busy", () => {
-    // const booking = { provider: id, date: "2026-12-15", shift: "evening", status: "confirmed" };
-    // assert.equal(isAvailable(providerWithBooking, "2026-12-15", "evening", { now }), false);
-    // assert.equal(isAvailable(providerWithBooking, "2026-12-15", "afternoon", { now }), true);
+  // #101: active bookings reach the check as provider.bookedSlots (attachBookedSlots in utils/bookings.js).
+  test("a confirmed booking makes that day and shift busy", () => {
+    const providerWithBooking = { ...provider, bookedSlots: [{ date: "2026-12-15", shift: "evening" }] };
+    assert.equal(isAvailable(providerWithBooking, "2026-12-15", "evening", { now }), false);
+    assert.equal(isAvailable(providerWithBooking, "2026-12-15", "afternoon", { now }), true);
+    assert.equal(isAvailable(providerWithBooking, "2026-12-16", "evening", { now }), true, "only that day");
+    assert.equal(dayAvailability(providerWithBooking, "2026-12-15", "evening").reason, "BOOKED");
+    const allBooked = { ...provider, bookedSlots: ["afternoon", "evening"].map((shift) => ({ date: "2026-12-15", shift })) };
+    assert.deepEqual(dayAvailability(allBooked, "2026-12-15"), { available: false, reason: "BOOKED", availableShifts: [] });
   });
 });
 

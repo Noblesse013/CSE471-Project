@@ -3,6 +3,7 @@ const { ApiError } = require("../utils/apiResponse");
 const { helpers } = require("./providerController");
 const { BOOKABLE_FILTER, filterBookable } = require("../middleware/providerAccess");
 const { packageTotal } = require("../utils/packagePrice");
+const { attachBookedSlots } = require("../utils/bookings");
 const { SUPPORTED_PREFERENCE_KEYS, normalizePreferences, scoreProvider: scorePreferenceMatch } = require("../utils/providerPreferences");
 
 const { bad, parseQueryInt, parseQueryBool, requireDate, dayAvailability, escapeRegex } = helpers;
@@ -242,6 +243,7 @@ async function matchProviders({ categories: uniqueCategories, shift, date, guest
   }
   // Read fresh on every search: only Nominatim place lookups are cached, never providers.
   const providers = (await filterBookable(await Provider.find(filter))).filter((p) => uniqueCategories.includes(p.category));
+  if (date) await attachBookedSlots(providers, { date }); // booked shifts count as busy (#101)
 
   const byCategory = {};
   const noMatchReasons = {};

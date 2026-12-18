@@ -8,7 +8,10 @@
 // same format as Provider.blackoutDates. "Today" is always today in Dhaka, never the server's own
 // time zone, so a day picked at 00:30 in Dhaka is not treated as yesterday on a UTC server.
 //
-// A day is busy when it is blacked out, or when the requested shift (or every shift) is switched off.
+// A day is busy when it is blacked out, when the requested shift (or every shift) is switched off,
+// or when an active booking holds that shift (#101). Bookings are passed in on the provider as
+// `bookedSlots` ([{ date, shift }], see attachBookedSlots in utils/bookings.js), so this stays a
+// plain check that the calendar, search, quotations and bookings all share.
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const DHAKA_OFFSET_MS = 6 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -48,24 +51,22 @@ const isPast = (date, now = new Date()) => date < todayInDhaka(now);
 /**
  * Which shifts are open on a date, and why not if none are.
  * @returns {{ available: boolean, reason?: string, note?: string, availableShifts: string[] }}
- *   reason: DATE_BLACKED_OUT, SHIFT_UNAVAILABLE or NO_SHIFT_AVAILABLE. `note` is the vendor's
+ *   reason: DATE_BLACKED_OUT, SHIFT_UNAVAILABLE, NO_SHIFT_AVAILABLE or BOOKED. `note` is the vendor's
  *   private blackout reason: never send it to hosts (see publicDay).
  */
 function dayAvailability(provider, date, shiftName) {
   const blackout = provider.blackoutDates.find((b) => b.date === date);
-  // MODULE 3: when bookings exist, a confirmed booking for this provider on `date` (and shift)
-  // must make it busy here too, e.g. { available: false, reason: "BOOKED" }. Add it in this one
-  // place so the calendar, search and booking all agree. See the skipped test in provider.test.js.
-  const openShifts = provider.shifts.filter((s) => s.isAvailable).map((s) => s.name);
+  const booked = (provider.bookedSlots || []).filter((b) => b.date === date).map((b) => b.shift);
+  const switchedOn = provider.shifts.filter((s) => s.isAvailable).map((s) => s.name);
+  const openShifts = switchedOn.filter((name) => !booked.includes(name));
   if (blackout) return { available: false, reason: "DATE_BLACKED_OUT", note: blackout.reason, availableShifts: [] };
   if (shiftName) {
-    return openShifts.includes(shiftName)
-      ? { available: true, availableShifts: [shiftName] }
-      : { available: false, reason: "SHIFT_UNAVAILABLE", availableShifts: openShifts };
+    if (openShifts.includes(shiftName)) return { available: true, availableShifts: [shiftName] };
+    const reason = switchedOn.includes(shiftName) ? "BOOKED" : "SHIFT_UNAVAILABLE";
+    return { available: false, reason, availableShifts: openShifts };
   }
-  return openShifts.length
-    ? { available: true, availableShifts: openShifts }
-    : { available: false, reason: "NO_SHIFT_AVAILABLE", availableShifts: [] };
+  if (openShifts.length) return { available: true, availableShifts: openShifts };
+  return { available: false, reason: switchedOn.length ? "BOOKED" : "NO_SHIFT_AVAILABLE", availableShifts: [] };
 }
 
 /**

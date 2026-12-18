@@ -21,6 +21,7 @@ const paymentRoutes = require("./paymentRoutes");
 const exchangeRateRoutes = require("./exchangeRateRoutes");
 const planRoutes = require("./planRoutes");
 const quotationRoutes = require("./quotationRoutes");
+const bookingRoutes = require("./bookingRoutes");
 // Every feature that takes money registers its payment purpose here, before any gateway callback.
 require("../../utils/paymentPurposes");
 const { listDietaryTags } = require("../../controllers/dietaryTagController");
@@ -52,6 +53,7 @@ router.use("/payments", paymentRoutes); // the shared SSLCOMMERZ sandbox checkou
 router.use(exchangeRateRoutes); // /exchange-rate, /admin/exchange-rate: USD -> BDT rate (#77)
 router.use(planRoutes); // /plans and /subscriptions/me (#75)
 router.use("/quotations", quotationRoutes); // provider quotations and revisions (#101)
+router.use("/bookings", bookingRoutes); // bookings with overlap prevention and history (#101)
 router.get("/dietary-tags", listDietaryTags); // the shared diet list, no login needed (#11)
 router.get("/food-units", listFoodUnits); // the shared unit list, no login needed (#24)
 router.get("/invitations/:token", asyncHandler(events.getPublicInvitation));
