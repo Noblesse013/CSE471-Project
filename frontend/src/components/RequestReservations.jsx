@@ -273,7 +273,7 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
                             onChange={(event) => setPickupNotes((current) => ({ ...current, [reservation._id]: event.target.value }))}
                             maxLength={1000}
                             rows={2}
-                            placeholder="Where exactly to go and who to ask for, e.g. back gate, ask for the kitchen manager."
+                            placeholder="Where exactly to go and who to ask for"
                             className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm"
                           />
                           <span className="mt-0.5 block font-normal text-gray-500">The collector sees this on their pickup card. You know the donor from this reservation; the collector doesn&apos;t.</span>
@@ -346,7 +346,6 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
                 onChange={(event) => setPickupCancelReason(event.target.value)}
                 rows={3}
                 maxLength={300}
-                placeholder="Vehicle breakdown"
                 className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
               />
             </label>

@@ -81,7 +81,6 @@ export default function ExchangeRateBox() {
                 inputMode="decimal"
                 value={input}
                 onChange={(e) => { setInput(e.target.value); setFieldError(null) }}
-                placeholder="e.g. 122.5"
                 aria-invalid={fieldError ? 'true' : undefined}
                 aria-describedby="exchange-rate-hint"
                 className="w-40 rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"

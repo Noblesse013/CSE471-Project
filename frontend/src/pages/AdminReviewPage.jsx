@@ -270,7 +270,6 @@ export default function AdminReviewPage() {
                   <label htmlFor="note" className="block text-sm font-medium text-gray-800">Note (optional)</label>
                   <textarea
                     id="note" rows={3} maxLength={MAX_REASON_LENGTH} value={note} onChange={(e) => setNote(e.target.value)}
-                    placeholder="e.g. All documents checked."
                     className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900 shadow-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
                   />
                   <button
@@ -287,7 +286,6 @@ export default function AdminReviewPage() {
                     onChange={(e) => { setReason(e.target.value); setReasonError('') }}
                     aria-invalid={Boolean(reasonError)}
                     aria-describedby={reasonError ? 'reason-error' : 'reason-hint'}
-                    placeholder="e.g. The trade license is expired. Please upload the renewed one."
                     className={`mt-1 block w-full rounded-md border px-3 py-2 text-gray-900 shadow-sm focus:outline-none focus:ring-2 ${
                       reasonError ? 'border-red-500 focus:ring-red-200' : 'border-gray-300 focus:border-emerald-600 focus:ring-emerald-100'
                     }`}
@@ -402,7 +400,6 @@ export default function AdminReviewPage() {
                 onChange={(e) => { setRevokeReason(e.target.value); setRevokeError('') }}
                 aria-invalid={Boolean(revokeError)}
                 aria-describedby={revokeError ? 'revoke-reason-error' : 'revoke-reason-hint'}
-                placeholder="e.g. The food safety license was withdrawn."
                 className={`mt-1 block w-full rounded-md border px-3 py-2 text-gray-900 shadow-sm focus:outline-none focus:ring-2 disabled:bg-gray-100 ${
                   revokeError ? 'border-red-500 focus:ring-red-200' : 'border-gray-300 focus:border-emerald-600 focus:ring-emerald-100'
                 }`}

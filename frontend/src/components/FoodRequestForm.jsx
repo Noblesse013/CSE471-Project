@@ -180,7 +180,6 @@ export default function FoodRequestForm({ request = null, aside = null, submitLa
                     onChange={update}
                     aria-invalid={Boolean(errors.notes)}
                     aria-describedby={errors.notes ? 'notes-error' : undefined}
-                    placeholder="e.g. Lunch for the children, we can collect from Mirpur"
                     className={`mt-1 block w-full rounded-md border px-3 py-2 text-gray-900 shadow-sm focus:outline-none focus:ring-2 disabled:bg-gray-100 ${
                       errors.notes ? 'border-red-500 focus:ring-red-200' : 'border-gray-300 focus:border-emerald-600 focus:ring-emerald-100'
                     }`}
@@ -194,7 +193,6 @@ export default function FoodRequestForm({ request = null, aside = null, submitLa
               <LocationFields
                 legend="Where should the food go?"
                 addressLabel="Delivery or pickup address · required"
-                addressPlaceholder="e.g. Road 3, Mirpur 10, Dhaka"
                 hint="The map point is used to suggest food close to you."
                 values={values}
                 errors={errors}

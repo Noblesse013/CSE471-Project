@@ -10,7 +10,7 @@ import FormField from './FormField.jsx'
 //   onChange(event) updates one field by its name ('address', 'lat' or 'lon').
 //   onLocate(lat, lon) fills both coordinates.
 export default function LocationFields({
-  legend, addressLabel, addressPlaceholder, hint, values, errors, onChange, onLocate,
+  legend, addressLabel, hint, values, errors, onChange, onLocate,
 }) {
   const [locating, setLocating] = useState(false)
   const [searching, setSearching] = useState(false)
@@ -76,7 +76,7 @@ export default function LocationFields({
       <legend className="text-sm font-medium text-gray-800">{legend}</legend>
       <FormField
         label={addressLabel} name="address" value={values.address} onChange={onChange} error={errors.address}
-        placeholder={addressPlaceholder} maxLength={300}
+        maxLength={300}
       />
 
       <div className="flex flex-wrap gap-2">
@@ -125,11 +125,11 @@ export default function LocationFields({
         <div className="grid gap-5 sm:grid-cols-2">
           <FormField
             label="Latitude" name="lat" type="number" inputMode="decimal" step="any"
-            value={values.lat} onChange={onChange} error={errors.lat} placeholder="23.7925"
+            value={values.lat} onChange={onChange} error={errors.lat}
           />
           <FormField
             label="Longitude" name="lon" type="number" inputMode="decimal" step="any"
-            value={values.lon} onChange={onChange} error={errors.lon} placeholder="90.4078"
+            value={values.lon} onChange={onChange} error={errors.lon}
           />
         </div>
       )}

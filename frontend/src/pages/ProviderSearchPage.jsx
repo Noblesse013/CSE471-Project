@@ -117,7 +117,6 @@ export default function ProviderSearchPage() {
             <FormField
               label="Location *"
               name="location"
-              placeholder="e.g. Gulshan, Dhaka"
               autoComplete="off"
               maxLength={200}
               required
@@ -175,7 +174,6 @@ export default function ProviderSearchPage() {
             type="number"
             inputMode="decimal"
             min={1}
-            placeholder={String(DEFAULT_RADIUS_KM)}
             value={values.radiusKm}
             error={errors.radiusKm}
             hint={`Optional. Leave empty for ${DEFAULT_RADIUS_KM} km.`}

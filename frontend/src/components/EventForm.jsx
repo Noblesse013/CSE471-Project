@@ -119,7 +119,7 @@ export default function EventForm({ initialValues, editing = false, submitLabel,
           </div>
         )}
 
-        <FormField label="Event title" name="title" value={values.title} onChange={update} error={errors.title} placeholder="e.g. Rafi & Nabila's wedding reception" />
+        <FormField label="Event title" name="title" value={values.title} onChange={update} error={errors.title} />
 
         <div className="grid gap-5 sm:grid-cols-2">
           <SelectField
@@ -139,7 +139,7 @@ export default function EventForm({ initialValues, editing = false, submitLabel,
             options={DIVISION_OPTIONS} placeholder="Choose…"
           />
           <div className="sm:col-span-2">
-            <FormField label="Venue (address)" name="venue" value={values.venue} onChange={update} error={errors.venue} placeholder="e.g. Shapla Convention Hall, Mirpur 1, Dhaka" />
+            <FormField label="Venue (address)" name="venue" value={values.venue} onChange={update} error={errors.venue} />
           </div>
         </div>
 

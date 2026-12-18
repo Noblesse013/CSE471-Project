@@ -48,7 +48,6 @@ export default function LocationField({ value, onChange, errors = {} }) {
           <FormField
             label="Address" name="address" value={value.address} error={errors.address}
             onChange={(event) => set('address', event.target.value)}
-            placeholder="e.g. Road 90, Gulshan 2, Dhaka"
           />
         </div>
         <button
@@ -76,12 +75,12 @@ export default function LocationField({ value, onChange, errors = {} }) {
         <FormField
           label="Latitude" name="lat" type="number" inputMode="decimal" step="any" min="-90" max="90"
           value={value.lat} error={errors.lat} onChange={(event) => set('lat', event.target.value)}
-          hint="Filled in by Find, e.g. 23.7925"
+          hint="Filled in by Find"
         />
         <FormField
           label="Longitude" name="lon" type="number" inputMode="decimal" step="any" min="-180" max="180"
           value={value.lon} error={errors.lon} onChange={(event) => set('lon', event.target.value)}
-          hint="Filled in by Find, e.g. 90.4078"
+          hint="Filled in by Find"
         />
       </div>
     </fieldset>
