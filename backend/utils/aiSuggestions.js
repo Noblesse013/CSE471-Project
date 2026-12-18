@@ -25,7 +25,7 @@ const KINDS = Object.freeze({
   budget: { target: "event", fields: ["budget", "menu"] },
   food_plan: { target: "event", fields: ["menu"] },
   wording: { target: "invitation", fields: ["message"] },
-  template: { target: "invitation", fields: ["template"] }
+  template: { target: "invitation", fields: ["template", "palette", "font"] }
 });
 
 const MENU_ITEM_FIELDS = ["name", "category", "portionPerGuest", "unit", "unitPrice", "dietaryTags"];
@@ -65,7 +65,9 @@ function currentValues(event, kind) {
 
 // Stores a suggestion. `changes` must pass checkChanges: call it in askGemini's check first, so
 // bad AI output is rejected before it's counted as a usable answer.
-async function createSuggestion({ user, event, kind, input = null, output = null, changes, note = "" }) {
+// `batch`: an id shared by suggestions offered side by side as one choice (#71); applying one
+// discards the rest.
+async function createSuggestion({ user, event, kind, input = null, output = null, changes, note = "", batch = null }) {
   const problem = checkChanges(kind, changes);
   if (problem) throw new Error(`createSuggestion: ${problem}`);
   const before = currentValues(event, kind);
@@ -78,7 +80,8 @@ async function createSuggestion({ user, event, kind, input = null, output = null
     changes,
     before: Object.fromEntries(Object.keys(changes).map((field) => [field, before[field]])),
     note: String(note || "").slice(0, 500),
-    eventVersion: event.__v
+    eventVersion: event.__v,
+    batch
   });
 }
 
@@ -93,6 +96,7 @@ function toPublic(suggestion) {
     changes: s.changes,
     note: s.note,
     output: s.output,
+    batch: s.batch || null,
     createdAt: s.createdAt,
     decidedAt: s.decidedAt
   };
@@ -121,6 +125,15 @@ async function listSuggestions(user, eventId, status) {
   return AiSuggestion.find(filter).sort({ createdAt: -1, _id: -1 }).limit(50);
 }
 
+// Once one suggestion of a batch is applied, the others can't be chosen any more.
+async function closeBatch(applied) {
+  if (!applied.batch) return;
+  await AiSuggestion.updateMany(
+    { batch: applied.batch, _id: { $ne: applied._id }, status: "pending" },
+    { $set: { status: "discarded", decidedAt: new Date() } }
+  );
+}
+
 // Applies a pending suggestion once, only if the event hasn't changed since it was made.
 // Returns { suggestion, event, changed }. changed is false when the event already had AI's values:
 // the suggestion still counts as applied (it can't be applied again), but nothing was saved.
@@ -145,7 +158,11 @@ async function applySuggestion(id, user) {
     let saved;
     let changed = true;
     if (KINDS[suggestion.kind].target === "event") {
-      const result = await events.editEvent(event._id, { version: suggestion.eventVersion, ...suggestion.changes }, { note: APPLIED_NOTE, user });
+      // An AI food plan (#72) was made for a headcount: plan the menu for exactly that many people.
+      const planFor = suggestion.kind === "food_plan" && suggestion.output && Number.isInteger(suggestion.output.headcount)
+        ? suggestion.output.headcount
+        : undefined;
+      const result = await events.editEvent(event._id, { version: suggestion.eventVersion, ...suggestion.changes }, { note: APPLIED_NOTE, user, planFor });
       saved = result.event;
       changed = result.changes.length > 0;
     } else {
@@ -153,10 +170,11 @@ async function applySuggestion(id, user) {
       if (!invitation) {
         throw new ApiError(409, "INVITATION_NOT_SET_UP", "Set up the invitation first, then apply AI's suggestion.");
       }
-      if (Object.entries(suggestion.changes).every(([field, value]) => invitation[field] === value)) {
+      if (Object.entries(suggestion.changes).every(([field, value]) => (invitation[field] ?? null) === value)) {
         // Saving would only add an empty history entry, so nothing is saved.
         const current = await Event.findById(event._id);
         const data = events.withSummary(current);
+        await closeBatch(claimed);
         return { suggestion: claimed, event: data, changed: false };
       }
       // The saved invitation as the editor would send it, with only AI's field changed.
@@ -165,12 +183,15 @@ async function applySuggestion(id, user) {
         message: invitation.message,
         rsvpDeadline: invitation.rsvpDeadline.toISOString(),
         ...(invitation.coverImage ? { coverImage: invitation.coverImage } : {}),
+        ...(invitation.palette ? { palette: invitation.palette } : {}),
+        ...(invitation.font ? { font: invitation.font } : {}),
         ...suggestion.changes
       }, { note: APPLIED_NOTE, version: suggestion.eventVersion });
     }
     // Same as GET /api/events/:id, minus the raw invite token.
     const data = events.withSummary(saved);
     delete data.inviteToken;
+    await closeBatch(claimed);
     return { suggestion: claimed, event: data, changed };
   } catch (error) {
     await AiSuggestion.updateOne({ _id: claimed._id, status: "applied" }, { $set: { status: "pending", decidedAt: null } });

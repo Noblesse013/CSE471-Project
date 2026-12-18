@@ -28,7 +28,7 @@ const { activeEventLimit, assertCanAddActiveEvent, keepWithinActiveLimit, isActi
 
 const {
   EVENT_TYPES, DIVISIONS, EVENT_STATUSES, LOCKED_STATUSES, STATUS_TRANSITIONS, MENU_CATEGORIES,
-  FOOD_UNITS, CONTINUOUS_UNITS, DIETARY_TAGS, INVITATION_TEMPLATES, RSVP_RESPONSES, MAX_PARTY_SIZE,
+  FOOD_UNITS, CONTINUOUS_UNITS, DIETARY_TAGS, INVITATION_TEMPLATES, INVITATION_PALETTES, INVITATION_FONTS, RSVP_RESPONSES, MAX_PARTY_SIZE,
   MAX_CUSTOM_TAGS, MAX_GUEST_CUSTOM_NEEDS, MAX_CUSTOM_TAG_LENGTH, maxPortionPerGuest
 } = Event;
 
@@ -143,14 +143,17 @@ function parseEventFields(body, { partial }) {
   return Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
 }
 
-// The invitation's template and message, checked the same way for the editor and for AI
-// suggestions (#69, #73, #74). With required: false, a field that isn't sent stays undefined.
+// The invitation's template, message, colours and font, checked the same way for the editor and
+// for AI suggestions (#69, #73, #74). With required: false, a field that isn't sent stays undefined.
+// palette and font are always optional: not sent (or null) means the template's own (#74).
 function readInvitationText(body, { required }) {
   const template = readEnum(body, "template", INVITATION_TEMPLATES, { required });
+  const palette = readEnum(body, "palette", INVITATION_PALETTES);
+  const font = readEnum(body, "font", INVITATION_FONTS);
   const message = readString(body, "message", { required, min: 10, max: 1000 });
   const unknown = message && [...message.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).find((p) => !PLACEHOLDERS.includes(p));
   if (unknown) fail(`Unknown placeholder {${unknown}}. You can use: ${PLACEHOLDERS.map((p) => `{${p}}`).join(", ")}.`);
-  return { template, message };
+  return { template, message, palette, font };
 }
 
 function assertEditable(event) {
@@ -412,7 +415,9 @@ async function updateEvent(req, res) {
 // Returns { event, changes, foodPlanNeedsUpdate }; changes is empty if nothing changed (not saved).
 // `note` is added to the event's history entry (e.g. "Applied an AI suggestion").
 // `user`: who is editing, for the plan's active event limit (#70); the event's owner if not given.
-async function editEvent(eventId, body, { note, user } = {}) {
+// `planFor`: plan a changed menu for this headcount instead of the current plan's (an AI food plan
+// made for the attendance now, #72). The food plan then counts as updated for that headcount.
+async function editEvent(eventId, body, { note, user, planFor } = {}) {
   // Optional "version": the event's __v when the edit form was opened. If the event was saved
   // since (another tab, another device), answer 409 instead of silently overwriting that change.
   const { version, ...rest } = requireObjectBody(body);
@@ -457,10 +462,14 @@ async function editEvent(eventId, body, { note, user } = {}) {
     if (field === "menu") {
       const same = JSON.stringify(before.menu.map(({ name, category, portionPerGuest, unit, unitPrice, dietaryTags }) =>
         ({ name, category, portionPerGuest, unit, unitPrice: unitPrice || 0, dietaryTags }))) === JSON.stringify(value);
-      if (same) continue;
-      // New menu is planned for the same headcount as the current plan.
-      const headcount = event.foodPlan.headcount ?? event.guestCount;
+      // An AI food plan is often the same portions for a new headcount (#72): that still changes
+      // foodPlan.headcount and the planned quantities, so the menu isn't a no-op.
+      const newHeadcount = planFor !== undefined && planFor !== event.foodPlan.headcount;
+      if (same && !newHeadcount) continue;
+      // New menu is planned for the same headcount as the current plan, or the one asked for.
+      const headcount = planFor ?? event.foodPlan.headcount ?? event.guestCount;
       event.menu = value.map((item) => ({ ...item, plannedQuantity: quantityFor(item, headcount) }));
+      if (planFor !== undefined) event.foodPlan = { headcount: planFor, updatedAt: new Date() };
       changes.push({ field: "menu", from: `${before.menu.length} items`, to: `${value.length} items` });
       continue;
     }
@@ -472,7 +481,7 @@ async function editEvent(eventId, body, { note, user } = {}) {
   if (changes.length === 0) return { event, changes, foodPlanNeedsUpdate: false };
   // With no dishes before this edit there was no food plan to keep, so the
   // plan follows the current headcount instead of the one set at creation.
-  if (before.menu.length === 0) {
+  if (before.menu.length === 0 && planFor === undefined) {
     const headcount = buildFoodPlan(event).headcount;
     event.menu.forEach((item) => { item.plannedQuantity = quantityFor(item, headcount); });
     event.foodPlan = { headcount, updatedAt: new Date() };
@@ -529,7 +538,7 @@ async function deleteEvent(req, res) {
   });
 }
 
-// ---------- API 5 - PUT /api/events/:id/invitation   body: { template, message, rsvpDeadline } ----------
+// ---------- API 5 - PUT /api/events/:id/invitation   body: { template, message, rsvpDeadline, coverImage?, palette?, font? } ----------
 async function updateInvitation(req, res) {
   const saved = await saveInvitation(req.params.id, req.body);
   res.json({
@@ -549,8 +558,8 @@ async function updateInvitation(req, res) {
 // `version` (optional): the event's __v the change was based on; 409 EVENT_CHANGED if it moved on.
 async function saveInvitation(eventId, rawBody, { note, version } = {}) {
   const body = requireObjectBody(rawBody);
-  rejectUnknownFields(body, ["template", "message", "rsvpDeadline", "coverImage"]);
-  const { template, message } = readInvitationText(body, { required: true });
+  rejectUnknownFields(body, ["template", "message", "rsvpDeadline", "coverImage", "palette", "font"]);
+  const { template, message, palette = null, font = null } = readInvitationText(body, { required: true });
   const rsvpDeadline = readDate(body, "rsvpDeadline", { required: true, future: true });
   const coverImage = readString(body, "coverImage", { max: 2048 }) || null;
 
@@ -566,12 +575,16 @@ async function saveInvitation(eventId, rawBody, { note, version } = {}) {
 
   const previous = event.invitation;
   if (!event.inviteToken) event.inviteToken = randomBytes(16).toString("base64url");
-  event.invitation = { template, message, rsvpDeadline, coverImage, updatedAt: new Date() };
+  event.invitation = { template, palette, font, message, rsvpDeadline, coverImage, updatedAt: new Date() };
+  const was = (field) => (previous ? previous[field] ?? null : null);
   event.history.push({
     type: "invitation_updated",
     changes: [
-      { field: "template", from: previous ? previous.template : null, to: template },
-      { field: "rsvpDeadline", from: previous ? previous.rsvpDeadline : null, to: rsvpDeadline }
+      { field: "template", from: was("template"), to: template },
+      // The colours and font only when they changed, so older histories read the same.
+      ...["palette", "font"].filter((f) => was(f) !== (f === "palette" ? palette : font))
+        .map((f) => ({ field: f, from: was(f), to: f === "palette" ? palette : font })),
+      { field: "rsvpDeadline", from: was("rsvpDeadline"), to: rsvpDeadline }
     ],
     ...(note ? { note } : {})
   });
@@ -759,6 +772,8 @@ async function getPublicInvitation(req, res) {
       division: event.division,
       message: renderInvitation(event, "Guest"),
       template: event.invitation.template,
+      palette: event.invitation.palette || null,
+      font: event.invitation.font || null,
       coverImage: event.invitation.coverImage,
       rsvpDeadline: event.invitation.rsvpDeadline,
       status: event.status
@@ -807,6 +822,7 @@ module.exports = {
   rejectFoodPlan,
   // used by AI suggestions (#69), so applying one follows the same rules as a manual edit
   editEvent,
+  assertEditable,
   saveInvitation,
   parseEventFields,
   readInvitationText,
