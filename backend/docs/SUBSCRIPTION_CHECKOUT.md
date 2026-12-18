@@ -76,3 +76,9 @@ are in one function, `decidePlanChange`:
 - `usage.aiRequests` comes from `aiUsage` (`utils/gemini.js`): this month's requests and the plan's limit.
 - `usage.activeEvents` comes from `activeEventLimit` (`utils/activeEvents.js`): draft and published events whose date hasn't passed, and the plan's limit.
 - `scheduled` is the next plan that hasn't started yet (a downgrade), or `null`.
+
+## Plan expiry (#81)
+
+- Nothing is deleted or hidden when a plan ends: events, reports, contributions, bookings and food records stay readable. `Subscription.currentFor` already treats a plan past `endsAt` as Starter, so only NEW limited actions follow Starter limits.
+- `GET /api/cron/plan-expiry` (header `Authorization: Bearer $CRON_SECRET`, same secret as #87; daily in `vercel.json`) marks ended `active` subscriptions `expired` with one conditional update each; repeats and simultaneous runs change nothing. Scheduled plans (`startsAt` in the future) are left alone.
+- A user left on Starter gets one "Your plan ended" bell notification; a running plan ending within 3 days gets one reminder (`reminderSentAt`), unless a scheduled plan starts when it ends. A failed notification never fails the job.
