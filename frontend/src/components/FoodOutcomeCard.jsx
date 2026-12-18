@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../lib/api.js'
 import { formatQuantity, unitLabel, unitTakesDecimals } from '../lib/food.js'
 import {
-  confirmationDetails, distributionRows, lostRows, outcomeHeadline, outcomeRows, peopleText, requestRows,
+  confirmationDetails, distributionRows, lostRows, outcomeFoodLine, outcomeHeadline, outcomeRows, peopleText, requestRows,
 } from '../lib/foodOutcome.js'
 import { formatDateTime } from '../lib/pickups.js'
 import ConfirmArrivalForm from './ConfirmArrivalForm.jsx'
@@ -18,8 +18,9 @@ const CARD = 'rounded-xl border border-gray-200 bg-white p-5 shadow-sm'
 // each recorded part, and what is still to record. The orphanage that received it confirms what
 // arrived here, the street outreach group records what it handed out, and either coordinator records
 // lost food (disposal or a later shortage), when the server says this user may. `refreshKey` reloads
-// it when the pickup changes.
-export default function FoodOutcomeCard({ pickupId, units, refreshKey }) {
+// it when the pickup changes. `showFood` names the food, its donor and its receiver, for the outcome's
+// own page under History, where the pickup details aren't shown.
+export default function FoodOutcomeCard({ pickupId, units, refreshKey, showFood = false }) {
   const [outcome, setOutcome] = useState(null)
   const [requests, setRequests] = useState(null)
   const [requestsError, setRequestsError] = useState('')
@@ -88,6 +89,7 @@ export default function FoodOutcomeCard({ pickupId, units, refreshKey }) {
       {!outcome && !error && <p className="mt-2 text-sm text-gray-500">Loading…</p>}
       {outcome && (
         <>
+          {showFood && <p className="mt-0.5 text-sm font-medium text-gray-900">{outcomeFoodLine(outcome)}</p>}
           <p className="mt-0.5 text-sm text-gray-600">
             What happened to the food after delivery{outcome.deliveredAt ? ` · delivered ${formatDateTime(outcome.deliveredAt)} BST` : ''}
           </p>

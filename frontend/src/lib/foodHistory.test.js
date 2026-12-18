@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  HISTORY_KINDS, historyKindLabel, historyProblem, historyQuery, historyRows, historyStatusLabel, historySummary,
+  HISTORY_KINDS, historyKindLabel, historyProblem, historyQuery, historyRows, historyStatusLabel, historySummary, outcomePath,
 } from './foodHistory.js'
 
 const row = (overrides = {}) => ({
   _id: 'd1',
+  pickup: 'p1',
   deliveredAt: '2026-12-12T05:00:00Z',
   foodName: 'Chicken biryani',
   unit: 'kg',
@@ -53,6 +54,7 @@ test('the query string drops empty fields and keeps page 1 out', () => {
 test('rows use the Dhaka day and names, with raw amounts for the page formatter', () => {
   assert.deepEqual(historyRows([row()]), [{
     id: 'd1',
+    pickup: 'p1',
     date: '12 Dec 2026',
     foodName: 'Chicken biryani',
     unit: 'kg',
@@ -70,6 +72,13 @@ test('rows use the Dhaka day and names, with raw amounts for the page formatter'
   assert.equal(late.date, '13 Dec 2026', '01:30 in Dhaka is the next day')
   assert.equal(historyRows([row({ coordinator: null, parts: null, remaining: null })])[0].receiver, 'Unknown receiver')
   assert.deepEqual(historyRows(), [])
+})
+
+test('each record opens its outcome under History', () => {
+  assert.equal(outcomePath('a03b00000000000000000001'), '/history/a03b00000000000000000001')
+  assert.equal(outcomePath('a/b'), '/history/a%2Fb')
+  assert.equal(outcomePath(null), null)
+  assert.equal(historyRows([row({ pickup: undefined })])[0].pickup, null)
 })
 
 test('the summary counts deliveries and only shows pages when there are some', () => {

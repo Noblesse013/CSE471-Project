@@ -51,6 +51,7 @@ import PickupDashboardPage from './pages/PickupDashboardPage.jsx'
 import PickupTrackingPage from './pages/PickupTrackingPage.jsx'
 import PaymentResultPage from './pages/PaymentResultPage.jsx'
 import FoodHistoryPage from './pages/FoodHistoryPage.jsx'
+import FoodOutcomePage from './pages/FoodOutcomePage.jsx'
 import HostQuotationsPage from './pages/HostQuotationsPage.jsx'
 import RequestQuotationPage from './pages/RequestQuotationPage.jsx'
 import VendorQuotationsPage from './pages/VendorQuotationsPage.jsx'
@@ -124,6 +125,7 @@ export default function App() {
             <Route path="/food/requests/:id/edit" element={<FoodRequesterOnly><EditFoodRequestPage /></FoodRequesterOnly>} />
             {/* Food history (#99, Round 5): the API scopes it by role. The old donor address redirects. */}
             <Route path="/history" element={<HistoryOnly><FoodHistoryPage /></HistoryOnly>} />
+            <Route path="/history/:pickupId" element={<HistoryOnly><FoodOutcomePage /></HistoryOnly>} />
             <Route path="/donor/history" element={<Navigate to="/history" replace />} />
             {/* Donor page planned for Module 3: it says so instead of showing anything made up. */}
             <Route path="/donor/impact" element={<RoleOnly role="donor"><ComingSoonPage

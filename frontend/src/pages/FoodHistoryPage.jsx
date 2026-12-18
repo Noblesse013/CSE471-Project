@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/auth-context.js'
 import {
   DashboardPage, ListPanel, PanelEmpty, PanelError, PanelNote, PRIMARY_BUTTON, SECONDARY_BUTTON,
@@ -6,7 +7,7 @@ import {
 import { api } from '../lib/api.js'
 import { formatQuantity, unitLabel, useFoodUnits } from '../lib/food.js'
 import {
-  HISTORY_KINDS, historyProblem, historyQuery, historyRows, historyStatusLabel, historySummary,
+  HISTORY_KINDS, historyProblem, historyQuery, historyRows, historyStatusLabel, historySummary, outcomePath,
 } from '../lib/foodHistory.js'
 
 const LABEL = 'block text-sm font-medium text-gray-800'
@@ -167,7 +168,11 @@ export default function FoodHistoryPage() {
                   <tr key={row.id}>
                     <td className="whitespace-nowrap px-5 py-3 text-gray-700">{row.date}</td>
                     <td className="px-3 py-3">
-                      <p className="font-medium text-gray-900">{row.foodName}</p>
+                      {outcomePath(row.pickup) ? (
+                        <Link to={outcomePath(row.pickup)} className="font-medium text-emerald-700 hover:underline">{row.foodName}</Link>
+                      ) : (
+                        <p className="font-medium text-gray-900">{row.foodName}</p>
+                      )}
                       <p className="text-xs text-gray-500">{CATEGORY_LABELS[row.category] || row.category}</p>
                     </td>
                     <td className="px-3 py-3 text-gray-700">{row.donor || '—'}</td>
