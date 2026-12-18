@@ -204,3 +204,9 @@ confirmation, a decline and a vendor's cancellation. A failed notification never
 - Recorded only by the paid step after SSLCOMMERZ validation (`utils/bookingDepositPayments.js`). Repeated or simultaneous callbacks record it once; one payment records at most one deposit (unique `deposit.tranId`).
 - A payment for a booking that is no longer active, or a second deposit, stays `paid` with `fulfillmentError` for review.
 - The view adds `deposit: { amountBdt, paidAt, balanceDue }` (or `null`) and `depositDue`. The price never changes. History gets a `deposit_paid` entry.
+
+## Reviews (Phase D)
+
+- `POST /api/bookings/:id/review` (host of a `completed` booking) `{ rating: 1-5 whole, comment?: ≤1000 }`. One per booking (`409 ALREADY_REVIEWED`); not completed → `409 BOOKING_NOT_COMPLETED`. Never deleted.
+- `GET /api/bookings/:id/review`: the booking's host, vendor or an admin → the review or `null`.
+- `GET /api/providers/:id/reviews`: anyone who may see the profile → `{ rating: { average, count }, reviews }`. `GET /api/providers/:id` adds `rating`.
