@@ -100,4 +100,4 @@ async function runPickupReminders(req, res) {
   res.json({ success: true, data: { at: now.toISOString(), sent } });
 }
 
-module.exports = { runPickupReminders };
+module.exports = { runPickupReminders, requireCronSecret };
