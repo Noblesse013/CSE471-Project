@@ -65,7 +65,9 @@ function currentValues(event, kind) {
 
 // Stores a suggestion. `changes` must pass checkChanges: call it in askGemini's check first, so
 // bad AI output is rejected before it's counted as a usable answer.
-async function createSuggestion({ user, event, kind, input = null, output = null, changes, note = "" }) {
+// `batch`: an id shared by suggestions offered side by side as one choice (#71); applying one
+// discards the rest.
+async function createSuggestion({ user, event, kind, input = null, output = null, changes, note = "", batch = null }) {
   const problem = checkChanges(kind, changes);
   if (problem) throw new Error(`createSuggestion: ${problem}`);
   const before = currentValues(event, kind);
@@ -78,7 +80,8 @@ async function createSuggestion({ user, event, kind, input = null, output = null
     changes,
     before: Object.fromEntries(Object.keys(changes).map((field) => [field, before[field]])),
     note: String(note || "").slice(0, 500),
-    eventVersion: event.__v
+    eventVersion: event.__v,
+    batch
   });
 }
 
@@ -93,6 +96,7 @@ function toPublic(suggestion) {
     changes: s.changes,
     note: s.note,
     output: s.output,
+    batch: s.batch || null,
     createdAt: s.createdAt,
     decidedAt: s.decidedAt
   };
@@ -119,6 +123,15 @@ async function listSuggestions(user, eventId, status) {
   if (!canManageEvent(user, event)) throw new ApiError(404, "EVENT_NOT_FOUND", "Event not found.");
   const filter = { event: event._id, user: user._id, ...(status ? { status } : {}) };
   return AiSuggestion.find(filter).sort({ createdAt: -1, _id: -1 }).limit(50);
+}
+
+// Once one suggestion of a batch is applied, the others can't be chosen any more.
+async function closeBatch(applied) {
+  if (!applied.batch) return;
+  await AiSuggestion.updateMany(
+    { batch: applied.batch, _id: { $ne: applied._id }, status: "pending" },
+    { $set: { status: "discarded", decidedAt: new Date() } }
+  );
 }
 
 // Applies a pending suggestion once, only if the event hasn't changed since it was made.
@@ -157,6 +170,7 @@ async function applySuggestion(id, user) {
         // Saving would only add an empty history entry, so nothing is saved.
         const current = await Event.findById(event._id);
         const data = events.withSummary(current);
+        await closeBatch(claimed);
         return { suggestion: claimed, event: data, changed: false };
       }
       // The saved invitation as the editor would send it, with only AI's field changed.
@@ -171,6 +185,7 @@ async function applySuggestion(id, user) {
     // Same as GET /api/events/:id, minus the raw invite token.
     const data = events.withSummary(saved);
     delete data.inviteToken;
+    await closeBatch(claimed);
     return { suggestion: claimed, event: data, changed };
   } catch (error) {
     await AiSuggestion.updateOne({ _id: claimed._id, status: "applied" }, { $set: { status: "pending", decidedAt: null } });

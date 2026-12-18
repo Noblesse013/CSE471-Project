@@ -807,6 +807,7 @@ module.exports = {
   rejectFoodPlan,
   // used by AI suggestions (#69), so applying one follows the same rules as a manual edit
   editEvent,
+  assertEditable,
   saveInvitation,
   parseEventFields,
   readInvitationText,
