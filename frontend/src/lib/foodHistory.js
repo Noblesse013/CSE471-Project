@@ -69,6 +69,7 @@ export function historyQuery(form = {}, page = 1) {
 export function historyRows(rows = []) {
   return rows.map((row) => ({
     id: row._id,
+    pickup: row.pickup || null,
     date: dayLabel(dhakaDay(row.deliveredAt)),
     foodName: row.foodName,
     unit: row.unit,
@@ -82,6 +83,12 @@ export function historyRows(rows = []) {
     status: row.status,
     category: row.category,
   }))
+}
+
+// Where one record's full outcome opens (the Food outcome card), or null without a pickup id.
+// Donors, hosts and admins can't open the pickup page, so the card has its own page under History.
+export function outcomePath(pickupId) {
+  return pickupId ? `/history/${encodeURIComponent(pickupId)}` : null
 }
 
 // '12 deliveries · page 2 of 3', or null when there is nothing to count.

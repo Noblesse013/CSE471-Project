@@ -26,6 +26,17 @@ export function outcomeRows(outcome) {
   return rows
 }
 
+// Which food this is and where it went, for the outcome's own page (opened from History), e.g.
+// 'Chicken biryani · from Dana Donor to Hope Orphanage'. '' when there is no outcome yet.
+export function outcomeFoodLine(outcome) {
+  if (!outcome) return ''
+  const from = outcome.donor && outcome.donor.name ? ` · from ${outcome.donor.name}` : ''
+  const to = outcome.coordinator && outcome.coordinator.name
+    ? `${from ? ' to' : ' · to'} ${outcome.coordinator.name}`
+    : ''
+  return `${outcome.foodName || 'Food'}${from}${to}`
+}
+
 // What has happened so far, worded for who received the food: { tone, title, text } or null.
 // `amount` turns a number into words with the unit, e.g. (n) => formatQuantity(n, 'kg').
 export function outcomeHeadline(outcome, amount = String) {

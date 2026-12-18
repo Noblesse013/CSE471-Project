@@ -4,7 +4,7 @@ import {
   arrivalAmounts, arrivalBody, arrivalProblem, arrivalSummary, confirmationDetails, correctionBody, correctionForm,
   correctionProblem, dayLabel, destinationBody, destinationForm, destinationProblem, dhakaDay, DISPOSAL_REASON_LABELS,
   disposalBody, disposalProblem, distributionBody, distributionProblem, distributionRows, distributionSummary, lostRows,
-  outcomeHeadline, outcomeRows, peopleText, requestRows, requestSummary, shortageBody, shortageProblem,
+  outcomeFoodLine, outcomeHeadline, outcomeRows, peopleText, requestRows, requestSummary, shortageBody, shortageProblem,
 } from './foodOutcome.js'
 
 const ZERO = { shortage: 0, accepted: 0, distributed: 0, rejectedUnsafe: 0, disputed: 0, disposed: 0, redirected: 0 }
@@ -400,4 +400,13 @@ test('request summaries and rows: what would change, who asked, and the admin de
   assert.match(rows[1].statusClass, /emerald/)
   assert.deepEqual(rows[1].decision, { by: 'Ada Admin', at: '2026-12-12T08:00:00Z', note: 'Checked and approved.' })
   assert.deepEqual(requestRows(null), [])
+})
+
+test('the outcome page names the food, who gave it and who received it', () => {
+  const outcome = { foodName: 'Chicken biryani', donor: { name: 'Dana Donor' }, coordinator: { name: 'Hope Orphanage' } }
+  assert.equal(outcomeFoodLine(outcome), 'Chicken biryani · from Dana Donor to Hope Orphanage')
+  assert.equal(outcomeFoodLine({ ...outcome, donor: null }), 'Chicken biryani · to Hope Orphanage')
+  assert.equal(outcomeFoodLine({ ...outcome, coordinator: null }), 'Chicken biryani · from Dana Donor')
+  assert.equal(outcomeFoodLine({ foodName: '' }), 'Food')
+  assert.equal(outcomeFoodLine(null), '')
 })
