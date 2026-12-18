@@ -158,7 +158,11 @@ async function applySuggestion(id, user) {
     let saved;
     let changed = true;
     if (KINDS[suggestion.kind].target === "event") {
-      const result = await events.editEvent(event._id, { version: suggestion.eventVersion, ...suggestion.changes }, { note: APPLIED_NOTE, user });
+      // An AI food plan (#72) was made for a headcount: plan the menu for exactly that many people.
+      const planFor = suggestion.kind === "food_plan" && suggestion.output && Number.isInteger(suggestion.output.headcount)
+        ? suggestion.output.headcount
+        : undefined;
+      const result = await events.editEvent(event._id, { version: suggestion.eventVersion, ...suggestion.changes }, { note: APPLIED_NOTE, user, planFor });
       saved = result.event;
       changed = result.changes.length > 0;
     } else {

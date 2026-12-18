@@ -412,7 +412,9 @@ async function updateEvent(req, res) {
 // Returns { event, changes, foodPlanNeedsUpdate }; changes is empty if nothing changed (not saved).
 // `note` is added to the event's history entry (e.g. "Applied an AI suggestion").
 // `user`: who is editing, for the plan's active event limit (#70); the event's owner if not given.
-async function editEvent(eventId, body, { note, user } = {}) {
+// `planFor`: plan a changed menu for this headcount instead of the current plan's (an AI food plan
+// made for the attendance now, #72). The food plan then counts as updated for that headcount.
+async function editEvent(eventId, body, { note, user, planFor } = {}) {
   // Optional "version": the event's __v when the edit form was opened. If the event was saved
   // since (another tab, another device), answer 409 instead of silently overwriting that change.
   const { version, ...rest } = requireObjectBody(body);
@@ -457,10 +459,14 @@ async function editEvent(eventId, body, { note, user } = {}) {
     if (field === "menu") {
       const same = JSON.stringify(before.menu.map(({ name, category, portionPerGuest, unit, unitPrice, dietaryTags }) =>
         ({ name, category, portionPerGuest, unit, unitPrice: unitPrice || 0, dietaryTags }))) === JSON.stringify(value);
-      if (same) continue;
-      // New menu is planned for the same headcount as the current plan.
-      const headcount = event.foodPlan.headcount ?? event.guestCount;
+      // An AI food plan is often the same portions for a new headcount (#72): that still changes
+      // foodPlan.headcount and the planned quantities, so the menu isn't a no-op.
+      const newHeadcount = planFor !== undefined && planFor !== event.foodPlan.headcount;
+      if (same && !newHeadcount) continue;
+      // New menu is planned for the same headcount as the current plan, or the one asked for.
+      const headcount = planFor ?? event.foodPlan.headcount ?? event.guestCount;
       event.menu = value.map((item) => ({ ...item, plannedQuantity: quantityFor(item, headcount) }));
+      if (planFor !== undefined) event.foodPlan = { headcount: planFor, updatedAt: new Date() };
       changes.push({ field: "menu", from: `${before.menu.length} items`, to: `${value.length} items` });
       continue;
     }
@@ -472,7 +478,7 @@ async function editEvent(eventId, body, { note, user } = {}) {
   if (changes.length === 0) return { event, changes, foodPlanNeedsUpdate: false };
   // With no dishes before this edit there was no food plan to keep, so the
   // plan follows the current headcount instead of the one set at creation.
-  if (before.menu.length === 0) {
+  if (before.menu.length === 0 && planFor === undefined) {
     const headcount = buildFoodPlan(event).headcount;
     event.menu.forEach((item) => { item.plannedQuantity = quantityFor(item, headcount); });
     event.foodPlan = { headcount, updatedAt: new Date() };
