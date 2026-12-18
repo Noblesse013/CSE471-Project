@@ -56,7 +56,7 @@ Accounts and login (`/api/auth/register`, `/login`, `/logout`, `/me`) are descri
 
 Plans (`/api/plans`) and each user's subscription (`/api/subscriptions/me`) are described in [docs/PLANS_API_GUIDE.md](docs/PLANS_API_GUIDE.md).
 
-Quotations, bookings and reviews (`/api/quotations`, #101) are described in [docs/BOOKINGS_API.md](docs/BOOKINGS_API.md).
+Quotations, bookings and reviews (`/api/quotations`, `/api/bookings`, #101) are described in [docs/BOOKINGS_API.md](docs/BOOKINGS_API.md).
 
 `npm run dev` uses Nodemon to restart the server automatically when files change.
 
