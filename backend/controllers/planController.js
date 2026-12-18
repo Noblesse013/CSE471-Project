@@ -1,6 +1,7 @@
 // Plans and each user's subscription (#75). The plan table lives in utils/plans.js.
 const Subscription = require("../models/Subscription");
 const { listPlans, findPlan, DEFAULT_PLAN } = require("../utils/plans");
+const { planUsage, scheduledPlanFor } = require("../utils/subscriptionUsage");
 
 // Decision #91 (Option A): only hosts buy plans.
 const BUYER_ROLES = Object.freeze(["host"]);
@@ -11,7 +12,8 @@ async function getPlans(req, res) {
 }
 
 // GET /api/subscriptions/me -> the logged-in user's current plan and when it ends.
-//   { plan, status: "active" | "free", startsAt, endsOn, canBuyPlans }
+//   { plan, status: "active" | "free", startsAt, endsOn, canBuyPlans, usage, scheduled }
+// usage and scheduled (a plan waiting to start, or null) come from utils/subscriptionUsage.js (#80).
 // No current subscription (none, or the last one ended) is Starter, with status "free".
 async function getMySubscription(req, res) {
   const subscription = await Subscription.currentFor(req.user._id);
@@ -23,7 +25,9 @@ async function getMySubscription(req, res) {
       status: subscription ? "active" : "free",
       startsAt: subscription ? subscription.startsAt : null,
       endsOn: subscription ? subscription.endsAt : null,
-      canBuyPlans: BUYER_ROLES.includes(req.user.role)
+      canBuyPlans: BUYER_ROLES.includes(req.user.role),
+      usage: await planUsage(req.user),
+      scheduled: await scheduledPlanFor(req.user._id)
     }
   });
 }

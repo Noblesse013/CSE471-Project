@@ -3,6 +3,6 @@
 // is paid. One require per feature that takes money; each file calls
 // checkout.registerPurpose(purpose, { onPaid, returnPath }). Still to come:
 //
-//   require("./subscriptionPayments");   // plans (#80)
 //   require("./bookingDepositPayments"); // booking deposits (Module 3)
 require("./contributionPayments"); // cash and sponsorship contributions (#97)
+require("./subscriptionPayments"); // plans (#80)

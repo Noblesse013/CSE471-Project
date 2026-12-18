@@ -7,6 +7,7 @@ import {
 } from '../components/Dashboard.jsx'
 import ActiveEventLimit from '../components/ActiveEventLimit.jsx'
 import { EventAlerts } from '../components/EventInsights.jsx'
+import MyPlanBox from '../components/MyPlanBox.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
 import { dayWord, daysAway, hostBento } from '../lib/dashboards.js'
@@ -128,6 +129,8 @@ export default function MyEventsPage() {
           ) : 'After an event is completed, you can share its leftover food with orphanages from the event page.'}
         </Strip>
       </BentoGrid>
+
+      <MyPlanBox />
 
       <ListPanel
         title="My events"
