@@ -4,6 +4,7 @@ const { ApiError } = require("../utils/apiResponse");
 const { canSeeEverything, BOOKABLE_FILTER, filterBookable } = require("../middleware/providerAccess");
 const { uploadFile, deleteFile, sendPrivateFile, IMAGE_TYPES } = require("../utils/upload");
 const { markForReview } = require("../utils/verification");
+const { attachBookedSlots } = require("../utils/bookings");
 const {
   dayAvailability,
   publicDay,
@@ -666,6 +667,7 @@ async function checkCapacity(req, res) {
   }
 
   const provider = await findProvider(req.params.id);
+  await attachBookedSlots(provider, { date }); // booked shifts count as busy (#101)
   const { minGuests, maxGuests } = provider.capacity;
   if (maxGuests == null) throw new ApiError(409, "CAPACITY_NOT_SET", "This provider has not set its guest capacity yet.");
 
@@ -703,6 +705,7 @@ async function getAvailability(req, res) {
   if (daysBetween(from, to) + 1 > MAX_CALENDAR_DAYS) throw bad(`The range can be at most ${MAX_CALENDAR_DAYS} days.`);
 
   const provider = await findProvider(req.params.id);
+  await attachBookedSlots(provider, { from, to }); // booked shifts count as busy (#101)
   const full = canSeeEverything(req.user, provider);
   const calendar = [];
   for (let date = from; date <= to; date = addDays(date, 1)) {
