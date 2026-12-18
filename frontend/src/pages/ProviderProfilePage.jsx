@@ -93,6 +93,12 @@ export default function ProviderProfilePage() {
         <div>
           <h1 className="text-3xl font-semibold text-gray-900">{provider.name}</h1>
           <p className="mt-1 text-gray-600">{CATEGORY_LABELS[provider.category] || provider.category}</p>
+          {user && user.role === 'host' && approved && (
+            // UI STYLE: green "Request a quote" button for hosts (#101).
+            <Link to={`/quotations/new?provider=${provider._id}`} className="mt-3 inline-block rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800">
+              Request a quote
+            </Link>
+          )}
         </div>
         <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${credential.className}`}>
           {approved ? 'Verified vendor' : credential.label}
