@@ -6,6 +6,7 @@ const { receiveFile } = require("../../utils/upload");
 const events = require("../../controllers/eventController");
 const finance = require("../../controllers/eventFinanceController");
 const reports = require("../../controllers/eventReportController");
+const aiHelp = require("../../controllers/aiHelpController");
 
 // Mounted at /api/events
 const router = express.Router();
@@ -50,5 +51,11 @@ router.post("/:id/contributions/:contributionId/checkout", owner, asyncHandler(f
 // Reports (#100): money and food outcomes. On screen for every plan; the file from Plus up.
 router.get("/:id/report", owner, asyncHandler(reports.getEventReport));
 router.get("/:id/report/download", owner, asyncHandler(reports.downloadEventReport));
+
+// AI help (#88). AI only suggests; the host applies or discards each suggestion with /api/ai/suggestions.
+router.post("/:id/ai/budget-options", owner, asyncHandler(aiHelp.suggestBudgetOptions));
+router.post("/:id/ai/food-plan", owner, asyncHandler(aiHelp.suggestFoodPlan));
+router.post("/:id/ai/invitation-wording", owner, asyncHandler(aiHelp.suggestInvitationWording));
+router.post("/:id/ai/invitation-design", owner, asyncHandler(aiHelp.suggestInvitationDesign));
 
 module.exports = router;

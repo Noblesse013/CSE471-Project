@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import AiInvitationDesign from '../components/AiInvitationDesign.jsx'
+import AiInvitationWording from '../components/AiInvitationWording.jsx'
 import FormField from '../components/FormField.jsx'
 import InvitationCard from '../components/InvitationCard.jsx'
 import { api } from '../lib/api.js'
 import {
-  INVITATION_MESSAGE_MAX, INVITATION_MESSAGE_MIN, INVITATION_TEMPLATES, LOCKED_STATUSES, PLACEHOLDERS,
+  INVITATION_FONTS, INVITATION_MESSAGE_MAX, INVITATION_MESSAGE_MIN, INVITATION_PALETTES, INVITATION_TEMPLATES, LOCKED_STATUSES, PLACEHOLDERS,
   fromDhakaInput, renderInvitationMessage, toDhakaInput, unknownPlaceholders,
 } from '../lib/events.js'
 import { fieldErrorFrom } from '../lib/fieldErrors.js'
 import { MAX_PHOTO_BYTES, PHOTO_TYPES } from '../lib/providers.js'
 
-const FIELDS = ['template', 'message', 'rsvpDeadline', 'coverImage']
+const FIELDS = ['template', 'palette', 'font', 'message', 'rsvpDeadline', 'coverImage']
 const DEFAULT_MESSAGE = 'Dear {guest},\n\nYou are warmly invited to {title} on {date} at {venue}.\n\nPlease let us know if you can come by {deadline}.'
 
 // /events/:id/invitation: write the invitation (#12) with a live preview of what guests will see.
@@ -36,6 +38,8 @@ export default function InvitationEditorPage() {
         const inv = data.invitation
         setValues({
           template: inv ? inv.template : 'classic',
+          palette: (inv && inv.palette) || '',
+          font: (inv && inv.font) || '',
           message: inv ? inv.message : DEFAULT_MESSAGE,
           rsvpDeadline: inv ? toDhakaInput(inv.rsvpDeadline) : '',
           coverImage: (inv && inv.coverImage) || '',
@@ -137,6 +141,8 @@ export default function InvitationEditorPage() {
     try {
       const body = {
         template: values.template,
+        ...(values.palette ? { palette: values.palette } : {}),
+        ...(values.font ? { font: values.font } : {}),
         message: values.message.trim(),
         rsvpDeadline: fromDhakaInput(values.rsvpDeadline),
         ...(values.coverImage.trim() ? { coverImage: values.coverImage.trim() } : {}),
@@ -188,6 +194,42 @@ export default function InvitationEditorPage() {
                 ))}
               </div>
             </fieldset>
+
+            <fieldset>
+              <legend className="text-sm font-medium text-gray-800">Colours</legend>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {[{ value: '', label: 'Template colours' }, ...INVITATION_PALETTES].map((p) => (
+                  <label
+                    key={p.value || 'template'}
+                    title={p.label}
+                    className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-emerald-300 ${
+                      values.palette === p.value ? 'border-emerald-600 bg-emerald-50 ring-1 ring-emerald-600' : 'border-gray-300 hover:border-gray-400'
+                    }`}
+                  >
+                    <input type="radio" name="palette" value={p.value} className="sr-only" checked={values.palette === p.value} onChange={() => set('palette', p.value)} />
+                    {p.background && (
+                      <span aria-hidden="true" className="inline-flex h-5 w-5 items-center justify-center rounded-full border text-[10px] font-bold" style={{ background: p.background, color: p.heading, borderColor: p.accent }}>
+                        A
+                      </span>
+                    )}
+                    <span className="text-gray-800">{p.label}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+
+            <div>
+              <label htmlFor="font" className="block text-sm font-medium text-gray-800">Font</label>
+              <select
+                id="font" value={values.font} onChange={(e) => set('font', e.target.value)}
+                className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900 shadow-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+              >
+                <option value="">The template's own font</option>
+                {INVITATION_FONTS.map((f) => <option key={f.value} value={f.value} style={{ fontFamily: f.family }}>{f.label}</option>)}
+              </select>
+              {errors.palette && <p className="mt-1 text-sm text-red-600">{errors.palette}</p>}
+              {errors.font && <p className="mt-1 text-sm text-red-600">{errors.font}</p>}
+            </div>
 
             <div>
               <label htmlFor="message" className="block text-sm font-medium text-gray-800">Message</label>
@@ -271,11 +313,42 @@ export default function InvitationEditorPage() {
               division={event.division}
               message={previewMessage}
               coverImage={/^https?:\/\/\S+$/i.test(values.coverImage.trim()) ? values.coverImage.trim() : null}
+              palette={values.palette || null}
+              font={values.font || null}
             />
           </div>
           <p className="mt-2 text-xs text-gray-500">
             {'{guest}'} shows as &ldquo;Guest&rdquo; on the shared page, because the same link goes to everyone.
           </p>
+
+          <div className="mt-6">
+            <AiInvitationWording
+              event={event}
+              onApplied={(updated) => {
+                // Applying saved AI's text on the invitation; show it in the editor too.
+                setEvent(updated)
+                if (updated.invitation) set('message', updated.invitation.message)
+              }}
+            />
+          </div>
+
+          <div className="mt-6">
+            <AiInvitationDesign
+              event={event}
+              onApplied={(updated) => {
+                // Applying saved AI's design on the invitation; show it in the editor too.
+                setEvent(updated)
+                if (updated.invitation) {
+                  setValues((current) => ({
+                    ...current,
+                    template: updated.invitation.template,
+                    palette: updated.invitation.palette || '',
+                    font: updated.invitation.font || '',
+                  }))
+                }
+              }}
+            />
+          </div>
         </section>
       </div>
     </main>

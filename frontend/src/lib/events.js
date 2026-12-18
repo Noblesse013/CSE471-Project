@@ -110,6 +110,43 @@ export const INVITATION_TEMPLATES = [
   { value: 'minimal', label: 'Minimal', description: 'Plain and simple' },
 ]
 
+// Colours and fonts on top of the template (#74). Must match backend/utils/invitationDesign.js: the
+// same ids and colours (src/lib/events.test.js checks both, and that every palette's text keeps a
+// contrast of at least 4.5:1). Only these ids are stored; the card draws the colours from this list.
+export const INVITATION_PALETTES = [
+  { value: 'gold', label: 'Gold', background: '#FFFBEB', heading: '#78350F', text: '#1F2937', accent: '#92400E' },
+  { value: 'rose', label: 'Rose', background: '#FFF1F2', heading: '#9F1239', text: '#1F2937', accent: '#9F1239' },
+  { value: 'emerald', label: 'Emerald', background: '#ECFDF5', heading: '#065F46', text: '#1F2937', accent: '#047857' },
+  { value: 'royal', label: 'Royal', background: '#EEF2FF', heading: '#3730A3', text: '#1F2937', accent: '#4338CA' },
+  { value: 'mehndi', label: 'Mehndi', background: '#F7FEE7', heading: '#365314', text: '#1F2937', accent: '#3F6212' },
+  { value: 'sky', label: 'Sky', background: '#F0F9FF', heading: '#075985', text: '#1F2937', accent: '#0369A1' },
+  { value: 'plum', label: 'Plum', background: '#FAF5FF', heading: '#6B21A8', text: '#1F2937', accent: '#7E22CE' },
+  { value: 'midnight', label: 'Midnight', background: '#111827', heading: '#FDE68A', text: '#F9FAFB', accent: '#FCD34D' },
+  { value: 'slate', label: 'Slate', background: '#FFFFFF', heading: '#111827', text: '#374151', accent: '#4B5563' },
+]
+
+// Fonts already on people's devices, so nothing is downloaded.
+export const INVITATION_FONTS = [
+  { value: 'serif', label: 'Classic serif', family: "Georgia, 'Times New Roman', serif" },
+  { value: 'sans', label: 'Clean sans-serif', family: "system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" },
+  { value: 'elegant', label: 'Elegant serif', family: "'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif" },
+  { value: 'rounded', label: 'Friendly rounded', family: "'Trebuchet MS', 'Segoe UI', Verdana, sans-serif" },
+]
+
+export const findPalette = (value) => INVITATION_PALETTES.find((p) => p.value === value) || null
+export const findFont = (value) => INVITATION_FONTS.find((f) => f.value === value) || null
+
+// WCAG 2 contrast ratio of two #RRGGBB colours (4.5 or more keeps normal text readable).
+export function contrastRatio(a, b) {
+  const luminance = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (light + 0.05) / (dark + 0.05)
+}
+
 // What {guest}, {title}, … in the message turn into.
 export const PLACEHOLDERS = [
   { key: 'guest', label: "Guest's name" },

@@ -64,6 +64,8 @@ export default function InvitationPage() {
         division={invitation.division}
         message={invitation.message}
         coverImage={invitation.coverImage}
+        palette={invitation.palette}
+        font={invitation.font}
       />
 
       {invitation.status !== 'published' ? (
