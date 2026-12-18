@@ -25,7 +25,7 @@ const KINDS = Object.freeze({
   budget: { target: "event", fields: ["budget", "menu"] },
   food_plan: { target: "event", fields: ["menu"] },
   wording: { target: "invitation", fields: ["message"] },
-  template: { target: "invitation", fields: ["template"] }
+  template: { target: "invitation", fields: ["template", "palette", "font"] }
 });
 
 const MENU_ITEM_FIELDS = ["name", "category", "portionPerGuest", "unit", "unitPrice", "dietaryTags"];
@@ -170,7 +170,7 @@ async function applySuggestion(id, user) {
       if (!invitation) {
         throw new ApiError(409, "INVITATION_NOT_SET_UP", "Set up the invitation first, then apply AI's suggestion.");
       }
-      if (Object.entries(suggestion.changes).every(([field, value]) => invitation[field] === value)) {
+      if (Object.entries(suggestion.changes).every(([field, value]) => (invitation[field] ?? null) === value)) {
         // Saving would only add an empty history entry, so nothing is saved.
         const current = await Event.findById(event._id);
         const data = events.withSummary(current);
@@ -183,6 +183,8 @@ async function applySuggestion(id, user) {
         message: invitation.message,
         rsvpDeadline: invitation.rsvpDeadline.toISOString(),
         ...(invitation.coverImage ? { coverImage: invitation.coverImage } : {}),
+        ...(invitation.palette ? { palette: invitation.palette } : {}),
+        ...(invitation.font ? { font: invitation.font } : {}),
         ...suggestion.changes
       }, { note: APPLIED_NOTE, version: suggestion.eventVersion });
     }

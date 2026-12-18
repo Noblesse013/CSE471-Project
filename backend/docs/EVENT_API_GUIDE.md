@@ -109,7 +109,7 @@ POST, PUT and PATCH requests need the header `Content-Type: application/json`. E
 | 3 | GET | `/:id` | One event with its RSVP summary and dietary summary | 200, 400, 404 |
 | 4 | PATCH | `/:id` | Edit details, reschedule, change guests, budget or menu | 200, 400, 403, 404, 409 |
 | 4b | DELETE | `/:id` | Optional body `{ reason }`. A **draft with no RSVPs** is deleted with its expenses and contributions (`deleted: true`). A **published** event, or one with RSVPs, is **cancelled** instead with the reason (default "Deleted by the host."), so guests' replies are kept (`deleted: false`). Completed and cancelled events can't be deleted. | 200, 400, 404, 409 |
-| 5 | PUT | `/:id/invitation` | Customize the invitation template, message and RSVP deadline | 200, 400, 404, 409 |
+| 5 | PUT | `/:id/invitation` | Customize the invitation template, message and RSVP deadline, and optionally its colours (`palette`) and `font` (#74) | 200, 400, 404, 409 |
 | 5b | POST | `/:id/invitation/cover` | Upload a cover picture (multipart/form-data, field `cover`; JPG, PNG or WebP, up to 2 MB) with the shared upload helper. Returns `{ url }`; save it as `coverImage` with `PUT /:id/invitation`. | 201, 400, 404, 409, 413, 503 |
 | 6 | PATCH | `/:id/status` | Publish, complete or cancel | 200, 400, 404, 409 |
 | 7 | POST | `/:id/rsvps` | A guest replies yes, no or maybe. Replying again updates the reply. | 201 (new), 200 (updated), 400, 404, 409 |
@@ -199,6 +199,8 @@ Every change is stored in `history` with its old and new values. Sending the sam
   "rsvpDeadline": "2026-11-20T23:59:00+06:00"
 }
 ```
+Optional (#74): `"palette"` (one of `gold`, `rose`, `emerald`, `royal`, `mehndi`, `sky`, `plum`, `midnight`, `slate`) and `"font"` (`serif`, `sans`, `elegant`, `rounded`). Left out, the template's own colours and font are used. Only these ids are accepted (400 otherwise); the app draws them from its own list, where every palette keeps text at a contrast of at least 4.5:1 (`utils/invitationDesign.js`). The public invitation (`GET /api/invitations/:token`) returns both.
+
 `200`: `{ "message": "Invitation saved.", "data": { "invitation": { ... }, "preview": "Dear Guest, Ayaan is turning 5! Join us for Ayaan's 5th Birthday Party on Friday, 27 November 2026 at 17:00 at Rooftop Garden, ... Please reply by Friday, 20 November 2026 at 23:59." } }`
 
 - Templates: classic, floral, modern, minimal.
