@@ -11,8 +11,20 @@ const outcomeNotify = require("../utils/outcomeNotify");
 const { readOutcomeRequest, readDecision, mayRequest } = require("../utils/outcomeRequests");
 const {
   findVisibleOutcome,
+  needsConfirmationFirst,
   remainingOf
 } = require("./foodOutcomeController");
+
+const LABELS = { correction: "correction", destination_change: "destination change" };
+
+// An orphanage's food takes requests only after the orphanage confirmed what arrived: confirming
+// sets the parts once, so a change applied before it would be overwritten or push the parts past
+// the delivered amount.
+const confirmFirstError = (type) => new ApiError(
+  409,
+  "CONFIRM_FIRST",
+  `The orphanage must confirm what arrived before a ${LABELS[type] || "change"} can be requested.`
+);
 
 const textOf = (value) => (typeof value === "string" ? value.trim() : "");
 const person = (user) => (user && user.name !== undefined ? { _id: user._id, name: user.name } : null);
@@ -63,6 +75,7 @@ async function createRequest(req, res) {
       : "Only the coordinator who received this food can request a destination change.";
     throw new ApiError(403, "NOT_ALLOWED", message);
   }
+  if (OutcomeRequest.REQUEST_TYPES.includes(type) && needsConfirmationFirst(delivery)) throw confirmFirstError(type);
 
   const { error, request } = readOutcomeRequest(req.body, {
     delivery,
@@ -166,6 +179,11 @@ async function decideRequest(req, res) {
 
   const delivery = await Delivery.findById(request.delivery && request.delivery._id ? request.delivery._id : request.delivery);
   if (!delivery) throw new ApiError(404, "NOT_FOUND", "The food record for this request no longer exists.");
+  // A request made before this rule existed waits until the orphanage confirms. Rejecting is
+  // always fine: it changes no food.
+  if (decision === "approved" && needsConfirmationFirst(delivery)) {
+    throw new ApiError(409, "CONFIRM_FIRST", "The orphanage hasn't confirmed what arrived yet, so this can't be applied. The request stays pending.");
+  }
 
   const claimed = await claim(request._id, decision, req.user, note);
   if (!claimed) throw new ApiError(409, "ALREADY_DECIDED", "This request has already been decided.");

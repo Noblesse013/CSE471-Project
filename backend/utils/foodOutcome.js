@@ -179,7 +179,10 @@ function readArrival(body, { delivered, unit }) {
 // save). Confirming is the first change to an orphanage's outcome, so the parts are set, not added.
 // The Assignment 03 receipt and acceptance status are filled too, so its API and the event report
 // (#100) keep working; the exact amounts are in `quantities` (read them with outcomeOf()).
-// Returns the updated record, or null when it was already confirmed or has a receipt.
+// Saves only while no part has been recorded yet, so the parts it sets can never add up to more
+// than was delivered (a correction or move approved first would otherwise be added on top).
+// Returns the updated record, or null when it was already confirmed, has a receipt, or already has
+// recorded parts.
 async function confirmArrival(delivery, arrival, actor) {
   const at = new Date();
   const { received, parts } = arrival;
@@ -209,7 +212,7 @@ async function confirmArrival(delivery, arrival, actor) {
   if (parts.disputed > 0) $push.disputes = { reason: arrival.disputeReason, description: arrival.disputeDetails };
 
   return Delivery.findOneAndUpdate(
-    { _id: delivery._id, deliveredAt: { $ne: null }, confirmation: null, receipt: null },
+    { _id: delivery._id, deliveredAt: { $ne: null }, confirmation: null, receipt: null, ...samePartsFilter(partsOf({})) },
     { $set, $push },
     { new: true, runValidators: true }
   );

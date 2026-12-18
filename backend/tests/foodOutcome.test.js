@@ -735,13 +735,14 @@ describe("POST /api/pickups/:id/outcome/confirm: the orphanage confirms what arr
     const { pickup } = await makePickup();
     await deliver(pickup);
     const own = await outcomeOf(pickup, users.coordinator);
+    // Before the orphanage confirms, confirming is the only thing on offer: requests wait for it.
     assert.deepEqual(own.body.data.actions, {
-      confirm: true, distribute: false, dispose: false, shortage: false, requestCorrection: true, requestDestination: true
+      confirm: true, distribute: false, dispose: false, shortage: false, requestCorrection: false, requestDestination: false
     });
     assert.equal(own.body.data.confirmation, null);
     assert.equal(own.body.data.received, null);
     const expected = {
-      [users.donor.name]: { confirm: false, distribute: false, dispose: false, shortage: false, requestCorrection: true, requestDestination: false },
+      [users.donor.name]: { confirm: false, distribute: false, dispose: false, shortage: false, requestCorrection: false, requestDestination: false },
       [users.admin.name]: { confirm: false, distribute: false, dispose: false, shortage: false, requestCorrection: false, requestDestination: false }
     };
     for (const user of [users.donor, users.admin]) {
@@ -1440,6 +1441,88 @@ describe("POST /api/pickups/:id/outcome-requests: corrections and destination ch
     assert.equal(res.status, 409);
     assert.equal(code(res), "NOT_DELIVERED_YET");
     assert.equal(await OutcomeRequest.countDocuments({}), 0);
+  });
+
+  test("an orphanage's food takes requests only after it confirmed what arrived", async () => {
+    const { pickup } = await makePickup();
+    await deliver(pickup);
+
+    for (const user of [users.coordinator, users.donor]) {
+      const seen = await outcomeOf(pickup, user);
+      assert.equal(seen.body.data.actions.requestCorrection, false, user.name);
+      assert.equal(seen.body.data.actions.requestDestination, false, user.name);
+    }
+    const early = [
+      [correction(), users.donor],
+      [correction(), users.coordinator],
+      [destination(), users.coordinator]
+    ];
+    for (const [body, user] of early) {
+      const res = await requestChange(pickup, body, user);
+      assert.equal(res.status, 409, `${body.type} by ${user.name}: ${res.text}`);
+      assert.equal(code(res), "CONFIRM_FIRST");
+      assert.match(errorMessage(res), /must confirm what arrived/);
+    }
+    // Who may ask is still checked first.
+    assert.equal((await requestChange(pickup, destination(), users.donor)).status, 403);
+    assert.equal(await OutcomeRequest.countDocuments({}), 0);
+
+    await confirm(pickup, { received: 5, accepted: 3 });
+    const afterConfirm = await outcomeOf(pickup, users.coordinator);
+    assert.equal(afterConfirm.body.data.actions.requestCorrection, true);
+    assert.equal(afterConfirm.body.data.actions.requestDestination, true);
+    assert.equal((await requestChange(pickup, correction({ parts: { accepted: 2 } }), users.donor)).status, 201);
+    assert.equal((await requestChange(pickup, destination(), users.coordinator)).status, 201);
+  });
+
+  test("an older waiting request can't be applied before the orphanage confirms", async () => {
+    const { pickup } = await makePickup();
+    await deliver(pickup);
+    const record = await Delivery.findOne({ pickup: pickup._id });
+    // Made before requests had to wait for the confirmation.
+    const waiting = await OutcomeRequest.create({
+      delivery: record._id, requestedBy: users.coordinator._id, type: "destination_change",
+      reason: "Street Meals can use it.", destinationCoordinator: users.outreach._id, quantity: 2
+    });
+
+    const tooEarly = await decide(waiting, { decision: "approved", note: "Fine." });
+    assert.equal(tooEarly.status, 409, tooEarly.text);
+    assert.equal(code(tooEarly), "CONFIRM_FIRST");
+    assert.equal((await OutcomeRequest.findById(waiting._id)).status, "pending", "it waits");
+    assert.equal((await Delivery.findById(record._id)).quantities.redirected, 0, "no food moved");
+
+    // After the orphanage confirms all of it as accepted, there is nothing left to move.
+    assert.equal((await confirm(pickup, { received: 5, accepted: 5 })).status, 200);
+    const late = await decide(waiting, { decision: "approved", note: "Fine." });
+    assert.equal(late.status, 409, late.text);
+    assert.equal(code(late), "BALANCE_CHANGED");
+    const seen = await outcomeOf(pickup, users.coordinator);
+    assert.equal(seen.body.data.parts.accepted, 5);
+    assert.equal(seen.body.data.parts.redirected, 0);
+    assert.equal(seen.body.data.remaining, 0);
+
+    // Rejecting never needs the confirmation: it changes no food.
+    const other = await OutcomeRequest.create({
+      delivery: record._id, requestedBy: users.donor._id, type: "correction",
+      reason: "Recount.", parts: { accepted: 4 }
+    });
+    assert.equal((await decide(other, { decision: "rejected", note: "The count was right." })).status, 200);
+  });
+
+  test("confirming never adds on top of parts recorded earlier", async () => {
+    const { pickup } = await makePickup();
+    await deliver(pickup);
+    // An older record where food was moved before the orphanage confirmed.
+    await Delivery.updateOne({ pickup: pickup._id }, { $set: { "quantities.redirected": 2 } });
+
+    const res = await confirm(pickup, { received: 5, accepted: 5 });
+    assert.equal(res.status, 409, res.text);
+    assert.equal(code(res), "OUTCOME_CHANGED");
+    const record = await Delivery.findOne({ pickup: pickup._id });
+    assert.equal(record.confirmation, null);
+    assert.equal(record.quantities.accepted, 0);
+    assert.equal(record.quantities.redirected, 2);
+    assert.ok(foodOutcome.remainingOf(record.deliveredQuantity, record.quantities) >= 0);
   });
 
   test("an admin approves a correction, and only the named parts change", async () => {
