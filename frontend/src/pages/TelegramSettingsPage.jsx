@@ -167,20 +167,10 @@ function PlaneIcon() {
 }
 
 // "Open Telegram" opens the t.me page in a new tab: it works in every browser and on phones opens
-// the app straight away. Some desktop browsers ignore a direct tg:// link, so that is only the
-// small extra link below, for people with the Telegram app on this computer.
-function AppLink({ href }) {
-  return (
-    <p className="text-xs text-gray-500">
-      Have the Telegram app on this computer? <a href={href} className="font-medium text-emerald-700 underline">Open it in the app</a>.
-    </p>
-  )
-}
-
+// the app straight away.
 function ConnectionCard({ status, linkCode, codeLeft, busy, onGetCode, onCheckAgain, onUnlink }) {
   const setUp = Boolean(status.botUsername)
   const chat = telegramLinks(status.botUsername)
-  const start = linkCode ? telegramLinks(linkCode.botUsername, linkCode.code) : null
   return (
     <section className={CARD}>
       <h2 className="text-lg font-semibold text-gray-900">Telegram connection</h2>
@@ -204,7 +194,6 @@ function ConnectionCard({ status, linkCode, codeLeft, busy, onGetCode, onCheckAg
               Unlink Telegram
             </button>
           </div>
-          {chat && <div className="mt-3"><AppLink href={chat.app} /></div>}
         </>
       ) : !setUp ? (
         <div className="mt-4">
@@ -223,7 +212,6 @@ function ConnectionCard({ status, linkCode, codeLeft, busy, onGetCode, onCheckAg
               {busy === 'check' ? 'Checking…' : 'Check again'}
             </button>
           </div>
-          {start && <AppLink href={start.app} />}
           <p className="text-xs text-gray-500">
             On another device? Send <code className="rounded bg-gray-100 px-1">/start {linkCode.code}</code> to @{linkCode.botUsername}.
           </p>
