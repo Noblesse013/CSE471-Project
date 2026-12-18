@@ -11,6 +11,12 @@ const { notify } = require("./notify");
 
 const { STATUS_TRANSITIONS, ACTIVE_STATUSES, holdsSlotFor } = Booking;
 
+// The deposit is this share of the booked price (#101 phase C).
+const DEPOSIT_PERCENT = 20;
+
+// The deposit for a booked price, in whole taka.
+const depositFor = (price) => Math.round((price * DEPOSIT_PERCENT) / 100);
+
 // True when the transition table allows `from` -> `to`.
 function canTransition(from, to) {
   return Boolean(STATUS_TRANSITIONS[from]) && STATUS_TRANSITIONS[from].includes(to);
@@ -106,6 +112,10 @@ function toView(booking) {
     status: b.status,
     confirmedAt: b.confirmedAt,
     completedAt: b.completedAt,
+    deposit: b.deposit && b.deposit.tranId
+      ? { amountBdt: b.deposit.amountBdt, paidAt: b.deposit.paidAt, balanceDue: Math.max(0, b.price - b.deposit.amountBdt) }
+      : null,
+    depositDue: b.deposit && b.deposit.tranId ? 0 : depositFor(b.price),
     cancellation: b.cancellation && b.cancellation.at ? { ...b.cancellation, by: personView(b.cancellation.by) } : null,
     history: b.history.map((h) => ({ ...h, actor: personView(h.actor) })),
     createdAt: b.createdAt,
@@ -113,4 +123,4 @@ function toView(booking) {
   };
 }
 
-module.exports = { canTransition, assertTransition, historyEntry, changeStatus, attachBookedSlots, notifySafely, toView };
+module.exports = { DEPOSIT_PERCENT, depositFor, canTransition, assertTransition, historyEntry, changeStatus, attachBookedSlots, notifySafely, toView };
