@@ -42,7 +42,7 @@ import AdminDashboardPage from './pages/AdminDashboardPage.jsx'
 import AdminReviewPage from './pages/AdminReviewPage.jsx'
 import OutcomeRequestsPage from './pages/OutcomeRequestsPage.jsx'
 import CollectorDashboardPage from './pages/CollectorDashboardPage.jsx'
-import ComingSoonPage from './pages/ComingSoonPage.jsx'
+import DonorImpactPage from './pages/DonorImpactPage.jsx'
 import CollectorSetupPage from './pages/CollectorSetupPage.jsx'
 import CoordinatorProofPage from './pages/CoordinatorProofPage.jsx'
 import VendorAvailabilityPage from './pages/VendorAvailabilityPage.jsx'
@@ -127,13 +127,7 @@ export default function App() {
             <Route path="/history" element={<HistoryOnly><FoodHistoryPage /></HistoryOnly>} />
             <Route path="/history/:pickupId" element={<HistoryOnly><FoodOutcomePage /></HistoryOnly>} />
             <Route path="/donor/history" element={<Navigate to="/history" replace />} />
-            {/* Donor page planned for Module 3: it says so instead of showing anything made up. */}
-            <Route path="/donor/impact" element={<RoleOnly role="donor"><ComingSoonPage
-              eyebrow="Food Donor" title="My impact"
-              summary="This page will show what your shared food has done, using only real deliveries."
-              points={['How much food you have shared, month by month', 'How many organizations received it', 'A list of your deliveries']}
-              backTo="/dashboard/donor" backLabel="Back to dashboard"
-            /></RoleOnly>} />
+            <Route path="/donor/impact" element={<RoleOnly role="donor"><DonorImpactPage /></RoleOnly>} />
             <Route path="/settings" element={<Navigate to="/settings/telegram" replace />} />
             <Route path="/settings/telegram" element={<RoleOnly><TelegramSettingsPage /></RoleOnly>} />
             <Route path="/pickups" element={<FoodRequesterOnly><PickupDashboardPage /></FoodRequesterOnly>} />
