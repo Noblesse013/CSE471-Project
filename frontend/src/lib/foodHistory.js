@@ -45,7 +45,7 @@ export function historyProblem(form = {}) {
   if (to && !isDay(to)) return 'The end date must be a real day, written YYYY-MM-DD.'
   if (from && to && from > to) return "The start date can't be after the end date."
   const kind = textOf(form.kind)
-  if (kind && !HISTORY_KINDS.some((item) => item.value === kind)) return 'Choose a kind of history.'
+  if (kind && !HISTORY_KINDS.some((item) => item.value === kind)) return 'Choose a filter.'
   return ''
 }
 

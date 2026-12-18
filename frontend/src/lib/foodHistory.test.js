@@ -38,7 +38,7 @@ test('the page explains bad search, dates and kind before asking the server', ()
   assert.match(historyProblem({ to: '12 Dec' }), /end date/)
   assert.match(historyProblem({ from: '2026-12-12', to: '2026-12-01' }), /can't be after/)
   assert.match(historyProblem({ q: 'x'.repeat(121) }), /120 characters/)
-  assert.match(historyProblem({ kind: 'cooked' }), /kind of history/)
+  assert.match(historyProblem({ kind: 'cooked' }), /Choose a filter/)
 })
 
 test('the query string drops empty fields and keeps page 1 out', () => {
