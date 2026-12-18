@@ -8,6 +8,7 @@ const { MongoMemoryServer } = require("mongodb-memory-server");
 const FoodListing = require("../models/FoodListing");
 const Reservation = require("../models/Reservation");
 const Event = require("../models/Event");
+const Pickup = require("../models/Pickup");
 const foodListingRoutes = require("../routes/api/foodListingRoutes");
 const { apiNotFound, apiErrorHandler } = require("../middleware/apiErrors");
 
@@ -97,7 +98,7 @@ after(async () => {
 });
 
 beforeEach(async () => {
-  await Promise.all([FoodListing.deleteMany({}), Event.deleteMany({}), Reservation.deleteMany({})]);
+  await Promise.all([FoodListing.deleteMany({}), Event.deleteMany({}), Reservation.deleteMany({}), Pickup.deleteMany({})]);
 });
 
 describe("#24 who can post", () => {
@@ -334,6 +335,79 @@ describe("#24 delete a post", () => {
     });
     assert.equal(code(await api("DELETE", `/api/food-listings/${id}`, undefined, DONOR)), "LISTING_HAS_RESERVATIONS");
     assert.equal(await FoodListing.countDocuments({ _id: id }), 1);
+  });
+});
+
+// A post someone reserved, whose pickup window has ended, with an optional pickup of that food.
+async function reservedAndEnded({ pickupStatus } = {}) {
+  const created = await api("POST", "/api/food-listings", newListing(), DONOR);
+  const id = created.body.data._id;
+  await FoodListing.updateOne(
+    { _id: id },
+    { $inc: { remainingQuantity: -2 }, $set: { status: "partially_reserved", pickupStart: new Date(Date.now() - 4 * HOUR), pickupEnd: new Date(Date.now() - HOUR) } }
+  );
+  const reservation = await Reservation.create({
+    listing: id, request: "64b0000000000000000000aa", coordinator: COORDINATOR._id,
+    quantity: 2, unit: "kg", requestQuantity: 2, status: pickupStatus === "delivered" ? "completed" : "active"
+  });
+  if (pickupStatus) {
+    await Pickup.create({
+      reservation: reservation._id, coordinator: COORDINATOR._id, foodName: "Rice and beef curry", quantity: 2, unit: "kg",
+      pickupLocation: "House 12, Road 5, Gulshan, Dhaka", destination: "Hope Orphanage", scheduledPickupTime: new Date(Date.now() - 2 * HOUR),
+      status: pickupStatus
+    });
+  }
+  return id;
+}
+
+describe("#24 delete a reserved post after its pickup window ended", () => {
+  test("it leaves the donor's list, but the record stays for the coordinator", async () => {
+    const id = await reservedAndEnded();
+    const before = await api("GET", "/api/food-listings/mine", undefined, DONOR);
+    assert.equal(before.body.data.find((post) => post._id === id).canDelete, true);
+
+    const res = await api("DELETE", `/api/food-listings/${id}`, undefined, DONOR);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.message, "Food post deleted.");
+    const kept = await FoodListing.findById(id);
+    assert.ok(kept, "the record is kept");
+    assert.ok(kept.hiddenAt instanceof Date);
+    assert.equal(await Reservation.countDocuments({ listing: id }), 1);
+
+    const after = await api("GET", "/api/food-listings/mine", undefined, DONOR);
+    assert.equal(after.body.data.some((post) => post._id === id), false);
+    assert.equal(code(await api("DELETE", `/api/food-listings/${id}`, undefined, DONOR)), "LISTING_NOT_FOUND");
+  });
+
+  test("a delivered pickup doesn't stop it, and a cancelled reservation counts as reserved once", async () => {
+    const delivered = await reservedAndEnded({ pickupStatus: "delivered" });
+    assert.equal((await api("DELETE", `/api/food-listings/${delivered}`, undefined, DONOR)).status, 200);
+
+    const created = await api("POST", "/api/food-listings", newListing({ title: "Old dal" }), DONOR);
+    const id = created.body.data._id;
+    await Reservation.create({
+      listing: id, request: "64b0000000000000000000aa", coordinator: COORDINATOR._id,
+      quantity: 2, unit: "kg", requestQuantity: 2, status: "cancelled"
+    });
+    await FoodListing.updateOne({ _id: id }, { pickupStart: new Date(Date.now() - 4 * HOUR), pickupEnd: new Date(Date.now() - HOUR) });
+    assert.equal((await api("DELETE", `/api/food-listings/${id}`, undefined, DONOR)).status, 200);
+    assert.ok((await FoodListing.findById(id)).hiddenAt);
+  });
+
+  test("not while a pickup of the food is still on its way", async () => {
+    for (const pickupStatus of ["pending", "assigned", "collected", "in_transit"]) {
+      const id = await reservedAndEnded({ pickupStatus });
+      const mine = await api("GET", "/api/food-listings/mine", undefined, DONOR);
+      assert.equal(mine.body.data.find((post) => post._id === id).canDelete, false, pickupStatus);
+      assert.equal(code(await api("DELETE", `/api/food-listings/${id}`, undefined, DONOR)), "PICKUP_UNDER_WAY", pickupStatus);
+      assert.equal((await FoodListing.findById(id)).hiddenAt, null);
+    }
+  });
+
+  test("only the donor who posted it", async () => {
+    const id = await reservedAndEnded();
+    assert.equal(code(await api("DELETE", `/api/food-listings/${id}`, undefined, OTHER_DONOR)), "NOT_YOUR_LISTING");
+    assert.equal((await FoodListing.findById(id)).hiddenAt, null);
   });
 });
 

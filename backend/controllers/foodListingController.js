@@ -23,6 +23,17 @@ const {
 } = require("../utils/eventHelpers");
 
 const { ACTIVE_STATUSES, SHOWN_STATUSES, MAX_PICKUP_WINDOW_HOURS, shownStatus, nothingReserved } = FoodListing;
+// A pickup in one of these is still on its way, so the post it came from must stay in the list.
+const PICKUP_UNDER_WAY = ["pending", ...Pickup.ACTIVE_STATUSES];
+
+// #24 Whether the donor may delete a post. Nobody ever reserved it: yes, it is deleted for real.
+// Someone reserved it: only once its pickup window has ended and no pickup of it is under way.
+// Then it is hidden from the donor's list (hiddenAt) and the record stays for everyone holding it.
+function deleteRule(listing, { everReserved, pickupUnderWay }, now) {
+  if (nothingReserved(listing) && !everReserved) return "delete";
+  if (listing.pickupEnd <= now && !pickupUnderWay) return "hide";
+  return null;
+}
 
 const CREATE_FIELDS = [
   "title", "description", "quantity", "unit", "dietaryTags", "pickupLocation", "pickupStart", "pickupEnd",
@@ -250,10 +261,11 @@ async function createListing(req, res) {
 async function listMyListings(req, res) {
   const status = readQueryEnum(req.query, "status", SHOWN_STATUSES);
   const now = new Date();
-  const listings = await FoodListing.find({ donor: req.user._id }).sort({ createdAt: -1, _id: -1 });
+  // Posts the donor deleted after a reservation (hiddenAt) are left out.
+  const listings = await FoodListing.find({ donor: req.user._id, hiddenAt: null }).sort({ createdAt: -1, _id: -1 });
   // Who is holding food from each post (active or picked up), with their name and email, so the
   // donor knows who is coming and can get in touch. Cancelled reservations aren't listed, but they
-  // still stop a post from being deleted (see deleteListing), so canDelete accounts for them.
+  // still count as "reserved once" when deciding whether a post can be deleted (see deleteRule).
   const reservations = await Reservation.find({ listing: { $in: listings.map((l) => l._id) } })
     .sort({ createdAt: 1, _id: 1 })
     .populate("coordinator", "name email coordinatorType")
@@ -271,6 +283,10 @@ async function listMyListings(req, res) {
     if (!pickupByReservation.has(key)) pickupByReservation.set(key, pickupSummary(pickup));
   }
   const everReserved = new Set(reservations.map((r) => String(r.listing)));
+  const listingOfReservation = new Map(reservations.map((r) => [String(r._id), String(r.listing)]));
+  const underWay = new Set(pickups
+    .filter((pickup) => PICKUP_UNDER_WAY.includes(pickup.status))
+    .map((pickup) => listingOfReservation.get(String(pickup.reservation))));
   const byListing = new Map();
   for (const r of reservations) {
     if (r.status === "cancelled") continue;
@@ -292,7 +308,7 @@ async function listMyListings(req, res) {
     .map((l) => ({
       ...toPublic(l, now),
       reservations: byListing.get(String(l._id)) || [],
-      canDelete: nothingReserved(l) && !everReserved.has(String(l._id))
+      canDelete: Boolean(deleteRule(l, { everReserved: everReserved.has(String(l._id)), pickupUnderWay: underWay.has(String(l._id)) }, now))
     }))
     .filter((l) => !status || l.status === status);
   res.json({ success: true, count: data.length, data });
@@ -349,8 +365,27 @@ async function deleteListing(req, res) {
   if (String(listing.donor) !== String(req.user._id)) {
     throw new ApiError(403, "NOT_YOUR_LISTING", "Only the donor who posted this food can delete it.");
   }
-  if (!nothingReserved(listing) || await Reservation.exists({ listing: listing._id })) {
-    throw new ApiError(409, "LISTING_HAS_RESERVATIONS", "A coordinator has reserved some of this food, so it can't be deleted. You can cancel it instead.");
+  if (listing.hiddenAt) throw new ApiError(404, "LISTING_NOT_FOUND", "Food post not found.");
+  const now = new Date();
+  const reservationIds = await Reservation.find({ listing: listing._id }).distinct("_id");
+  const pickupUnderWay = reservationIds.length > 0
+    && Boolean(await Pickup.exists({ reservation: { $in: reservationIds }, status: { $in: PICKUP_UNDER_WAY } }));
+  const rule = deleteRule(listing, { everReserved: reservationIds.length > 0, pickupUnderWay }, now);
+  if (!rule) {
+    if (pickupUnderWay) {
+      throw new ApiError(409, "PICKUP_UNDER_WAY", "A pickup of this food is still on its way, so it can't be deleted yet.");
+    }
+    throw new ApiError(409, "LISTING_HAS_RESERVATIONS", "A coordinator has reserved some of this food, so it can be deleted once its pickup time has ended. You can cancel it instead.");
+  }
+  if (rule === "hide") {
+    // The record stays for the coordinators, pickups and history that point to it.
+    const hidden = await FoodListing.findOneAndUpdate(
+      { _id: listing._id, hiddenAt: null },
+      { $set: { hiddenAt: now } },
+      { new: true }
+    );
+    if (!hidden) throw new ApiError(404, "LISTING_NOT_FOUND", "Food post not found.");
+    return res.json({ success: true, message: "Food post deleted.", data: { _id: listing._id } });
   }
   // Deletes only if, at that exact moment, the post is unchanged and nothing is reserved, so a
   // reservation arriving at the same time can't be left pointing at a deleted post.

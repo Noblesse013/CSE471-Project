@@ -34,7 +34,11 @@ const foodListingSchema = new mongoose.Schema(
     pickupEnd: { type: Date, required: true },
     status: { type: String, enum: LISTING_STATUSES, default: "open" },
     cancelledAt: { type: Date, default: null },
-    cancelReason: { type: String, trim: true, maxlength: 300, default: "" }
+    cancelReason: { type: String, trim: true, maxlength: 300, default: "" },
+    // Set when the donor deletes a post someone reserved, after its pickup window ended. The post
+    // leaves the donor's list, but the record stays: reservations, pickups and the food's history
+    // still point to it. A post nobody reserved is deleted for real instead.
+    hiddenAt: { type: Date, default: null }
   },
   // optimisticConcurrency: a save fails if another request changed the post after it was read.
   { timestamps: true, collection: "food_listings", optimisticConcurrency: true }
