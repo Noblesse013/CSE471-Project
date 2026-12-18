@@ -193,3 +193,14 @@ confirmation, a decline and a vendor's cancellation. A failed notification never
   "confirmedAt": "...", "completedAt": null, "cancellation": null, "history": [ ... ]
 }
 ```
+
+## Deposits (Phase C)
+
+`POST /api/bookings/:id/deposit` (host, own booking, empty body) opens the shared SSLCOMMERZ checkout
+(purpose `booking_deposit`) and answers `201 { url, tranId, amountBdt }`.
+
+- Amount: `DEPOSIT_PERCENT` (20) of the booked price in whole taka, worked out on the server (`depositFor` in `utils/bookings.js`).
+- Only `pending` or `confirmed` bookings without a deposit: else `409 BOOKING_NOT_ACTIVE` or `409 DEPOSIT_ALREADY_PAID`.
+- Recorded only by the paid step after SSLCOMMERZ validation (`utils/bookingDepositPayments.js`). Repeated or simultaneous callbacks record it once; one payment records at most one deposit (unique `deposit.tranId`).
+- A payment for a booking that is no longer active, or a second deposit, stays `paid` with `fulfillmentError` for review.
+- The view adds `deposit: { amountBdt, paidAt, balanceDue }` (or `null`) and `depositDue`. The price never changes. History gets a `deposit_paid` entry.
