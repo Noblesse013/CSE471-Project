@@ -104,7 +104,7 @@ export default function FoodHistoryPage() {
             <input type="date" value={draft.to} onChange={change('to')} className={INPUT} />
           </label>
           <label className={LABEL}>
-            Kind
+            Filter
             <select value={draft.kind} onChange={change('kind')} className={INPUT}>
               {HISTORY_KINDS.map((kind) => (
                 <option key={kind.value} value={kind.value}>{kind.label}</option>
