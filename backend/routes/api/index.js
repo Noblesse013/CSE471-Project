@@ -17,6 +17,7 @@ const adminRoutes = require("./adminRoutes");
 const aiRoutes = require("./aiRoutes");
 const telegramRoutes = require("./telegramRoutes");
 const cronRoutes = require("./cronRoutes");
+const planExpiryRoutes = require("./planExpiryRoutes");
 const paymentRoutes = require("./paymentRoutes");
 const exchangeRateRoutes = require("./exchangeRateRoutes");
 const planRoutes = require("./planRoutes");
@@ -50,6 +51,7 @@ router.use("/admin", adminRoutes); // /admin/overview
 router.use("/ai", aiRoutes); // AI help for hosts (#88)
 router.use("/telegram", telegramRoutes); // Telegram linking and webhook (#86)
 router.use("/cron", cronRoutes); // scheduled pickup reminders (#87)
+router.use("/cron", planExpiryRoutes); // daily plan expiry and end reminders (#81)
 router.use("/payments", paymentRoutes); // the shared SSLCOMMERZ sandbox checkout (#78)
 router.use(exchangeRateRoutes); // /exchange-rate, /admin/exchange-rate: USD -> BDT rate (#77)
 router.use(planRoutes); // /plans and /subscriptions/me (#75)
