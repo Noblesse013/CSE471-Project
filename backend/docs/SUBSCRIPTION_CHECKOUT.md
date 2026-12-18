@@ -73,6 +73,6 @@ are in one function, `decidePlanChange`:
 ```
 
 - `status: "free"` and the Starter plan when no subscription is running.
-- `usage.aiRequests.used` comes from the AI request log (`aiUsage`); limits come from the plan check (`checkPlanLimit`).
-- `usage.activeEvents.used` counts the user's draft and published events whose date hasn't passed.
+- `usage.aiRequests` comes from `aiUsage` (`utils/gemini.js`): this month's requests and the plan's limit.
+- `usage.activeEvents` comes from `activeEventLimit` (`utils/activeEvents.js`): draft and published events whose date hasn't passed, and the plan's limit.
 - `scheduled` is the next plan that hasn't started yet (a downgrade), or `null`.
