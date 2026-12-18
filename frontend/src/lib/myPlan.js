@@ -29,3 +29,37 @@ export function scheduledText(me) {
   if (!me || !me.scheduled) return null
   return `${me.scheduled.plan.name} starts on ${formatDhaka(me.scheduled.startsAt, { dateStyle: 'long' })}`
 }
+
+// The current plan's key: the running paid plan, or Starter.
+export const currentPlanKey = (me) => (me && me.status === 'active' ? me.plan.key : 'starter')
+
+// What the plans page offers on one plan card for this user, following the server's plan-change
+// rules (docs/SUBSCRIPTION_CHECKOUT.md). -> { kind, label, note }
+//   kind: current | extend | buy | upgrade | downgrade | scheduled | none (no button)
+// Only hosts (canBuyPlans, decision #91) get buttons; Starter never has a checkout.
+export function planAction(plan, me) {
+  if (!me || !me.canBuyPlans) return { kind: 'none', label: null, note: null }
+  const current = currentPlanKey(me)
+  if (me.scheduled && me.scheduled.plan.key === plan.key) {
+    return { kind: 'scheduled', label: null, note: `Starts on ${formatDhaka(me.scheduled.startsAt, { dateStyle: 'long' })}` }
+  }
+  if (plan.key === 'starter') {
+    return current === 'starter'
+      ? { kind: 'current', label: null, note: 'Your plan' }
+      : { kind: 'none', label: null, note: 'Your account returns to Starter when your paid plan ends.' }
+  }
+  if (plan.key === current) return { kind: 'extend', label: 'Add 30 days', note: 'Your plan' }
+  if (current === 'starter') return { kind: 'buy', label: `Buy ${plan.name}`, note: null }
+  if (plan.priceUsd > me.plan.priceUsd) return { kind: 'upgrade', label: `Upgrade to ${plan.name}`, note: null }
+  return { kind: 'downgrade', label: `Switch to ${plan.name}`, note: null }
+}
+
+// The question asked before opening the payment page for this action.
+export function confirmText(plan, action) {
+  switch (action.kind) {
+    case 'extend': return `Pay for 30 more days of ${plan.name}? They start when your current period ends.`
+    case 'upgrade': return `Upgrade to ${plan.name} now? It runs for 30 days from today and your current plan ends today, with no refund for the days left.`
+    case 'downgrade': return `Switch to ${plan.name}? It starts when your current plan ends and runs for 30 days.`
+    default: return `Buy ${plan.name} for 30 days, starting today?`
+  }
+}
