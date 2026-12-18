@@ -426,3 +426,157 @@ describe("collectors set their own availability (#119)", () => {
     assert.equal(res.status, 401);
   });
 });
+
+describe("the setup link is emailed to the collector (#140)", () => {
+  const mailer = require("../utils/mailer");
+  const { frontendUrl } = require("../utils/checkout");
+  const { setupLinkEmail } = require("../utils/collectorSetupEmail");
+
+  // A stubbed mailer: never a real inbox. `fail` makes the next sends throw, like a mail server
+  // that is down.
+  let sent;
+  let fail;
+  const stub = {
+    sendMail: async (message) => {
+      if (fail) throw new Error("SMTP connection refused");
+      sent.push(message);
+    }
+  };
+
+  beforeEach(() => {
+    sent = [];
+    fail = false;
+    mailer.useTransport(stub);
+  });
+
+  after(() => mailer.useTransport(null));
+
+  const linkIn = (message) => /(https?:\/\/\S+\/collector\/setup\/[A-Za-z0-9_-]{43})/.exec(message.text)[1];
+  // Lets the next new-link email through, as if the last one went out over a minute ago.
+  const minuteLater = (id) => Collector.updateOne({ _id: id }, { $set: { setupLinkEmailedAt: new Date(Date.now() - 61000) } });
+
+  test("adding a collector emails a working link to the address the coordinator entered", async () => {
+    const res = await createCollector(cookies.coord1);
+    assert.equal(res.status, 201);
+    assert.equal(res.body.data.emailed, true);
+    assert.match(res.body.message, /emailed the one-time setup link to karim\.collector@test\.org/);
+    assert.match(res.body.data.setupPath, /^\/collector\/setup\/[A-Za-z0-9_-]{43}$/, "the link is still returned for Copy");
+
+    assert.equal(sent.length, 1);
+    const [message] = sent;
+    assert.equal(message.to, "karim.collector@test.org", "only the collector's own address");
+    const link = `${frontendUrl()}${res.body.data.setupPath}`;
+    assert.equal(linkIn(message), link);
+    assert.ok(message.html.includes(`href="${link}"`), "the link is a button in the HTML too");
+    assert.match(message.subject, /Coordinator One added you as a collector/);
+    assert.match(message.text, /Coordinator One added you as a food collector/);
+    assert.match(message.text, /works once and expires in 7 days/);
+    assert.match(message.text, /If you weren't expecting this, you can ignore this email\./);
+
+    // The emailed link opens the setup page, sets a password, and logs the collector in.
+    const token = linkIn(message).split("/").pop();
+    assert.equal((await api("GET", `/api/collectors/setup/${token}`)).status, 200);
+    const setup = await api("POST", "/api/collectors/setup", { token, password: "collector-password", confirmPassword: "collector-password" });
+    assert.equal(setup.status, 200);
+    assert.equal((await login("karim.collector@test.org", "collector-password")).status, 200);
+  });
+
+  test("adding still works when the email can't be sent, and the token is never logged", async () => {
+    fail = true;
+    const logged = [];
+    const realError = console.error;
+    console.error = (...args) => logged.push(args.join(" "));
+    let res;
+    try {
+      res = await createCollector(cookies.coord1);
+    } finally {
+      console.error = realError;
+    }
+
+    assert.equal(res.status, 201);
+    assert.equal(res.body.data.emailed, false);
+    assert.match(res.body.message, /Send them the one-time setup link/);
+    assert.ok(await Collector.exists({ email: "karim.collector@test.org" }), "the collector is still added");
+    const token = tokenFrom(res);
+    assert.equal((await api("GET", `/api/collectors/setup/${token}`)).status, 200, "the copied link still works");
+    assert.ok(logged.some((line) => line.includes("SMTP connection refused")), "the failure is logged");
+    assert.ok(logged.every((line) => !line.includes(token)), "the token never appears in the log");
+  });
+
+  test("with no mail settings, adding a collector works and nothing is sent", async () => {
+    mailer.useTransport(null);
+    const res = await createCollector(cookies.coord1);
+    assert.equal(res.status, 201);
+    assert.equal(res.body.data.emailed, false);
+    assert.equal(sent.length, 0);
+    assert.match(res.body.data.setupPath, /^\/collector\/setup\//);
+
+    // New setup link: no email, and no once-a-minute limit without email.
+    const id = res.body.data.collector._id;
+    for (let i = 0; i < 2; i += 1) {
+      const reset = await api("POST", `/api/collectors/${id}/setup-link`, undefined, { cookie: cookies.coord1 });
+      assert.equal(reset.status, 200);
+      assert.equal(reset.body.data.emailed, false);
+    }
+  });
+
+  test("a new setup link is emailed, and the old link stops working", async () => {
+    const created = await createCollector(cookies.coord1);
+    const id = created.body.data.collector._id;
+    const oldToken = tokenFrom(created);
+    await minuteLater(id);
+
+    const reset = await api("POST", `/api/collectors/${id}/setup-link`, undefined, { cookie: cookies.coord1 });
+    assert.equal(reset.status, 200);
+    assert.equal(reset.body.data.emailed, true);
+    assert.match(reset.body.message, /New setup link emailed to karim\.collector@test\.org/);
+
+    assert.equal(sent.length, 2);
+    const message = sent[1];
+    assert.equal(message.to, "karim.collector@test.org");
+    assert.equal(message.subject, "Your new Utshob setup link");
+    assert.match(message.text, /Any earlier link no longer works/);
+    assert.equal(linkIn(message), `${frontendUrl()}${reset.body.data.setupPath}`);
+
+    assert.equal((await api("GET", `/api/collectors/setup/${oldToken}`)).status, 404, "the old link is invalid");
+    assert.equal((await api("GET", `/api/collectors/setup/${linkIn(message).split("/").pop()}`)).status, 200);
+  });
+
+  test("at most one setup-link email per collector per minute", async () => {
+    const created = await createCollector(cookies.coord1);
+    const id = created.body.data.collector._id;
+    const token = tokenFrom(created);
+
+    // Straight after the first email: refused, and the emailed link keeps working.
+    const tooSoon = await api("POST", `/api/collectors/${id}/setup-link`, undefined, { cookie: cookies.coord1 });
+    assert.equal(tooSoon.status, 429);
+    assert.equal(tooSoon.body.error.code, "SETUP_LINK_TOO_SOON");
+    assert.equal(sent.length, 1);
+    assert.equal((await api("GET", `/api/collectors/setup/${token}`)).status, 200);
+
+    // A minute later it works. A send that fails doesn't hold up the next try.
+    await minuteLater(id);
+    fail = true;
+    const failed = await api("POST", `/api/collectors/${id}/setup-link`, undefined, { cookie: cookies.coord1 });
+    assert.equal(failed.status, 200);
+    assert.equal(failed.body.data.emailed, false);
+    fail = false;
+    const retried = await api("POST", `/api/collectors/${id}/setup-link`, undefined, { cookie: cookies.coord1 });
+    assert.equal(retried.status, 200);
+    assert.equal(retried.body.data.emailed, true);
+    assert.equal(sent.length, 2);
+  });
+
+  test("names in the email are escaped in the HTML", () => {
+    const { html, text } = setupLinkEmail({
+      collectorName: "<b>Karim</b>",
+      coordinatorName: "Hope & Co",
+      link: "http://localhost:5173/collector/setup/abc",
+      days: 7
+    });
+    assert.ok(html.includes("Hello &lt;b&gt;Karim&lt;/b&gt;,"));
+    assert.ok(html.includes("Hope &amp; Co added you"));
+    assert.ok(!html.includes("<b>Karim</b>"));
+    assert.match(text, /^Hello <b>Karim<\/b>,/, "plain text stays as typed");
+  });
+});

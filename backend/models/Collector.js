@@ -21,6 +21,8 @@ const collectorSchema = new mongoose.Schema(
     // A one-time password-setup link. Only the hash is stored, and it is never sent by a list route.
     setupTokenHash: { type: String, select: false, index: true, sparse: true },
     setupTokenExpiresAt: { type: Date, select: false },
+    // When the setup link was last emailed (#140): at most one email per collector per minute.
+    setupLinkEmailedAt: { type: Date, select: false },
     telegramChatId: { type: String, trim: true, select: false },
     seedKey: { type: String, unique: true, sparse: true }
   },
@@ -33,6 +35,7 @@ const collectorSchema = new mongoose.Schema(
         delete ret.telegramChatId;
         delete ret.setupTokenHash;
         delete ret.setupTokenExpiresAt;
+        delete ret.setupLinkEmailedAt;
         return ret;
       }
     }

@@ -6,6 +6,8 @@ const User = require("../models/User");
 const { ApiError } = require("../utils/apiResponse");
 const { hashPassword, MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH } = require("../utils/password");
 const { revokeUserSessions, startSession } = require("../middleware/session");
+const mailer = require("../utils/mailer");
+const { sendSetupLink } = require("../utils/collectorSetupEmail");
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const OBJECT_ID = /^[0-9a-fA-F]{24}$/;
@@ -16,6 +18,8 @@ const SETUP_MS = SETUP_DAYS * 24 * 60 * 60 * 1000;
 // so login stays impossible until the one-time setup link is completed.
 const NO_PASSWORD = "!";
 const COLLECTOR_DASHBOARD = "/dashboard/collector";
+// At most one setup-link email per collector per minute (#140), so an inbox can't be flooded.
+const EMAIL_GAP_MS = 60 * 1000;
 
 const text = (value) => (typeof value === "string" ? value.trim() : "");
 const hashToken = (token) => createHash("sha256").update(token).digest("hex");
@@ -157,24 +161,52 @@ async function createCollector(req, res) {
   }
 
   const token = randomBytes(32).toString("base64url");
+  let collector;
   try {
-    const collector = await Collector.create({
+    collector = await Collector.create({
       ...fields,
       coordinator: req.user._id,
       user: user._id,
       setupTokenHash: hashToken(token),
       setupTokenExpiresAt: new Date(Date.now() + SETUP_MS)
     });
-    res.status(201).json({
-      success: true,
-      message: "Collector added. Send them the one-time setup link so they can choose a password.",
-      data: { collector: collectorView(collector), setupPath: setupPath(token) }
-    });
   } catch (error) {
     await User.deleteOne({ _id: user._id });
     if (error.code === 11000) throw new ApiError(409, "EMAIL_TAKEN", "An account or collector with this email already exists.");
     throw error;
   }
+
+  // #140 Email the link to the address the coordinator entered. The collector is already saved,
+  // so a mail failure only means the coordinator copies the link instead.
+  const emailed = await sendSetupLink({
+    collector,
+    coordinatorName: req.user.name,
+    setupPath: setupPath(token),
+    days: SETUP_DAYS
+  });
+  if (emailed) await Collector.updateOne({ _id: collector._id }, { $set: { setupLinkEmailedAt: new Date() } });
+
+  res.status(201).json({
+    success: true,
+    message: emailed
+      ? `Collector added. We emailed the one-time setup link to ${collector.email}.`
+      : "Collector added. Send them the one-time setup link so they can choose a password.",
+    data: { collector: collectorView(collector), setupPath: setupPath(token), emailed }
+  });
+}
+
+// #140 Claims the right to email this collector a setup link: at most once a minute. Returns the
+// claim's time, or null when email is set up and a link was emailed less than a minute ago.
+async function claimSetupEmail(collector) {
+  const now = new Date();
+  const claimed = await Collector.updateOne(
+    {
+      _id: collector._id,
+      $or: [{ setupLinkEmailedAt: null }, { setupLinkEmailedAt: { $lte: new Date(now.getTime() - EMAIL_GAP_MS) } }]
+    },
+    { $set: { setupLinkEmailedAt: now } }
+  );
+  return claimed.modifiedCount ? now : null;
 }
 
 // PATCH /api/collectors/:id
@@ -217,15 +249,38 @@ async function regenerateSetupLink(req, res) {
   if (!collector.isActive) throw new ApiError(409, "COLLECTOR_INACTIVE", "Reactivate this collector before creating a setup link.");
   if (!collector.user) throw new ApiError(409, "ACCOUNT_NOT_LINKED", "This collector has no login account.");
 
+  // Checked before the new link is made, so a refused request leaves the emailed link working.
+  let claimedAt = null;
+  if (mailer.isConfigured()) {
+    claimedAt = await claimSetupEmail(collector);
+    if (!claimedAt) {
+      throw new ApiError(429, "SETUP_LINK_TOO_SOON", "A setup link was emailed to this collector less than a minute ago. Wait a minute before making another.");
+    }
+  }
+
   const token = randomBytes(32).toString("base64url");
   collector.setupTokenHash = hashToken(token);
   collector.setupTokenExpiresAt = new Date(Date.now() + SETUP_MS);
   await collector.save();
 
+  const emailed = await sendSetupLink({
+    collector,
+    coordinatorName: req.user.name,
+    setupPath: setupPath(token),
+    days: SETUP_DAYS,
+    replacement: true
+  });
+  // Nothing went out, so this attempt shouldn't hold up the next one.
+  if (claimedAt && !emailed) {
+    await Collector.updateOne({ _id: collector._id, setupLinkEmailedAt: claimedAt }, { $unset: { setupLinkEmailedAt: 1 } });
+  }
+
   res.json({
     success: true,
-    message: "New setup link created. The earlier link stops working.",
-    data: { setupPath: setupPath(token) }
+    message: emailed
+      ? `New setup link emailed to ${collector.email}. The earlier link stops working.`
+      : "New setup link created. The earlier link stops working.",
+    data: { setupPath: setupPath(token), emailed }
   });
 }
 
