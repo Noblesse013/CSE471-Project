@@ -16,6 +16,7 @@ const {
   requireObjectBody, rejectUnknownFields, readString, readNumber, readEnum, readQueryEnum, canManageEvent, fail
 } = require("../utils/eventHelpers");
 const { changeStatus, attachBookedSlots, notifySafely, toView } = require("../utils/bookings");
+const { startDepositCheckout } = require("../utils/bookingDepositPayments");
 
 const { BOOKING_STATUSES, MAX_GUESTS, MAX_NOTE, holdsSlotFor } = Booking;
 const { SHIFT_NAMES } = Provider;
@@ -260,4 +261,13 @@ async function completeBooking(req, res) {
   await sendBooking(res, updated, 200, "Booking completed.");
 }
 
-module.exports = { createBooking, listBookings, getBooking, confirmBooking, declineBooking, cancelBooking, completeBooking };
+// POST /api/bookings/:id/deposit (host): opens the deposit payment page for the host's own booking.
+// The amount is worked out on the server; the browser sends nothing.
+async function startDeposit(req, res) {
+  rejectUnknownFields(req.body || {}, []);
+  const booking = await loadVisible(req);
+  const { url, payment } = await startDepositCheckout(req.user, booking);
+  res.status(201).json({ success: true, data: { url, tranId: payment.tranId, amountBdt: payment.amountBdt } });
+}
+
+module.exports = { createBooking, listBookings, getBooking, confirmBooking, declineBooking, cancelBooking, completeBooking, startDeposit };
