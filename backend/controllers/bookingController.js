@@ -17,6 +17,8 @@ const {
 } = require("../utils/eventHelpers");
 const { changeStatus, attachBookedSlots, notifySafely, toView } = require("../utils/bookings");
 const { startDepositCheckout } = require("../utils/bookingDepositPayments");
+const BookingReview = require("../models/BookingReview");
+const { reviewView } = require("../utils/bookingReviews");
 
 const { BOOKING_STATUSES, MAX_GUESTS, MAX_NOTE, holdsSlotFor } = Booking;
 const { SHIFT_NAMES } = Provider;
@@ -270,4 +272,30 @@ async function startDeposit(req, res) {
   res.status(201).json({ success: true, data: { url, tranId: payment.tranId, amountBdt: payment.amountBdt } });
 }
 
-module.exports = { createBooking, listBookings, getBooking, confirmBooking, declineBooking, cancelBooking, completeBooking, startDeposit };
+// POST /api/bookings/:id/review (host) { rating, comment? }: once per completed booking.
+async function createReview(req, res) {
+  const body = requireObjectBody(req.body);
+  rejectUnknownFields(body, ["rating", "comment"]);
+  const rating = readNumber(body, "rating", { required: true, min: BookingReview.MIN_RATING, max: BookingReview.MAX_RATING, integer: true });
+  const comment = readString(body, "comment", { min: 0, max: BookingReview.MAX_COMMENT }) || "";
+  const booking = await loadVisible(req);
+  if (booking.status !== "completed") throw new ApiError(409, "BOOKING_NOT_COMPLETED", "Only a completed booking can be reviewed.");
+  let review;
+  try {
+    review = await BookingReview.create({ booking: booking._id, provider: booking.provider, host: booking.host, rating, comment });
+  } catch (error) {
+    if (error.code === 11000) throw new ApiError(409, "ALREADY_REVIEWED", "This booking already has a review.");
+    throw error;
+  }
+  await review.populate("host", "name");
+  res.status(201).json({ success: true, data: reviewView(review) });
+}
+
+// GET /api/bookings/:id/review (host, vendor, admin of this booking) -> the review, or null.
+async function getReview(req, res) {
+  const booking = await loadVisible(req);
+  const review = await BookingReview.findOne({ booking: booking._id }).populate("host", "name");
+  res.json({ success: true, data: review ? reviewView(review) : null });
+}
+
+module.exports = { createBooking, listBookings, getBooking, confirmBooking, declineBooking, cancelBooking, completeBooking, startDeposit, createReview, getReview };
