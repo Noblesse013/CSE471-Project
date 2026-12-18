@@ -269,7 +269,7 @@ function ProgressForm({ pickup, next, amount, onDone, onClose }) {
       <label className="block text-sm font-medium text-gray-800">
         {next.status === 'delivered' ? 'Handover note' : 'Note'} <span className="font-normal text-gray-500">· optional</span>
         <input type="text" value={note} onChange={(event) => setNote(event.target.value)} maxLength={500}
-          placeholder={next.status === 'delivered' ? `Arrived at ${pickup.destination}` : ''} className={INPUT} />
+          className={INPUT} />
       </label>
       {next.status === 'delivered' && (
         <NoteBox title="Physical delivery only">
@@ -428,7 +428,7 @@ function AssignForm({ pickup, amount, onDone, onClose }) {
       <label className="block text-sm font-medium text-gray-800">
         Note for the collector <span className="font-normal text-gray-500">· optional</span>
         <textarea value={note} onChange={(event) => setNote(event.target.value)} rows={2} maxLength={500}
-          placeholder={`Collect all ${amount}. Deliver directly to ${pickup.destination}.`} className={INPUT} />
+          className={INPUT} />
       </label>
     </ActionPanel>
   )

@@ -48,7 +48,6 @@ function DecisionForm({ request, decision, onDone, onClose }) {
         Note · required
         <textarea
           value={note} onChange={(event) => { setError(''); setNote(event.target.value) }} maxLength={1000} rows={3}
-          placeholder={approving ? 'e.g. Checked the delivery note and approved.' : 'e.g. The original count was right.'}
           className={INPUT}
         />
       </label>

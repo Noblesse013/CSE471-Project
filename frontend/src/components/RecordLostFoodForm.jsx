@@ -72,7 +72,7 @@ export default function RecordLostFoodForm({ pickupId, outcome, unitName, decima
           Why was it missing? · required
           <input
             type="text" value={form.reason} onChange={change('reason')} maxLength={300}
-            placeholder="e.g. left behind at the kitchen" className={INPUT}
+            className={INPUT}
           />
           <span className={HINT}>A short reason, so the record can be understood later.</span>
         </label>

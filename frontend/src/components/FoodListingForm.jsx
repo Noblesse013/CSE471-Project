@@ -189,7 +189,7 @@ export default function FoodListingForm({
 
         <FormField
           label="What food is it?" name="title" value={values.title} onChange={update} error={errors.title}
-          placeholder="e.g. Rice and beef curry" maxLength={100}
+          maxLength={100}
         />
 
         <div>
@@ -203,7 +203,6 @@ export default function FoodListingForm({
             onChange={update}
             aria-invalid={Boolean(errors.description)}
             aria-describedby={errors.description ? 'description-error' : 'description-hint'}
-            placeholder="Cooked today, packed in foil trays…"
             className={`mt-1 block w-full rounded-md border px-3 py-2 text-gray-900 shadow-sm focus:outline-none focus:ring-2 disabled:bg-gray-100 ${
               errors.description ? 'border-red-500 focus:ring-red-200' : 'border-gray-300 focus:border-emerald-600 focus:ring-emerald-100'
             }`}
@@ -241,7 +240,6 @@ export default function FoodListingForm({
         <LocationFields
           legend="Where and when can it be picked up?"
           addressLabel="Pickup address"
-          addressPlaceholder="e.g. House 12, Road 5, Gulshan, Dhaka"
           hint="The map point lets coordinators see how far away the food is."
           values={values}
           errors={errors}

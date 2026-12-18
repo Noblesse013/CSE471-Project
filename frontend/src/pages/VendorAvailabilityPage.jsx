@@ -130,7 +130,6 @@ export default function VendorAvailabilityPage() {
           <label htmlFor="reason" className="block text-sm font-medium text-gray-800">Reason for days you block (optional, only you see it)</label>
           <input
             id="reason" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)}
-            placeholder="e.g. Private event, maintenance"
             className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900 shadow-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
           />
         </div>

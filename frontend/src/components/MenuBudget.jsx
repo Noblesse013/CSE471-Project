@@ -203,7 +203,7 @@ export default function MenuBudget({ event, locked, onSaved }) {
                 <div className="grid gap-3 sm:grid-cols-6">
                   <Field id={id('name')} label="Dish" error={e.name} className="sm:col-span-3">
                     <input
-                      id={id('name')} value={row.name} maxLength={80} placeholder="e.g. Kacchi biryani"
+                      id={id('name')} value={row.name} maxLength={80}
                       onChange={(ev) => updateRow(row.key, 'name', ev.target.value)} {...invalid(e.name, id('name'))} className={inputClass(e.name)}
                     />
                   </Field>
@@ -214,7 +214,7 @@ export default function MenuBudget({ event, locked, onSaved }) {
                   </Field>
                   <Field id={id('portionPerGuest')} label="Per guest" error={e.portionPerGuest} className="sm:col-span-2">
                     <input
-                      id={id('portionPerGuest')} type="number" inputMode="decimal" min="0" step="any" value={row.portionPerGuest} placeholder="0.3"
+                      id={id('portionPerGuest')} type="number" inputMode="decimal" min="0" step="any" value={row.portionPerGuest}
                       onChange={(ev) => updateRow(row.key, 'portionPerGuest', ev.target.value)} {...invalid(e.portionPerGuest, id('portionPerGuest'))}
                       className={inputClass(e.portionPerGuest)}
                     />
@@ -230,7 +230,7 @@ export default function MenuBudget({ event, locked, onSaved }) {
                   </Field>
                   <Field id={id('unitPrice')} label="Price per unit (৳)" error={e.unitPrice} className="sm:col-span-2">
                     <input
-                      id={id('unitPrice')} type="number" inputMode="decimal" min="0" step="0.01" value={row.unitPrice} placeholder="0"
+                      id={id('unitPrice')} type="number" inputMode="decimal" min="0" step="0.01" value={row.unitPrice}
                       onChange={(ev) => updateRow(row.key, 'unitPrice', ev.target.value)} {...invalid(e.unitPrice, id('unitPrice'))}
                       className={inputClass(e.unitPrice)}
                     />

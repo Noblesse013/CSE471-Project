@@ -101,7 +101,6 @@ export default function VendorsPage() {
           <FormField
             label="Area or city"
             name="area"
-            placeholder="e.g. Gulshan"
             maxLength={100}
             value={areaText}
             error={areaError}

@@ -320,7 +320,6 @@ export default function CollectorDashboardPage() {
                             type="text"
                             value={delayReason}
                             onChange={(event) => setDelayReason(event.target.value)}
-                            placeholder="Heavy traffic on Asad Avenue"
                             maxLength={300}
                             className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm"
                           />
@@ -385,7 +384,6 @@ export default function CollectorDashboardPage() {
                           <textarea
                             value={problemNote}
                             onChange={(event) => setProblemNote(event.target.value)}
-                            placeholder="The gate was locked and nobody answered the phone."
                             maxLength={500}
                             rows={3}
                             className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm"

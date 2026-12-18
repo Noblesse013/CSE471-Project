@@ -164,7 +164,7 @@ export default function PackageForm({ initialValues, capacity = null, editing = 
       <fieldset disabled={saving} className="space-y-5">
         {message && <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{message}</p>}
 
-        <FormField label="Package name" name="name" value={values.name} onChange={update} error={errors.name} maxLength={100} placeholder="e.g. Wedding Gold" />
+        <FormField label="Package name" name="name" value={values.name} onChange={update} error={errors.name} maxLength={100} />
 
         <div>
           <label htmlFor="description" className="block text-sm font-medium text-gray-800">Description (optional)</label>

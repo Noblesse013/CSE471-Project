@@ -107,7 +107,7 @@ export default function RequestOutcomeChangeForm({ pickupId, outcome, unitName, 
         Why is this change needed? · required
         <textarea
           value={form.reason} onChange={change('reason')} maxLength={1000} rows={3}
-          placeholder="e.g. the kitchen counted the wrong amount" className={INPUT}
+          className={INPUT}
         />
         <span className={HINT}>An admin reads this before deciding. Keep it to 1000 characters.</span>
       </label>

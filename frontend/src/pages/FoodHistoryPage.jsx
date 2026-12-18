@@ -93,7 +93,7 @@ export default function FoodHistoryPage() {
         <form onSubmit={search} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <label className={`${LABEL} lg:col-span-2`}>
             Food name
-            <input type="search" value={draft.q} onChange={change('q')} maxLength={120} placeholder="e.g. biryani" className={INPUT} />
+            <input type="search" value={draft.q} onChange={change('q')} maxLength={120} className={INPUT} />
           </label>
           <label className={LABEL}>
             From

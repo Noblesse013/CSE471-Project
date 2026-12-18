@@ -169,7 +169,7 @@ function ExpensesPanel({ event, readOnly, onChanged }) {
           <div className="grid gap-4 sm:grid-cols-2">
             <label className={labelClass}>
               Title
-              <input value={form.title} onChange={(e) => update('title', e.target.value)} maxLength={120} disabled={busy} className={inputClass} placeholder="Venue deposit" />
+              <input value={form.title} onChange={(e) => update('title', e.target.value)} maxLength={120} disabled={busy} className={inputClass} />
             </label>
             <label className={labelClass}>
               Category
@@ -179,7 +179,7 @@ function ExpensesPanel({ event, readOnly, onChanged }) {
             </label>
             <label className={labelClass}>
               Amount (BDT)
-              <input type="number" min="0" step="0.01" value={form.amount} onChange={(e) => update('amount', e.target.value)} disabled={busy} className={inputClass} placeholder="5000" />
+              <input type="number" min="0" step="0.01" value={form.amount} onChange={(e) => update('amount', e.target.value)} disabled={busy} className={inputClass} />
             </label>
             <label className={labelClass}>
               Paid by
@@ -534,7 +534,7 @@ function ContributionsPanel({ event, readOnly, onChanged }) {
             {moneyKinds ? (
               <label className={labelClass}>
                 Pledged amount (BDT)
-                <input type="number" min="0" step="0.01" value={form.amount} onChange={(e) => update('amount', e.target.value)} disabled={busy} className={inputClass} placeholder="10000" />
+                <input type="number" min="0" step="0.01" value={form.amount} onChange={(e) => update('amount', e.target.value)} disabled={busy} className={inputClass} />
               </label>
             ) : (
               <label className={labelClass}>
@@ -545,7 +545,7 @@ function ContributionsPanel({ event, readOnly, onChanged }) {
             {!moneyKinds && (
               <label className={`${labelClass} sm:col-span-2`}>
                 Goods or services
-                <input value={form.itemDescription} onChange={(e) => update('itemDescription', e.target.value)} maxLength={200} disabled={busy} className={inputClass} placeholder="20 kg rice, a sound system…" />
+                <input value={form.itemDescription} onChange={(e) => update('itemDescription', e.target.value)} maxLength={200} disabled={busy} className={inputClass} />
               </label>
             )}
             <label className={`${labelClass} sm:col-span-2`}>
