@@ -67,7 +67,7 @@ export default function MyFoodListingsPage() {
 
   // Deletes a post nobody has reserved (the server checks again, and refuses if anyone ever reserved it).
   async function deletePost(post) {
-    if (!window.confirm(`Delete "${post.title}"? Coordinators will no longer see it. This can't be undone.`)) return
+    if (!window.confirm(`Delete "${post.title}"? It will be removed from your food posts. This can't be undone.`)) return
     setDeletingId(post._id)
     setRowErrors((current) => ({ ...current, [post._id]: undefined }))
     setNotice('')
@@ -315,14 +315,10 @@ function PostCard({ post, units, now, deleting, rowError, onDelete }) {
         {post.status === 'open' && (
           <Link to={`/food/${post._id}/edit`} className="font-medium text-emerald-700 hover:underline">Edit</Link>
         )}
-        {post.canDelete ? (
+        {post.canDelete && (
           <button type="button" onClick={onDelete} disabled={deleting} className="text-red-700 hover:underline disabled:opacity-50">
             {deleting ? 'Deleting…' : 'Delete'}
           </button>
-        ) : (
-          <span className="text-xs text-gray-500" title="A coordinator has reserved food from this post, so it can't be deleted. You can cancel it instead.">
-            {post.reservedQuantity > 0 ? 'Reserved, so it can’t be deleted' : 'Was reserved, so it can’t be deleted'}
-          </span>
         )}
         {rowError && <span role="alert" className="text-xs text-red-700">{rowError}</span>}
       </div>
