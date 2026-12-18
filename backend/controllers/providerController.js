@@ -5,6 +5,7 @@ const { canSeeEverything, BOOKABLE_FILTER, filterBookable } = require("../middle
 const { uploadFile, deleteFile, sendPrivateFile, IMAGE_TYPES } = require("../utils/upload");
 const { markForReview } = require("../utils/verification");
 const { attachBookedSlots } = require("../utils/bookings");
+const { ratingFor, reviewsFor } = require("../utils/bookingReviews");
 const {
   dayAvailability,
   publicDay,
@@ -295,7 +296,13 @@ async function listProviders(req, res) {
 // GET /api/providers/:id   (routes/api/providerRoutes.js hides non-bookable profiles from others, #21)
 async function getProvider(req, res) {
   const provider = await findProvider(req.params.id);
-  res.json({ success: true, data: publicView(provider, req.user) });
+  res.json({ success: true, data: { ...publicView(provider, req.user), rating: await ratingFor(provider._id) } }); // #101
+}
+
+// GET /api/providers/:id/reviews (anyone who may see the profile) -> its reviews, newest first (#101).
+async function listProviderReviews(req, res) {
+  const provider = await findProvider(req.params.id);
+  res.json({ success: true, data: { rating: await ratingFor(provider._id), reviews: await reviewsFor(provider._id) } });
 }
 
 // GET /api/providers/me   (the logged-in vendor's own profile; 404 until they create one)
@@ -894,6 +901,7 @@ function withRevisionRetry(handler, retry = true) {
 }
 
 module.exports = {
+  listProviderReviews,
   createProvider,
   listProviders,
   getProvider,

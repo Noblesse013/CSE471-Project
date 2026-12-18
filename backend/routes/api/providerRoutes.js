@@ -23,6 +23,7 @@ router.post("/providers", vendor, asyncHandler(providers.createProvider));
 router.get("/providers", asyncHandler(providers.listProviders));
 router.get("/providers/me", vendor, asyncHandler(providers.getMyProvider)); // before /providers/:id
 router.get("/providers/:id", visible, asyncHandler(providers.getProvider));
+router.get("/providers/:id/reviews", visible, asyncHandler(providers.listProviderReviews));
 router.put("/providers/:id", owner, asyncHandler(providers.updateProvider));
 // Credential documents (#19): private files. Upload is multipart/form-data ("type" + "file").
 router.post("/providers/:id/documents", owner, receiveFile("file", { maxBytes: MAX_DOCUMENT_BYTES }), asyncHandler(providers.submitDocument));
