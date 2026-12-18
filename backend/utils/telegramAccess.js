@@ -1,15 +1,18 @@
-// Temporary stand-in for the shared plan check (#76). The real helper will be:
-//
-//   const { hasBenefit } = require("./planLimits");
-//   hasBenefit(user, "telegramReminders")
+// Who gets Telegram reminders (#86), asked through the shared plan check (#76):
+// hasBenefit(user, "telegramReminders").
 //
 // Decision #91 (Option A): coordinators, collectors and donors get Telegram reminders free;
-// hosts need a paid plan. Until #76 lands there is no plan data, so hosts are treated as not
-// covered. Swap this module for the real hasBenefit call when #76 merges.
-const FREE_ROLES = ["coordinator", "collector", "donor"];
+// hosts need a paid plan (Plus or above). The rule itself lives in utils/planLimits.js.
+const { hasBenefit, FREE_BENEFITS_BY_ROLE } = require("./planLimits");
 
-function hasTelegramReminders(user) {
-  return Boolean(user && FREE_ROLES.includes(user.role));
+const FREE_ROLES = Object.freeze(
+  Object.keys(FREE_BENEFITS_BY_ROLE).filter((role) => FREE_BENEFITS_BY_ROLE[role].includes("telegramReminders"))
+);
+
+// Resolves to true when the user may get Telegram reminders.
+async function hasTelegramReminders(user) {
+  if (!user) return false;
+  return hasBenefit(user, "telegramReminders");
 }
 
 module.exports = { hasTelegramReminders, FREE_ROLES };

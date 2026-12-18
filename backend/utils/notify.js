@@ -22,7 +22,7 @@ async function sendToTelegram(userId, text) {
   const at = new Date();
   try {
     const user = await User.findById(userId).select("+telegramChatId");
-    if (!user || !user.telegramChatId || !user.telegramReminders || !hasTelegramReminders(user)) {
+    if (!user || !user.telegramChatId || !user.telegramReminders || !(await hasTelegramReminders(user))) {
       return { status: "skipped", at };
     }
     const result = await sendMessage(user.telegramChatId, text);
