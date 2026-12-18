@@ -17,5 +17,6 @@ router.post("/:id/confirm", vendor, asyncHandler(bookings.confirmBooking));
 router.post("/:id/decline", vendor, asyncHandler(bookings.declineBooking));
 router.post("/:id/cancel", parties, asyncHandler(bookings.cancelBooking));
 router.post("/:id/complete", parties, asyncHandler(bookings.completeBooking));
+router.post("/:id/deposit", host, asyncHandler(bookings.startDeposit));
 
 module.exports = router;

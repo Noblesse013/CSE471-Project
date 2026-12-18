@@ -1,7 +1,7 @@
 // Run with `npm test` in frontend/.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { bookingActions, bookingHistoryText, reasonError } from './bookings.js'
+import { bookingActions, bookingHistoryText, canPayDeposit, depositText, reasonError } from './bookings.js'
 
 const TODAY = '2026-12-18'
 
@@ -23,4 +23,15 @@ test('a cancellation needs a short reason', () => {
   assert.equal(reasonError('  '), 'Please give a reason.')
   assert.ok(reasonError('x'.repeat(1001)))
   assert.equal(reasonError('Date moved'), null)
+})
+
+test('the deposit can be paid once, by the host, on an active booking', () => {
+  const due = { status: 'confirmed', deposit: null, depositDue: 17000 }
+  assert.equal(canPayDeposit(due, 'host'), true)
+  assert.equal(canPayDeposit(due, 'vendor'), false)
+  assert.equal(canPayDeposit({ ...due, status: 'cancelled' }, 'host'), false)
+  const paid = { ...due, deposit: { amountBdt: 17000, balanceDue: 68000 }, depositDue: 0 }
+  assert.equal(canPayDeposit(paid, 'host'), false)
+  assert.equal(depositText(paid), 'Paid ৳17,000 · ৳68,000 due later')
+  assert.equal(depositText(due), '৳17,000 to pay')
 })

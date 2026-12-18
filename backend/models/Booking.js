@@ -19,7 +19,7 @@ const STATUS_TRANSITIONS = Object.freeze({
   completed: []
 });
 
-const HISTORY_ACTIONS = ["created", "confirmed", "declined", "cancelled", "completed"];
+const HISTORY_ACTIONS = ["created", "confirmed", "declined", "cancelled", "completed", "deposit_paid"];
 const ACTOR_ROLES = ["host", "vendor", "admin", "system"];
 const MAX_GUESTS = 5000;
 const MAX_NOTE = 1000;
@@ -79,6 +79,13 @@ const bookingSchema = new mongoose.Schema(
       reason: { type: String, trim: true, maxlength: MAX_NOTE, default: "" },
       at: { type: Date, default: null }
     },
+    // The deposit (#101 phase C), recorded only after SSLCOMMERZ validated its payment. It is part
+    // of the price, not added to it: the balance due is price - deposit.amountBdt.
+    deposit: {
+      amountBdt: { type: Number, min: 0, default: null },
+      tranId: { type: String, default: null },
+      paidAt: { type: Date, default: null }
+    },
     history: { type: [historySchema], default: [] }
   },
   { timestamps: true, collection: "bookings" }
@@ -86,6 +93,8 @@ const bookingSchema = new mongoose.Schema(
 
 bookingSchema.index({ provider: 1, date: 1, shift: 1 }, { unique: true, partialFilterExpression: { holdsSlot: true } });
 // An approved quotation can have only one active booking.
+// One payment records at most one deposit.
+bookingSchema.index({ "deposit.tranId": 1 }, { unique: true, partialFilterExpression: { "deposit.tranId": { $type: "string" } } });
 bookingSchema.index({ quotation: 1 }, { unique: true, partialFilterExpression: { active: true, quotation: { $type: "objectId" } } });
 
 // Does a booking of a provider in this category hold its day and shift?
