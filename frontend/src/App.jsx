@@ -51,6 +51,9 @@ import PickupDashboardPage from './pages/PickupDashboardPage.jsx'
 import PickupTrackingPage from './pages/PickupTrackingPage.jsx'
 import PaymentResultPage from './pages/PaymentResultPage.jsx'
 import FoodHistoryPage from './pages/FoodHistoryPage.jsx'
+import HostQuotationsPage from './pages/HostQuotationsPage.jsx'
+import RequestQuotationPage from './pages/RequestQuotationPage.jsx'
+import VendorQuotationsPage from './pages/VendorQuotationsPage.jsx'
 
 // Add each page here. Keep one file per page in src/pages/.
 export default function App() {
@@ -102,6 +105,10 @@ export default function App() {
             <Route path="/vendor/packages" element={<VendorOnly><MyPackagesPage /></VendorOnly>} />
             <Route path="/vendor/packages/new" element={<VendorOnly><PackageEditorPage /></VendorOnly>} />
             <Route path="/vendor/packages/:packageId/edit" element={<VendorOnly><PackageEditorPage /></VendorOnly>} />
+            {/* Provider quotations (#101) */}
+            <Route path="/quotations" element={<HostOnly><HostQuotationsPage /></HostOnly>} />
+            <Route path="/quotations/new" element={<HostOnly><RequestQuotationPage /></HostOnly>} />
+            <Route path="/vendor/quotations" element={<VendorOnly><VendorQuotationsPage /></VendorOnly>} />
             {/* Verification (#20): admins review; coordinators upload their proof. */}
             <Route path="/admin/review/:id" element={<RoleOnly role="admin"><AdminReviewPage /></RoleOnly>} />
             {/* Outcome requests (#99, Round 6): admins review corrections and destination changes. */}
