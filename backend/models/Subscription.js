@@ -19,7 +19,9 @@ const subscriptionSchema = new mongoose.Schema(
     // Filled in as startsAt + 30 days when left out.
     endsAt: { type: Date },
     // The checkout payment (#78) that paid for this period. Null for one an admin or a seed created.
-    payment: { type: mongoose.Schema.Types.ObjectId, ref: "Payment", default: null }
+    payment: { type: mongoose.Schema.Types.ObjectId, ref: "Payment", default: null },
+    // When the "your plan ends soon" reminder was sent (#81), so it goes out once.
+    reminderSentAt: { type: Date, default: null }
   },
   { timestamps: true }
 );
