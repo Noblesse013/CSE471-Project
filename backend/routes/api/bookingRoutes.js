@@ -18,5 +18,7 @@ router.post("/:id/decline", vendor, asyncHandler(bookings.declineBooking));
 router.post("/:id/cancel", parties, asyncHandler(bookings.cancelBooking));
 router.post("/:id/complete", parties, asyncHandler(bookings.completeBooking));
 router.post("/:id/deposit", host, asyncHandler(bookings.startDeposit));
+router.post("/:id/review", host, asyncHandler(bookings.createReview));
+router.get("/:id/review", requireRole("host", "vendor", "admin"), asyncHandler(bookings.getReview));
 
 module.exports = router;
