@@ -1,5 +1,5 @@
 // My impact: what a donor's (or a host's) shared food has done, from real delivered records only.
-// It reads the same delivery records and the same outcome numbers as the food history (#99), so the
+// It reads the same delivery records and the same outcome numbers as the food history, so the
 // two pages always agree. Amounts are never added across units: 20 kg and 10 plates stay apart.
 const mongoose = require("mongoose");
 const Delivery = require("../models/Delivery");

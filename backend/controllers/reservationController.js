@@ -1,4 +1,4 @@
-// #28 Prevent excess reservations: coordinators reserve food from a match (#27) and can cancel.
+// Reservations: coordinators reserve food from a matching post and can cancel.
 //
 // The rule that matters: the food reserved can NEVER be more than the food that exists, even when
 // two coordinators press Reserve at the same moment. So we never "read, check, then save" in
@@ -25,7 +25,7 @@ const { SKIP_REASONS, checkMatch, convertQuantity, stillNeeded } = require("../u
 const { fail, requireObjectBody, rejectUnknownFields, readNumber, readString, readQueryEnum } = require("../utils/eventHelpers");
 const { toPublic: listingToPublic } = require("./foodListingController");
 const { toPublic: requestToPublic, findOwnRequest } = require("./foodRequestController");
-const { pickupSummary } = require("./pickupController");
+const { latestPickups } = require("./pickupController");
 const {
   holdOnRequest,
   releaseOnRequest,
@@ -93,7 +93,7 @@ async function reserve(req, res) {
   if (!FoodRequest.OPEN_STATUSES.includes(requestStatus)) {
     throw new ApiError(409, "REQUEST_CLOSED", `This request is ${requestStatus}, so food can't be reserved for it.`);
   }
-  // The same rules as the suggestions (#27): food that doesn't suit the request can't be reserved for it.
+  // The same rules as the suggestions: food that doesn't suit the request can't be reserved for it.
   const match = checkMatch(listing, request, { now });
   if (!match.ok) {
     if (match.reason === "closed") {
@@ -225,18 +225,7 @@ async function listMyReservations(req, res) {
   const donorIds = [...new Set(reservations.filter((r) => r.listing).map((r) => String(r.listing.donor)))];
   const donors = new Map((await User.find({ _id: { $in: donorIds } }).select("name email").lean())
     .map((u) => [String(u._id), u]));
-  const pickups = await Pickup.find({ reservation: { $in: reservations.map((r) => r._id) } })
-    .sort({ createdAt: -1, _id: -1 })
-    .populate("collector", "name")
-    .populate("activity.actor", "name role")
-    .populate("activity.collector", "name")
-    .populate("activity.previousCollector", "name")
-    .lean();
-  const pickupByReservation = new Map();
-  for (const pickup of pickups) {
-    const key = String(pickup.reservation);
-    if (!pickupByReservation.has(key)) pickupByReservation.set(key, pickupSummary(pickup));
-  }
+  const { pickupByReservation } = await latestPickups(reservations);
   const data = reservations.map((r) => ({
     ...toPublic(r),
     listing: r.listing ? listingToPublic(r.listing, now) : null,

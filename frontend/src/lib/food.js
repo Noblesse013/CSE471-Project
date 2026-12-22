@@ -56,6 +56,40 @@ export function useFoodUnits() {
   return state
 }
 
+export const MAX_FOOD_QUANTITY = 10000
+
+// The quantity check shared by the food post and food request forms ('' when it is fine).
+// `what` finishes the sentence, e.g. 'how much food there is'.
+export function quantityError(values, units, what) {
+  const quantity = Number(values.quantity)
+  if (!values.quantity.trim() || !Number.isFinite(quantity) || quantity <= 0 || quantity > MAX_FOOD_QUANTITY) {
+    return `Enter ${what}: more than 0, up to ${MAX_FOOD_QUANTITY}.`
+  }
+  if (units && !unitTakesDecimals(values.unit, units) && !Number.isInteger(quantity)) {
+    return 'Use a whole number for this unit.'
+  }
+  return ''
+}
+
+// A form's values and errors, with the handlers every food form uses:
+//   update(event)       an input changed (uses the input's name)
+//   set(name, value)    set one value and clear its error
+//   locate(lat, lon)    the map point was picked
+export function useFormValues(initial) {
+  const [values, setValues] = useState(initial)
+  const [errors, setErrors] = useState({})
+  const set = (name, value) => {
+    setValues((current) => ({ ...current, [name]: value }))
+    setErrors((current) => ({ ...current, [name]: undefined }))
+  }
+  const update = (event) => set(event.target.name, event.target.value)
+  const locate = (lat, lon) => {
+    setValues((current) => ({ ...current, lat, lon }))
+    setErrors((current) => ({ ...current, lat: undefined, lon: undefined }))
+  }
+  return { values, errors, setErrors, set, update, locate }
+}
+
 // #26 Food requests. Must match backend/models/FoodRequest.js.
 export const MAX_REQUEST_DEADLINE_DAYS = 30
 

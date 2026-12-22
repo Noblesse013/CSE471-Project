@@ -62,7 +62,7 @@ function DecisionForm({ request, decision, onDone, onClose }) {
   )
 }
 
-// #99 Outcome requests (Round 6): the admin's review list. Corrections and destination changes
+// Outcome requests: the admin's review list. Corrections and destination changes
 // wait here until an admin approves or rejects them with a note. Nothing changes before a decision.
 export default function OutcomeRequestsPage() {
   const { user } = useAuth()

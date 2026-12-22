@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../lib/api.js'
+import { useAutoRefresh } from '../lib/useAutoRefresh.js'
 import { formatDhaka } from '../lib/events.js'
 import { formatQuantity, useFoodUnits } from '../lib/food.js'
 import ConfirmDialog from './ConfirmDialog.jsx'
@@ -39,18 +40,7 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
     (loadError) => setError(loadError.message),
   ), [requestId])
 
-  useEffect(() => {
-    load()
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') load()
-    }, REFRESH_MS)
-    const onVisible = () => { if (document.visibilityState === 'visible') load() }
-    document.addEventListener('visibilitychange', onVisible)
-    return () => {
-      clearInterval(timer)
-      document.removeEventListener('visibilitychange', onVisible)
-    }
-  }, [load, refreshKey])
+  useAutoRefresh(load, REFRESH_MS, { key: refreshKey })
 
   useEffect(() => {
     let active = true

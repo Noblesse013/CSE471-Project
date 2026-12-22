@@ -10,7 +10,7 @@ import { ActionPanel, INPUT } from './ActionPanel.jsx'
 const LABEL = 'block text-sm font-medium text-gray-800'
 const HINT = 'mt-1 block text-xs font-normal text-gray-500'
 
-// #99 "Request correction" and "Request destination change" (Round 6). Nothing changes until an
+// "Request correction" and "Request destination change". Nothing changes until an
 // admin approves the request; the food stays as it is until then. `amount` writes a number with
 // its unit, and `decimals` says whether the unit takes decimals.
 export default function RequestOutcomeChangeForm({ pickupId, outcome, unitName, decimals, amount, kind, onDone, onClose }) {

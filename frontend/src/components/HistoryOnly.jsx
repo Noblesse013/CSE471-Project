@@ -3,7 +3,7 @@ import { useAuth } from '../auth/auth-context.js'
 import { canPostFood, canRequestFood } from '../lib/food.js'
 import SessionCheckError from './SessionCheckError.jsx'
 
-// Wraps the food history page (#99, Round 5). Donors and hosts see their own food, approved
+// Wraps the food history page. Donors and hosts see their own food, approved
 // coordinators what their organization received, and admins everything. The backend enforces the
 // same rule, so nobody can widen their scope from the page.
 export default function HistoryOnly({ children }) {

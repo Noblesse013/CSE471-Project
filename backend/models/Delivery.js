@@ -27,15 +27,15 @@ const DISPUTE_REASONS = [
 const DISPUTE_STATUSES = ["open", "under_review", "resolved", "rejected"];
 const OPEN_DISPUTE_STATUSES = ["open", "under_review"];
 
-// #99 Why food that is still remaining is thrown away (Round 4).
+// Why food that is still remaining is thrown away.
 const DISPOSAL_REASONS = ["spoiled", "unsafe", "expired", "other"];
 
-// #99 Food outcomes: where the delivered food went. Each part is an amount in the delivery's unit.
+// Food outcomes: where the delivered food went. Each part is an amount in the delivery's unit.
 // Whatever is in no part is still "remaining"; that is worked out, never stored, by the one rule
 // in utils/foodOutcome.js, so the parts and the remaining amount can't disagree.
 const OUTCOME_PARTS = ["shortage", "accepted", "distributed", "rejectedUnsafe", "disputed", "disposed", "redirected"];
-// #99 What can happen to an outcome: the delivery itself, the orphanage confirming what arrived,
-// each street distribution by an outreach group, and later shortages and disposal (Round 4).
+// What can happen to an outcome: the delivery itself, the orphanage confirming what arrived,
+// each street distribution by an outreach group, and later shortages and disposal.
 const OUTCOME_EVENTS = ["delivered", "confirmed", "distributed", "shortage", "disposed", "correction", "redirected"];
 
 const receiptSchema = new mongoose.Schema(
@@ -73,7 +73,7 @@ const outcomeEventSchema = new mongoose.Schema({
   at: { type: Date, required: true, default: Date.now }
 });
 
-// #99 What the orphanage that received the food confirmed. Saved once; the amounts themselves are
+// What the orphanage that received the food confirmed. Saved once; the amounts themselves are
 // in `quantities` (what didn't arrive is the shortage).
 const confirmationSchema = new mongoose.Schema(
   {
@@ -88,7 +88,7 @@ const confirmationSchema = new mongoose.Schema(
   { _id: false }
 );
 
-// #99 One street distribution by the outreach group that received the food: totals only. There is
+// One street distribution by the outreach group that received the food: totals only. There is
 // deliberately no place for a name, a phone number, an account or a photo of the people served.
 const distributionSchema = new mongoose.Schema({
   quantity: { type: Number, required: true, min: 0 },
@@ -102,7 +102,7 @@ const distributionSchema = new mongoose.Schema({
   at: { type: Date, required: true }
 });
 
-// #99 A shortage found after delivery, with the reason it was found late (Round 4).
+// A shortage found after delivery, with the reason it was found late.
 const shortageEntrySchema = new mongoose.Schema({
   quantity: { type: Number, required: true, min: 0 },
   reason: { type: String, required: true, trim: true, maxlength: 300 },
@@ -111,7 +111,7 @@ const shortageEntrySchema = new mongoose.Schema({
   at: { type: Date, required: true }
 });
 
-// #99 Food thrown away from what was still remaining, with a reason (Round 4).
+// Food thrown away from what was still remaining, with a reason.
 const disposalSchema = new mongoose.Schema({
   quantity: { type: Number, required: true, min: 0 },
   reason: { type: String, enum: DISPOSAL_REASONS, required: true },
@@ -128,7 +128,7 @@ const deliverySchema = new mongoose.Schema(
     disputes: { type: [disputeSchema], default: [] },
     seedKey: { type: String, unique: true, sparse: true },
 
-    // #99 Food outcomes. Copied from the pickup once, when it is delivered (utils/foodOutcome.js),
+    // Food outcomes. Copied from the pickup once, when it is delivered (utils/foodOutcome.js),
     // so the history can be searched by donor or coordinator and stays the same if the food post
     // changes later. All empty until the pickup is delivered.
     coordinator: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
@@ -144,7 +144,7 @@ const deliverySchema = new mongoose.Schema(
     // What an outreach group handed out in the street, one entry each time (the amounts add up in
     // quantities.distributed).
     distributions: { type: [distributionSchema], default: [] },
-    // Shortages found after delivery, and food thrown away from what was still remaining (Round 4).
+    // Shortages found after delivery, and food thrown away from what was still remaining.
     shortages: { type: [shortageEntrySchema], default: [] },
     disposals: { type: [disposalSchema], default: [] },
     // Every change to the outcome: what happened, who did it, when.

@@ -1,4 +1,4 @@
-// #99 Food history (Round 5): the query string and the words the page uses. The server decides
+// Food history: the query string and the words the page uses. The server decides
 // who may see which records; this file only shapes what the screen sends and shows.
 import { dayLabel, dhakaDay } from './foodOutcome.js'
 

@@ -1,17 +1,10 @@
-// Food outcomes (#99): what happened to food after it was delivered. This is the ONE place for the
-// rule that keeps the amounts balanced, so pickup pages, the history and the event reports (#100)
-// all agree:
+// Food outcomes: what happened to food after it was delivered.
+// This file holds the ONE balance rule that every page agrees on:
 //
 //   delivered = shortage + accepted + distributed + rejectedUnsafe + disputed + disposed
 //             + redirected + remaining
 //
-// Every part is in the delivery's unit and is never below 0. "remaining" is never stored: it is
-// what is left after the parts, so it can never disagree with them.
-//
-//   const foodOutcome = require("../utils/foodOutcome");
-//   await foodOutcome.recordDeliveredOutcome(pickup);   // when a pickup becomes delivered
-//   const numbers = foodOutcome.outcomeOf(delivery);    // { delivered, parts, remaining, status, ... }
-//   await foodOutcome.addToParts(delivery, { distributed: 8 }, { $push: ... });  // checks the rule as it saves
+// "remaining" is never stored. It is worked out from the other parts, so it can't disagree with them.
 const Delivery = require("../models/Delivery");
 const FoodListing = require("../models/FoodListing");
 const Reservation = require("../models/Reservation");
@@ -21,10 +14,43 @@ const { isValidDateString, todayInDhaka, dhakaDateOf } = require("./availability
 
 const { OUTCOME_PARTS, DISPUTE_REASONS, DISPOSAL_REASONS } = Delivery;
 
-// Amounts are rounded to 6 decimal places, so 0.1 kg + 0.2 kg counts as exactly 0.3 kg.
+// ---------- Small helpers ----------
+
+// Rounds to 6 decimals, so 0.1 kg + 0.2 kg is exactly 0.3 kg.
 const roundAmount = (value) => Math.round(value * 1e6) / 1e6;
 
-// Every part as a number. A part that was never set (an older record, or a lean() read) counts as 0.
+const textOf = (value) => (typeof value === "string" ? value.trim() : "");
+const isBlank = (value) => value === undefined || value === null || value === "";
+const isNumber = (value) => typeof value === "number" && Number.isFinite(value);
+const bodyOf = (body) => (body && typeof body === "object" && !Array.isArray(body) ? body : {});
+const idOf = (value) => (value && value._id ? value._id : value) || null;
+
+// The first field of `input` that is not in `allowed`, or undefined.
+const extraField = (input, allowed) => Object.keys(input).find((field) => !allowed.includes(field));
+
+// Boxes and plates must be whole numbers; only kg-style units can have decimals.
+function wholeNumberProblem(value, label, unit) {
+  if (CONTINUOUS_UNITS.includes(unit) || Number.isInteger(value)) return null;
+  return `${label} must be a whole number for '${unit}'. Only ${CONTINUOUS_UNITS.join(", ")} can have decimals.`;
+}
+
+// Reads an amount that must be more than 0, e.g. label "How much was thrown away".
+// Returns { error } or { quantity }.
+function readAmount(value, label, unit) {
+  if (isBlank(value)) return { error: `Enter ${label.charAt(0).toLowerCase()}${label.slice(1)}.` };
+  if (!isNumber(value) || value <= 0) return { error: `${label} must be a number more than 0.` };
+  const problem = wholeNumberProblem(value, label, unit);
+  if (problem) return { error: problem };
+  return { quantity: roundAmount(value) };
+}
+
+// "2026-12-12" -> "12 Dec 2026"
+const dayText = (day) => new Date(`${day}T00:00:00+06:00`)
+  .toLocaleDateString("en-GB", { timeZone: "Asia/Dhaka", day: "numeric", month: "short", year: "numeric" });
+
+// ---------- The balance rule ----------
+
+// Every part as a number. A part that was never set counts as 0.
 function partsOf(quantities) {
   const source = quantities && typeof quantities.toObject === "function" ? quantities.toObject() : quantities || {};
   return Object.fromEntries(OUTCOME_PARTS.map((part) => [part, Number(source[part]) || 0]));
@@ -37,17 +63,13 @@ function remainingOf(delivered, quantities) {
   return Math.max(0, roundAmount((Number(delivered) || 0) - used));
 }
 
-// Why these amounts break the rule, or null when they keep it. `quantities` is a plain object of
-// proposed parts, e.g. { accepted: 15, disputed: 3 }. Later rounds check every change with this.
+// Why these parts break the rule, or null when they keep it.
+//   balanceProblem(20, { accepted: 15, disputed: 3 }) -> null
 function balanceProblem(delivered, quantities = {}) {
-  if (typeof delivered !== "number" || !Number.isFinite(delivered) || delivered <= 0) {
-    return "The delivered amount must be a number greater than 0.";
-  }
+  if (!isNumber(delivered) || delivered <= 0) return "The delivered amount must be a number greater than 0.";
   for (const [part, value] of Object.entries(quantities)) {
     if (!OUTCOME_PARTS.includes(part)) return `"${part}" is not a part of a food outcome.`;
-    if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
-      return `${part} must be a number of 0 or more.`;
-    }
+    if (!isNumber(value) || value < 0) return `${part} must be a number of 0 or more.`;
   }
   const used = roundAmount(OUTCOME_PARTS.reduce((sum, part) => sum + (quantities[part] || 0), 0));
   if (used > roundAmount(delivered)) {
@@ -56,38 +78,35 @@ function balanceProblem(delivered, quantities = {}) {
   return null;
 }
 
-// Orphanage acceptance and street distribution are kept apart everywhere (#99, #100).
+// Orphanage food and street food are always counted apart.
 function categoryOf(coordinatorType) {
   if (coordinatorType === "orphanage") return "orphanage";
   if (coordinatorType === "outreach") return "street";
   return "unclassified";
 }
 
-// About how many people the street distributions reached, or null when the food didn't go to a
-// street outreach group.
+// About how many people a street group fed, or null for anyone else.
 function peopleServedOf(delivery) {
   if (categoryOf(delivery.coordinatorType) !== "street") return null;
   return (delivery.distributions || []).reduce((sum, entry) => sum + (Number(entry.peopleServed) || 0), 0);
 }
 
-// The numbers for one delivery, for pickup pages, the history and the event reports (#100).
-// Works on a document or a plain (lean) object.
-//   status: "not_delivered" (no outcome yet), "awaiting" (nothing recorded after delivery),
-//           "in_progress" (some recorded), "complete" (every bit of the food is accounted for)
-//   received: what the orphanage confirmed arrived (null until it confirms)
-//   peopleServed: about how many people a street outreach group handed food to (null for others)
+// The numbers for one delivery (works on a document or a lean object).
+//   status: "not_delivered" | "awaiting" (nothing recorded yet) | "in_progress" | "complete" (nothing left)
 function outcomeOf(delivery) {
   const delivered = delivery.deliveredQuantity;
   const recorded = Boolean(delivery.deliveredAt) && typeof delivered === "number";
   const parts = partsOf(delivery.quantities);
   const remaining = recorded ? remainingOf(delivered, parts) : null;
   const confirmed = Boolean(delivery.confirmation);
+
   let status = "not_delivered";
   if (recorded) {
     if (remaining === 0) status = "complete";
     else if (confirmed || OUTCOME_PARTS.some((part) => parts[part] > 0)) status = "in_progress";
     else status = "awaiting";
   }
+
   return {
     recorded,
     status,
@@ -103,9 +122,74 @@ function outcomeOf(delivery) {
   };
 }
 
-const textOf = (value) => (typeof value === "string" ? value.trim() : "");
+// ---------- Saving parts safely ----------
+// Each save only goes through if the parts are still the ones that were checked. If someone else
+// saved a moment earlier, it reads again and re-checks (up to 3 times). So two saves at the same
+// moment can never use the same food twice.
 
-// The amounts an orphanage confirms, with the words its form uses.
+// Matches a delivery only while its parts are exactly `parts` (a missing part counts as 0).
+function samePartsFilter(parts) {
+  return Object.fromEntries(
+    OUTCOME_PARTS.map((part) => [`quantities.${part}`, parts[part] === 0 ? { $in: [0, null] } : parts[part]])
+  );
+}
+
+// `nextOf(parts)` gives the new parts; `changes` names which parts to write.
+// Returns { delivery } when saved, { remaining, problem } when the rule says no, or { busy: true }.
+async function saveParts(delivery, changes, update, nextOf) {
+  let current = delivery;
+  for (let attempt = 0; attempt < 3 && current; attempt += 1) {
+    const parts = partsOf(current.quantities);
+    const next = nextOf(parts);
+    const problem = balanceProblem(current.deliveredQuantity, next);
+    if (problem) return { remaining: remainingOf(current.deliveredQuantity, parts), problem };
+
+    const $set = { ...update.$set };
+    for (const part of Object.keys(changes)) $set[`quantities.${part}`] = next[part];
+    const saved = await Delivery.findOneAndUpdate(
+      { _id: current._id, deliveredAt: { $ne: null }, ...samePartsFilter(parts) },
+      { ...update, $set },
+      { new: true, runValidators: true }
+    );
+    if (saved) return { delivery: saved };
+    current = await Delivery.findById(current._id);
+  }
+  return { busy: true };
+}
+
+// Adds amounts to parts, e.g. { distributed: 8 }. `update` (e.g. a $push) is saved in the same step.
+// Returns { delivery }, { remaining } when it doesn't fit, or { busy: true }.
+async function addToParts(delivery, amounts, update = {}) {
+  const { problem, ...result } = await saveParts(delivery, amounts, update, (parts) => {
+    const next = { ...parts };
+    for (const [part, amount] of Object.entries(amounts)) next[part] = roundAmount(next[part] + amount);
+    return next;
+  });
+  return result;
+}
+
+// Sets parts to exact amounts, e.g. a correction { accepted: 14, disputed: 1 }.
+// Returns { delivery }, { remaining, problem } when it doesn't fit, or { busy: true }.
+function setParts(delivery, changes, update = {}) {
+  return saveParts(delivery, changes, update, (parts) => ({ ...parts, ...changes }));
+}
+
+// Saves one entry (a distribution, disposal or shortage): adds its quantity to `part`, pushes the
+// entry onto `list`, and logs it, all in one safe save.
+function recordEntry(delivery, { part, list, logType }, entry, actor) {
+  const at = new Date();
+  const { quantity } = entry;
+  return addToParts(delivery, { [part]: quantity }, {
+    $push: {
+      [list]: { ...entry, by: actor._id, at },
+      outcomeLog: { type: logType, actor: actor._id, quantity, parts: { [part]: quantity }, note: entry.note, at }
+    }
+  });
+}
+
+// ---------- 1. Orphanage confirms what arrived ----------
+
+// The amounts on the confirm form, with their labels for error messages.
 const ARRIVAL_AMOUNTS = [
   ["received", "How much arrived"],
   ["accepted", "Accepted"],
@@ -113,28 +197,25 @@ const ARRIVAL_AMOUNTS = [
   ["disputed", "Disputed"]
 ];
 
-// #99 Checks what the orphanage says arrived, against the delivered amount and the one rule.
+// Checks the confirm form.
 //   body: { received, accepted, rejectedUnsafe, safetyReason, disputed, disputeReason, disputeDetails, note }
-// `received` is required; the other amounts are 0 when left out. Whatever arrived but isn't
-// accepted, rejected or disputed stays as remaining (partial acceptance), and what didn't arrive is
-// the shortage. Returns { error } with a message for the screen, or { arrival } ready to save.
+// Only `received` is required. Arrived but not decided = remaining. Didn't arrive = shortage.
+// Returns { error } or { arrival }.
 function readArrival(body, { delivered, unit }) {
-  const input = body && typeof body === "object" ? body : {};
+  const input = bodyOf(body);
   const amount = (value) => amountText(value, unit);
+
   const numbers = {};
   for (const [field, label] of ARRIVAL_AMOUNTS) {
     const value = input[field];
-    if (value === undefined || value === null || value === "") {
+    if (isBlank(value)) {
       if (field === "received") return { error: "Enter how much arrived." };
       numbers[field] = 0;
       continue;
     }
-    if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
-      return { error: `${label} must be a number of 0 or more.` };
-    }
-    if (!CONTINUOUS_UNITS.includes(unit) && !Number.isInteger(value)) {
-      return { error: `${label} must be a whole number for '${unit}'. Only ${CONTINUOUS_UNITS.join(", ")} can have decimals.` };
-    }
+    if (!isNumber(value) || value < 0) return { error: `${label} must be a number of 0 or more.` };
+    const problem = wholeNumberProblem(value, label, unit);
+    if (problem) return { error: problem };
     numbers[field] = roundAmount(value);
   }
 
@@ -150,23 +231,26 @@ function readArrival(body, { delivered, unit }) {
   const safetyReason = textOf(input.safetyReason);
   if (rejectedUnsafe > 0 && !safetyReason) return { error: "Say why the food was rejected as unsafe." };
   if (safetyReason.length > 300) return { error: "Keep the safety reason to 300 characters." };
+
   const disputeDetails = textOf(input.disputeDetails);
   if (disputed > 0) {
     if (!DISPUTE_REASONS.includes(input.disputeReason)) return { error: "Choose a reason for the dispute." };
     if (!disputeDetails) return { error: "Describe what is disputed." };
     if (disputeDetails.length > 1000) return { error: "Keep the dispute details to 1000 characters." };
   }
+
   const note = textOf(input.note);
   if (note.length > 500) return { error: "Keep the note to 500 characters." };
 
   const parts = { shortage: roundAmount(delivered - received), accepted, rejectedUnsafe, disputed };
   const problem = balanceProblem(delivered, parts);
   if (problem) return { error: problem };
+
   return {
     arrival: {
       received,
       parts,
-      // A reason is kept only with an amount it explains.
+      // A reason is kept only when there is an amount it explains.
       safetyReason: rejectedUnsafe > 0 ? safetyReason : null,
       disputeReason: disputed > 0 ? input.disputeReason : null,
       disputeDetails: disputed > 0 ? disputeDetails : null,
@@ -175,14 +259,10 @@ function readArrival(body, { delivered, unit }) {
   };
 }
 
-// #99 Saves the orphanage's confirmation, once (a conditional update, so two requests can't both
-// save). Confirming is the first change to an orphanage's outcome, so the parts are set, not added.
-// The Assignment 03 receipt and acceptance status are filled too, so its API and the event report
-// (#100) keep working; the exact amounts are in `quantities` (read them with outcomeOf()).
-// Saves only while no part has been recorded yet, so the parts it sets can never add up to more
-// than was delivered (a correction or move approved first would otherwise be added on top).
-// Returns the updated record, or null when it was already confirmed, has a receipt, or already has
-// recorded parts.
+// Saves the confirmation, once. It only saves while nothing has been recorded yet, so the parts it
+// sets can never go over what was delivered. Also fills the older `receipt` and `acceptanceStatus`
+// fields that other pages still read.
+// Returns the updated delivery, or null if it was already confirmed.
 async function confirmArrival(delivery, arrival, actor) {
   const at = new Date();
   const { received, parts } = arrival;
@@ -207,8 +287,9 @@ async function confirmArrival(delivery, arrival, actor) {
     acceptanceStatus: parts.disputed > 0 ? "disputed" : "accepted"
   };
   for (const [part, value] of Object.entries(parts)) $set[`quantities.${part}`] = value;
+
   const $push = { outcomeLog: { type: "confirmed", actor: actor._id, quantity: received, parts, note: arrival.note, at } };
-  // A disputed amount also opens an Assignment 03 dispute, where admins already review them.
+  // A disputed amount also opens a dispute for admins to review.
   if (parts.disputed > 0) $push.disputes = { reason: arrival.disputeReason, description: arrival.disputeDetails };
 
   return Delivery.findOneAndUpdate(
@@ -218,40 +299,29 @@ async function confirmArrival(delivery, arrival, actor) {
   );
 }
 
-// The only things a street distribution records (#99: totals, never who was served).
+// ---------- 2. Street group records a distribution ----------
+
+// Only totals: never a name, phone number, account or photo of the people served.
 const DISTRIBUTION_FIELDS = ["quantity", "peopleServed", "area", "distributedOn"];
 const MAX_PEOPLE = 10000;
-// A phone number (9 or more digits, maybe split by spaces or dashes) or an email address.
+// A phone number (9+ digits, maybe with spaces or dashes) or an email address.
 const CONTACT_DETAILS = /(?:\d[\s-]?){9,}|\S+@\S+\.\S+/;
 
-// "2026-12-12" -> "12 Dec 2026"
-const dayText = (day) => new Date(`${day}T00:00:00+06:00`)
-  .toLocaleDateString("en-GB", { timeZone: "Asia/Dhaka", day: "numeric", month: "short", year: "numeric" });
-
-// #99 Checks one street distribution that an outreach group records. Only totals are taken: any
-// other field (a name, a phone number, a photo…) is refused, not quietly dropped, and so are contact
-// details typed into the area. Whether the amount still fits is checked as it is saved (addToParts),
-// because another entry may be saved at the same moment.
-//   body: { quantity, peopleServed, area, distributedOn }   distributedOn: "YYYY-MM-DD" (Dhaka), today if left out
-// Returns { error } with a message for the screen, or { distribution } ready to save.
+// Checks one distribution.
+//   body: { quantity, peopleServed, area, distributedOn }   distributedOn: "YYYY-MM-DD", today if left out
+// Returns { error } or { distribution }.
 function readDistribution(body, { unit, deliveredAt, now = new Date() }) {
-  const input = body && typeof body === "object" && !Array.isArray(body) ? body : {};
-  const extra = Object.keys(input).find((field) => !DISTRIBUTION_FIELDS.includes(field));
+  const input = bodyOf(body);
+  const extra = extraField(input, DISTRIBUTION_FIELDS);
   if (extra) {
     return { error: `Only totals are recorded: "${extra}" can't be sent. Leave out names, phone numbers, accounts and photos.` };
   }
 
-  const { quantity, peopleServed } = input;
-  if (quantity === undefined || quantity === null || quantity === "") return { error: "Enter how much you handed out." };
-  if (typeof quantity !== "number" || !Number.isFinite(quantity) || quantity <= 0) {
-    return { error: "How much you handed out must be a number more than 0." };
-  }
-  if (!CONTINUOUS_UNITS.includes(unit) && !Number.isInteger(quantity)) {
-    return { error: `How much you handed out must be a whole number for '${unit}'. Only ${CONTINUOUS_UNITS.join(", ")} can have decimals.` };
-  }
-  if (peopleServed === undefined || peopleServed === null || peopleServed === "") {
-    return { error: "Enter about how many people you gave food to." };
-  }
+  const amount = readAmount(input.quantity, "How much you handed out", unit);
+  if (amount.error) return amount;
+
+  const { peopleServed } = input;
+  if (isBlank(peopleServed)) return { error: "Enter about how many people you gave food to." };
   if (!Number.isInteger(peopleServed) || peopleServed < 1 || peopleServed > MAX_PEOPLE) {
     return { error: `About how many people must be a whole number from 1 to ${MAX_PEOPLE.toLocaleString("en-US")}.` };
   }
@@ -264,8 +334,7 @@ function readDistribution(body, { unit, deliveredAt, now = new Date() }) {
   }
 
   const today = todayInDhaka(now);
-  const day = input.distributedOn;
-  const distributedOn = day === undefined || day === null || day === "" ? today : day;
+  const distributedOn = isBlank(input.distributedOn) ? today : input.distributedOn;
   if (!isValidDateString(distributedOn)) return { error: "The date must be a real day, written YYYY-MM-DD." };
   if (distributedOn > today) return { error: "The date can't be in the future." };
   const deliveredOn = dhakaDateOf(deliveredAt);
@@ -273,164 +342,63 @@ function readDistribution(body, { unit, deliveredAt, now = new Date() }) {
     return { error: `The date can't be before the food was delivered on ${dayText(deliveredOn)}.` };
   }
 
-  return { distribution: { quantity: roundAmount(quantity), peopleServed, area, distributedOn } };
+  return { distribution: { quantity: amount.quantity, peopleServed, area, distributedOn } };
 }
 
-// Matches a delivery only while its parts are exactly the ones that were checked. A part an older
-// record never stored counts as 0, as everywhere else.
-function samePartsFilter(parts) {
-  return Object.fromEntries(
-    OUTCOME_PARTS.map((part) => [`quantities.${part}`, parts[part] === 0 ? { $in: [0, null] } : parts[part]])
-  );
-}
+const recordDistribution = (delivery, distribution, actor) =>
+  recordEntry(delivery, { part: "distributed", list: "distributions", logType: "distributed" }, distribution, actor);
 
-// #99 Adds amounts to an outcome's parts, e.g. { distributed: 8 }, and keeps the one rule. The rest
-// of the entry (`update`, e.g. its $push) is saved in the same step. The update is conditional: it
-// saves only if the parts are still the ones that were checked. If another entry was saved a moment
-// earlier, it reads the new amounts and checks again (up to 3 times), so two entries at the same
-// moment can never both use the same food.
-// Returns { delivery } when saved, { remaining } when the amounts don't fit, or { busy: true }.
-async function addToParts(delivery, amounts, update = {}) {
-  let current = delivery;
-  for (let attempt = 0; attempt < 3 && current; attempt += 1) {
-    const parts = partsOf(current.quantities);
-    const next = { ...parts };
-    for (const [part, amount] of Object.entries(amounts)) next[part] = roundAmount(next[part] + amount);
-    if (balanceProblem(current.deliveredQuantity, next)) {
-      return { remaining: remainingOf(current.deliveredQuantity, parts) };
-    }
+// ---------- 3. Lost food: disposal and shortage ----------
 
-    const $set = { ...update.$set };
-    for (const part of Object.keys(amounts)) $set[`quantities.${part}`] = next[part];
-    const saved = await Delivery.findOneAndUpdate(
-      { _id: current._id, deliveredAt: { $ne: null }, ...samePartsFilter(parts) },
-      { ...update, $set },
-      { new: true, runValidators: true }
-    );
-    if (saved) return { delivery: saved };
-    current = await Delivery.findById(current._id);
-  }
-  return { busy: true };
-}
+const LOST_FOOD_FIELDS = ["quantity", "reason", "note"];
+const onlyLostFoodFields = (input) => {
+  const extra = extraField(input, LOST_FOOD_FIELDS);
+  return extra ? `Only the amount, reason and note are recorded: "${extra}" can't be sent.` : null;
+};
 
-// #99 Sets parts to exact amounts, e.g. a correction { accepted: 14, disputed: 1 }. The update is
-// conditional in the same way as addToParts(): it saves only while the parts are still the ones that
-// were checked, so an approval can't overwrite a disposal or distribution recorded in between.
-// Returns { delivery }, { remaining } when the amounts don't fit, { problem } when the rule says no,
-// or { busy: true } when the record changed three times in a row.
-async function setParts(delivery, changes, update = {}) {
-  let current = delivery;
-  for (let attempt = 0; attempt < 3 && current; attempt += 1) {
-    const parts = partsOf(current.quantities);
-    const next = { ...parts, ...changes };
-    const problem = balanceProblem(current.deliveredQuantity, next);
-    if (problem) return { remaining: remainingOf(current.deliveredQuantity, parts), problem };
-
-    const $set = { ...update.$set };
-    for (const part of Object.keys(changes)) $set[`quantities.${part}`] = next[part];
-    const saved = await Delivery.findOneAndUpdate(
-      { _id: current._id, deliveredAt: { $ne: null }, ...samePartsFilter(parts) },
-      { ...update, $set },
-      { new: true, runValidators: true }
-    );
-    if (saved) return { delivery: saved };
-    current = await Delivery.findById(current._id);
-  }
-  return { busy: true };
-}
-
-// #99 Saves one street distribution: its totals, the amount added to `distributed`, and a log
-// entry, all in one conditional update (addToParts).
-function recordDistribution(delivery, distribution, actor) {
-  const at = new Date();
-  const { quantity } = distribution;
-  return addToParts(delivery, { distributed: quantity }, {
-    $push: {
-      distributions: { ...distribution, by: actor._id, at },
-      outcomeLog: { type: "distributed", actor: actor._id, quantity, parts: { distributed: quantity }, at }
-    }
-  });
-}
-
-// The fields a disposal or a later shortage accepts. Anything else is refused, like distributions.
-const DISPOSAL_FIELDS = ["quantity", "reason", "note"];
-const SHORTAGE_FIELDS = ["quantity", "reason", "note"];
-
-// The amount of a lost-food entry, checked against the unit. Returns { error } or { quantity }.
-function readLostAmount(input, unit, action) {
-  const { quantity } = input;
-  if (quantity === undefined || quantity === null || quantity === "") return { error: `Enter how much ${action}.` };
-  if (typeof quantity !== "number" || !Number.isFinite(quantity) || quantity <= 0) {
-    return { error: `How much ${action} must be a number more than 0.` };
-  }
-  if (!CONTINUOUS_UNITS.includes(unit) && !Number.isInteger(quantity)) {
-    return { error: `How much ${action} must be a whole number for '${unit}'. Only ${CONTINUOUS_UNITS.join(", ")} can have decimals.` };
-  }
-  return { quantity: roundAmount(quantity) };
-}
-
-// #99 Checks one disposal (Round 4). Disposal is always taken from what is still remaining: the
-// atomic addToParts() makes that true even when two requests arrive together.
-//   body: { quantity, reason, note }
+// Food thrown away from what is remaining.
+//   body: { quantity, reason, note }   reason: spoiled | unsafe | expired | other
 function readDisposal(body, { unit }) {
-  const input = body && typeof body === "object" && !Array.isArray(body) ? body : {};
-  const extra = Object.keys(input).find((field) => !DISPOSAL_FIELDS.includes(field));
-  if (extra) return { error: `Only the amount, reason and note are recorded: "${extra}" can't be sent.` };
+  const input = bodyOf(body);
+  const extra = onlyLostFoodFields(input);
+  if (extra) return { error: extra };
 
-  const read = readLostAmount(input, unit, "was thrown away");
-  if (read.error) return read;
+  const amount = readAmount(input.quantity, "How much was thrown away", unit);
+  if (amount.error) return amount;
   if (!DISPOSAL_REASONS.includes(input.reason)) {
     return { error: "Choose why the food was thrown away: spoiled, unsafe, expired or other." };
   }
   const note = textOf(input.note);
   if (note.length > 500) return { error: "Keep the note to 500 characters." };
-  return { disposal: { quantity: read.quantity, reason: input.reason, note: note || null } };
+  return { disposal: { quantity: amount.quantity, reason: input.reason, note: note || null } };
 }
 
-// #99 Checks a shortage found after delivery (Round 4), with the reason it was found late.
+// Food found missing after delivery, with the reason (free text).
 //   body: { quantity, reason, note }
 function readShortage(body, { unit }) {
-  const input = body && typeof body === "object" && !Array.isArray(body) ? body : {};
-  const extra = Object.keys(input).find((field) => !SHORTAGE_FIELDS.includes(field));
-  if (extra) return { error: `Only the amount, reason and note are recorded: "${extra}" can't be sent.` };
+  const input = bodyOf(body);
+  const extra = onlyLostFoodFields(input);
+  if (extra) return { error: extra };
 
-  const read = readLostAmount(input, unit, "was found missing");
-  if (read.error) return read;
+  const amount = readAmount(input.quantity, "How much was found missing", unit);
+  if (amount.error) return amount;
   const reason = textOf(input.reason);
   if (!reason) return { error: "Say why this shortage was found." };
   if (reason.length > 300) return { error: "Keep the shortage reason to 300 characters." };
   const note = textOf(input.note);
   if (note.length > 500) return { error: "Keep the note to 500 characters." };
-  return { shortage: { quantity: read.quantity, reason, note: note || null } };
+  return { shortage: { quantity: amount.quantity, reason, note: note || null } };
 }
 
-// #99 Saves one disposal: the amount added to `disposed`, the entry itself and a log line, all in
-// one conditional update. The balance rule keeps it inside what is still remaining.
-function recordDisposal(delivery, disposal, actor) {
-  const at = new Date();
-  const { quantity, reason, note } = disposal;
-  return addToParts(delivery, { disposed: quantity }, {
-    $push: {
-      disposals: { quantity, reason, note, by: actor._id, at },
-      outcomeLog: { type: "disposed", actor: actor._id, quantity, parts: { disposed: quantity }, note, at }
-    }
-  });
-}
+const recordDisposal = (delivery, disposal, actor) =>
+  recordEntry(delivery, { part: "disposed", list: "disposals", logType: "disposed" }, disposal, actor);
 
-// #99 Saves a shortage found after delivery, the same way as a disposal.
-function recordShortage(delivery, shortage, actor) {
-  const at = new Date();
-  const { quantity, reason, note } = shortage;
-  return addToParts(delivery, { shortage: quantity }, {
-    $push: {
-      shortages: { quantity, reason, note, by: actor._id, at },
-      outcomeLog: { type: "shortage", actor: actor._id, quantity, parts: { shortage: quantity }, note, at }
-    }
-  });
-}
+const recordShortage = (delivery, shortage, actor) =>
+  recordEntry(delivery, { part: "shortage", list: "shortages", logType: "shortage" }, shortage, actor);
 
-// A delivery record follows the pickup from the first assignment (#83). Reassigning must not
-// create a second one; the unique index on Delivery.pickup is the final guard against a race.
+// ---------- Starting an outcome when a pickup is delivered ----------
+
+// One delivery record per pickup. The unique index on Delivery.pickup stops a second one in a race.
 async function ensureDelivery(pickupId) {
   const existing = await Delivery.findOne({ pickup: pickupId });
   if (existing) return existing;
@@ -442,10 +410,7 @@ async function ensureDelivery(pickupId) {
   }
 }
 
-const idOf = (value) => (value && value._id ? value._id : value) || null;
-
-// Where a pickup's food came from: its reservation's food post, and the donor (or host) who posted
-// it. Old Assignment 03 pickups have no reservation, so they have no donor.
+// The food post and its donor, through the pickup's reservation. Old pickups have neither.
 async function foodSourceOf(pickup) {
   const reservationId = idOf(pickup.reservation);
   if (!reservationId) return { donor: null, listing: null };
@@ -455,9 +420,7 @@ async function foodSourceOf(pickup) {
   return { donor: listing ? listing.donor : null, listing: reservation.listing };
 }
 
-// Starts the outcome when a pickup is delivered: copies who and what from the pickup onto its
-// delivery record, and logs who delivered it and when. Only the first call fills it, so calling it
-// again (a retry, or the first read of a pickup delivered before #99) changes nothing.
+// Fills the delivery record from the pickup, the first time only. Calling it again changes nothing.
 async function recordDeliveredOutcome(pickup) {
   if (!pickup || pickup.status !== "delivered") return null;
   const delivery = await ensureDelivery(pickup._id);
@@ -468,12 +431,12 @@ async function recordDeliveredOutcome(pickup) {
     coordinatorId ? User.findById(coordinatorId).select("coordinatorType").lean() : null,
     foodSourceOf(pickup)
   ]);
-  // The status change that delivered it: who pressed the button, and when.
+  // Who pressed "delivered", and when.
   const deliveredEvent = [...(pickup.activity || [])].reverse()
     .find((event) => event.type === "status_changed" && event.toStatus === "delivered");
   const deliveredAt = pickup.deliveredAt || (deliveredEvent && deliveredEvent.at) || new Date();
 
-  // Conditional: if another request filled it a moment ago, this one changes nothing.
+  // `deliveredAt: null` in the filter: if another request filled it first, this changes nothing.
   const updated = await Delivery.findOneAndUpdate(
     { _id: delivery._id, deliveredAt: null },
     {
@@ -501,14 +464,26 @@ async function recordDeliveredOutcome(pickup) {
   return updated || Delivery.findById(delivery._id);
 }
 
+// ---------- What the API sends back ----------
+
+// Only names are shared, never emails or phone numbers.
 const person = (user) => (user && user.name !== undefined ? { _id: user._id, name: user.name } : null);
 
-// Only the parts an event changed: { accepted: 15, disputed: 3 }.
+// Only the parts that changed: { accepted: 15, disputed: 3 }.
 const changedParts = (parts) => Object.fromEntries(Object.entries(partsOf(parts)).filter(([, amount]) => amount > 0));
 
-// The API view of one outcome: the numbers, the names a screen shows, what the orphanage
-// confirmed, what an outreach group handed out, and the outcome's own log. Only names are shared,
-// never emails or phone numbers.
+const lostFoodView = (entry) => ({
+  _id: entry._id,
+  quantity: entry.quantity,
+  reason: entry.reason,
+  note: entry.note || null,
+  by: person(entry.by),
+  at: entry.at
+});
+
+const byTime = (a, b) => a.at - b.at;
+
+// One outcome for the API: the numbers, names, confirmation, entries and log.
 async function outcomeView(delivery) {
   await delivery.populate([
     { path: "coordinator", select: "name" },
@@ -539,7 +514,7 @@ async function outcomeView(delivery) {
       : null,
     // Oldest first, by the day it was handed out.
     distributions: [...(delivery.distributions || [])]
-      .sort((a, b) => a.distributedOn.localeCompare(b.distributedOn) || a.at - b.at)
+      .sort((a, b) => a.distributedOn.localeCompare(b.distributedOn) || byTime(a, b))
       .map((entry) => ({
         _id: entry._id,
         quantity: entry.quantity,
@@ -549,26 +524,8 @@ async function outcomeView(delivery) {
         by: person(entry.by),
         at: entry.at
       })),
-    shortages: [...(delivery.shortages || [])]
-      .sort((a, b) => a.at - b.at)
-      .map((entry) => ({
-        _id: entry._id,
-        quantity: entry.quantity,
-        reason: entry.reason,
-        note: entry.note || null,
-        by: person(entry.by),
-        at: entry.at
-      })),
-    disposals: [...(delivery.disposals || [])]
-      .sort((a, b) => a.at - b.at)
-      .map((entry) => ({
-        _id: entry._id,
-        quantity: entry.quantity,
-        reason: entry.reason,
-        note: entry.note || null,
-        by: person(entry.by),
-        at: entry.at
-      })),
+    shortages: [...(delivery.shortages || [])].sort(byTime).map(lostFoodView),
+    disposals: [...(delivery.disposals || [])].sort(byTime).map(lostFoodView),
     log: (delivery.outcomeLog || []).map((event) => ({
       type: event.type,
       quantity: event.quantity,

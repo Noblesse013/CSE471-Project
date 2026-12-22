@@ -1,5 +1,5 @@
-// Assignment 03's pickup flow, extended for Module 2 (#83): a coordinator arranges a pickup for
-// one of their own reservations and assigns one of their own active collectors.
+// Pickups: a coordinator arranges a pickup for one of their reservations, assigns one of their own
+// collectors, and the collector moves it along: assigned -> collected -> in_transit -> delivered.
 const mongoose = require("mongoose");
 const Pickup = require("../models/Pickup");
 const Collector = require("../models/Collector");
@@ -10,7 +10,7 @@ const FoodRequest = require("../models/FoodRequest");
 const { ApiError } = require("../utils/apiResponse");
 const { todayInDhaka, addDays } = require("../utils/availability");
 const { releaseReservationStock } = require("../utils/reservationStock");
-// #99 Called through the module (not destructured) so tests can make it fail on purpose.
+// Called through the module (not destructured) so tests can make it fail on purpose.
 const foodOutcome = require("../utils/foodOutcome");
 const {
   notifyAssignment,
@@ -90,6 +90,25 @@ async function findAssignedPickup(id, user) {
   return pickup;
 }
 
+// A collector finds only the pickups assigned to them; a coordinator or admin, the ones they may use.
+const findPickupFor = (req) => (req.user.role === "collector"
+  ? findAssignedPickup(req.params.id, req.user)
+  : findVisiblePickup(req.params.id, req.user));
+
+const pickupChangedError = () =>
+  new ApiError(409, "PICKUP_CHANGED", "This pickup changed a moment ago. Reload it and try again.");
+const pickupExistsError = () =>
+  new ApiError(409, "PICKUP_ALREADY_EXISTS", "A pickup is already arranged for this reservation.");
+const reservationNotActiveError = (status) =>
+  new ApiError(409, `RESERVATION_${status.toUpperCase()}`, `This reservation is already ${status}.`);
+
+// Lets the reservation have a pickup arranged again.
+const unlockReservation = (reservationId) =>
+  Reservation.updateOne({ _id: reservationId, pickupLocked: true }, { $set: { pickupLocked: false } });
+
+const sendPickupList = (res, pickups) =>
+  res.json({ success: true, count: pickups.length, data: pickups.map((pickup) => pickupView(pickup)) });
+
 // API 1 - GET /api/pickups?status=pending
 // Admins see every pickup; a coordinator sees only the pickups they arranged.
 async function listPickups(req, res) {
@@ -106,23 +125,22 @@ async function listPickups(req, res) {
   const pickups = await Pickup.find(filter)
     .sort({ scheduledPickupTime: 1, _id: 1 })
     .populate(PICKUP_POPULATE);
-  res.json({ success: true, count: pickups.length, data: pickups.map((pickup) => pickupView(pickup)) });
+  sendPickupList(res, pickups);
 }
 
 // GET /api/pickups/assigned: the logged-in collector's pickups for today in Dhaka.
 async function listAssignedPickups(req, res) {
   const collector = await findAssignedCollector(req.user);
   const today = todayInDhaka();
-  const tomorrow = addDays(today, 1);
   const start = new Date(`${today}T00:00:00+06:00`);
-  const end = new Date(`${tomorrow}T00:00:00+06:00`);
+  const end = new Date(`${addDays(today, 1)}T00:00:00+06:00`);
   const pickups = await Pickup.find({
     collector: collector._id,
     scheduledPickupTime: { $gte: start, $lt: end }
   })
     .sort({ scheduledPickupTime: 1, _id: 1 })
     .populate(PICKUP_POPULATE);
-  res.json({ success: true, count: pickups.length, data: pickups.map((pickup) => pickupView(pickup)) });
+  sendPickupList(res, pickups);
 }
 
 // API 2 - GET /api/pickups/:id
@@ -151,9 +169,7 @@ async function createPickupFromReservation(req, res) {
   if (!reservation || String(reservation.coordinator) !== String(req.user._id)) {
     throw new ApiError(404, "RESERVATION_NOT_FOUND", "Reservation not found.");
   }
-  if (reservation.status !== "active") {
-    throw new ApiError(409, `RESERVATION_${reservation.status.toUpperCase()}`, `This reservation is already ${reservation.status}.`);
-  }
+  if (reservation.status !== "active") throw reservationNotActiveError(reservation.status);
 
   const [listing, request] = await Promise.all([
     FoodListing.findById(reservation.listing),
@@ -167,10 +183,7 @@ async function createPickupFromReservation(req, res) {
     throw new ApiError(409, "PICKUP_WINDOW_ENDED", "The donor's pickup window has already ended.");
   }
 
-  const existing = await Pickup.findOne({ reservation: reservation._id, active: true });
-  if (existing) {
-    throw new ApiError(409, "PICKUP_ALREADY_EXISTS", "A pickup is already arranged for this reservation.");
-  }
+  if (await Pickup.exists({ reservation: reservation._id, active: true })) throw pickupExistsError();
   if (await Pickup.exists({ reservation: reservation._id, status: "delivered" })) {
     throw new ApiError(409, "RESERVATION_ALREADY_DELIVERED", "This reservation's food was already delivered.");
   }
@@ -181,6 +194,7 @@ async function createPickupFromReservation(req, res) {
     fail("scheduledPickupTime must be inside the donor's pickup window.");
   }
 
+  // Lock the reservation while the pickup is made, so two requests can't both make one.
   const claimed = await Reservation.findOneAndUpdate(
     {
       _id: reservation._id,
@@ -196,12 +210,8 @@ async function createPickupFromReservation(req, res) {
     if (!current || String(current.coordinator) !== String(req.user._id)) {
       throw new ApiError(404, "RESERVATION_NOT_FOUND", "Reservation not found.");
     }
-    if (current.status !== "active") {
-      throw new ApiError(409, `RESERVATION_${current.status.toUpperCase()}`, `This reservation is already ${current.status}.`);
-    }
-    if (await Pickup.exists({ reservation: current._id, active: true })) {
-      throw new ApiError(409, "PICKUP_ALREADY_EXISTS", "A pickup is already arranged for this reservation.");
-    }
+    if (current.status !== "active") throw reservationNotActiveError(current.status);
+    if (await Pickup.exists({ reservation: current._id, active: true })) throw pickupExistsError();
     throw new ApiError(409, "PICKUP_CREATION_IN_PROGRESS", "A pickup is already being arranged for this reservation.");
   }
 
@@ -224,11 +234,9 @@ async function createPickupFromReservation(req, res) {
       activity: [{ type: "created", toStatus: "pending", actor: req.user._id }]
     });
   } catch (error) {
-    await Reservation.updateOne({ _id: reservation._id, pickupLocked: true }, { $set: { pickupLocked: false } });
+    await unlockReservation(reservation._id);
     // The unique index allows only one active pickup per reservation, even if two requests race.
-    if (error.code === 11000) {
-      throw new ApiError(409, "PICKUP_ALREADY_EXISTS", "A pickup is already arranged for this reservation.");
-    }
+    if (error.code === 11000) throw pickupExistsError();
     throw error;
   }
 
@@ -276,8 +284,8 @@ async function assignCollector(req, res) {
   const collector = await Collector.findById(collectorId);
   if (!collector) throw new ApiError(404, "COLLECTOR_NOT_FOUND", "Collector not found.");
 
-  // A coordinator may use only their own collectors. Old Assignment 03 pickups have no
-  // coordinator and old seeded collectors have no owner, so admins can still manage those.
+  // A coordinator may use only their own collectors. Older pickups have no coordinator and older
+  // collectors have no owner, so admins can still manage those.
   const owner = coordinatorId(pickup);
   if (owner && (!collector.coordinator || String(collector.coordinator) !== String(owner))) {
     if (isAdmin(req.user)) {
@@ -306,9 +314,7 @@ async function assignCollector(req, res) {
     { $set: { status: "assigned", collector: collector._id, active: true }, $push: { activity } },
     { new: true }
   );
-  if (!updated) {
-    throw new ApiError(409, "PICKUP_CHANGED", "This pickup changed a moment ago. Reload it and try again.");
-  }
+  if (!updated) throw pickupChangedError();
 
   const delivery = await foodOutcome.ensureDelivery(updated._id);
   await notifyAssignment(updated, { reassigned: reassigning, previousCollectorId });
@@ -320,15 +326,38 @@ async function assignCollector(req, res) {
   });
 }
 
+// A delivered pickup completes its reservation. If the reservation is no longer active, the
+// delivery is undone (back to `fromStatus`) and the request fails.
+async function completeReservation(updated, fromStatus) {
+  const completed = await Reservation.findOneAndUpdate(
+    { _id: updated.reservation, status: "active" },
+    { $set: { status: "completed" } },
+    { new: true }
+  );
+  if (completed) return;
+
+  const finalActivity = updated.activity[updated.activity.length - 1];
+  const rolledBack = await Pickup.findOneAndUpdate(
+    { _id: updated._id, status: "delivered", deliveredAt: updated.deliveredAt },
+    {
+      $set: { status: fromStatus, active: true, deliveredAt: null },
+      $pull: { activity: { _id: finalActivity && finalActivity._id } }
+    },
+    { new: true }
+  );
+  if (!rolledBack) {
+    throw new ApiError(500, "DELIVERY_ROLLBACK_FAILED", "Delivery could not be completed safely. Contact support.");
+  }
+  throw new ApiError(409, "RESERVATION_NOT_ACTIVE", "This reservation is no longer active.");
+}
+
 // API 5 - PATCH /api/pickups/:id/status
 //   body: { status, note, reason }  or  { event: "delay", reason, revisedArrivalTime }
 async function updatePickupStatus(req, res) {
   const body = requireObjectBody(req.body);
   const { status, note, reason, event } = body;
   const collectorActor = req.user.role === "collector";
-  const pickup = collectorActor
-    ? await findAssignedPickup(req.params.id, req.user)
-    : await findVisiblePickup(req.params.id, req.user);
+  const pickup = await findPickupFor(req);
 
   // A delay is saved in the activity log. The status does not change.
   if (event === "delay") {
@@ -389,36 +418,10 @@ async function updatePickupStatus(req, res) {
     { new: true }
   );
   if (!updated) throw new ApiError(409, "STATUS_CHANGED", "Status was changed by another request. Try again.");
-  if (status === "delivered" && updated.reservation) {
-    const completed = await Reservation.findOneAndUpdate(
-      { _id: updated.reservation, status: "active" },
-      { $set: { status: "completed" } },
-      { new: true }
-    );
-    if (!completed) {
-      const finalActivity = updated.activity[updated.activity.length - 1];
-      const rolledBack = await Pickup.findOneAndUpdate(
-        { _id: updated._id, status: "delivered", deliveredAt: updated.deliveredAt },
-        {
-          $set: { status: pickup.status, active: true, deliveredAt: null },
-          $pull: { activity: { _id: finalActivity && finalActivity._id } }
-        },
-        { new: true }
-      );
-      if (!rolledBack) {
-        throw new ApiError(500, "DELIVERY_ROLLBACK_FAILED", "Delivery could not be completed safely. Contact support.");
-      }
-      throw new ApiError(409, "RESERVATION_NOT_ACTIVE", "This reservation is no longer active.");
-    }
-  }
-  if (status === "cancelled" && updated.reservation) {
-    await Reservation.updateOne(
-      { _id: updated.reservation, pickupLocked: true },
-      { $set: { pickupLocked: false } }
-    );
-  }
+  if (status === "delivered" && updated.reservation) await completeReservation(updated, pickup.status);
+  if (status === "cancelled" && updated.reservation) await unlockReservation(updated.reservation);
 
-  // #99 Start the food's outcome record. Best-effort: the delivery is already saved, and if this
+  // Start the food's outcome record. Best-effort: the delivery is already saved, and if this
   // fails, the record is filled the first time someone reads the outcome.
   if (status === "delivered") {
     try {
@@ -447,9 +450,7 @@ async function reportDelay(req, res) {
   const revisedArrivalTime = readDate(body, "revisedArrivalTime", { required: true, future: true });
 
   const collectorActor = req.user.role === "collector";
-  const pickup = collectorActor
-    ? await findAssignedPickup(req.params.id, req.user)
-    : await findVisiblePickup(req.params.id, req.user);
+  const pickup = await findPickupFor(req);
   if (!ACTIVE_STATUSES.includes(pickup.status)) {
     throw new ApiError(409, "PICKUP_NOT_ACTIVE", `A ${pickup.status} pickup can't be delayed.`);
   }
@@ -472,9 +473,7 @@ async function reportDelay(req, res) {
     },
     { new: true }
   );
-  if (!updated) {
-    throw new ApiError(409, "PICKUP_CHANGED", "This pickup changed a moment ago. Reload it and try again.");
-  }
+  if (!updated) throw pickupChangedError();
 
   await notifyDelay(updated, { reason, revisedArrivalTime, actor: req.user });
   await updated.populate(PICKUP_POPULATE);
@@ -482,7 +481,7 @@ async function reportDelay(req, res) {
 }
 
 // POST /api/pickups/:id/problem   body: { type, note }
-// #87 The assigned collector reports a problem. The pickup status does not change; the
+// The assigned collector reports a problem. The pickup status does not change; the
 // coordinator decides whether to reassign, cancel or contact the donor.
 async function reportProblem(req, res) {
   const body = requireObjectBody(req.body);
@@ -513,9 +512,7 @@ async function reportProblem(req, res) {
     },
     { new: true }
   );
-  if (!updated) {
-    throw new ApiError(409, "PICKUP_CHANGED", "This pickup changed a moment ago. Reload it and try again.");
-  }
+  if (!updated) throw pickupChangedError();
 
   await notifyProblem(updated, { type, note });
   await updated.populate(PICKUP_POPULATE);
@@ -557,9 +554,7 @@ async function cancelPickup(req, res) {
     },
     { new: true }
   );
-  if (!updated) {
-    throw new ApiError(409, "PICKUP_CHANGED", "This pickup changed a moment ago. Reload it and try again.");
-  }
+  if (!updated) throw pickupChangedError();
 
   let reservation = null;
   let foodReturned = false;
@@ -574,10 +569,7 @@ async function cancelPickup(req, res) {
       foodReturned = released.foodReturned;
     } else {
       // The reservation was already cancelled or completed; just make sure it isn't left locked.
-      await Reservation.updateOne(
-        { _id: updated.reservation, pickupLocked: true },
-        { $set: { pickupLocked: false } }
-      );
+      await unlockReservation(updated.reservation);
     }
   }
 
@@ -636,6 +628,24 @@ function pickupSummary(pickup) {
   };
 }
 
+// The pickups of these reservations, and the newest one of each as a summary.
+// Returns { pickups, pickupByReservation } (reservation id -> summary).
+async function latestPickups(reservations) {
+  const pickups = await Pickup.find({ reservation: { $in: reservations.map((r) => r._id) } })
+    .sort({ createdAt: -1, _id: -1 })
+    .populate("collector", "name")
+    .populate("activity.actor", "name role")
+    .populate("activity.collector", "name")
+    .populate("activity.previousCollector", "name")
+    .lean();
+  const pickupByReservation = new Map();
+  for (const pickup of pickups) {
+    const key = String(pickup.reservation);
+    if (!pickupByReservation.has(key)) pickupByReservation.set(key, pickupSummary(pickup));
+  }
+  return { pickups, pickupByReservation };
+}
+
 module.exports = {
   listPickups,
   listAssignedPickups,
@@ -646,5 +656,6 @@ module.exports = {
   reportDelay,
   reportProblem,
   cancelPickup,
-  pickupSummary
+  pickupSummary,
+  latestPickups
 };

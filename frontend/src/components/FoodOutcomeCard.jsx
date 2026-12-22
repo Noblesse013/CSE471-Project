@@ -14,12 +14,20 @@ import RequestOutcomeChangeForm from './RequestOutcomeChangeForm.jsx'
 
 const CARD = 'rounded-xl border border-gray-200 bg-white p-5 shadow-sm'
 
-// #99 What happened to the food after delivery, on a delivered pickup's page: the amount delivered,
-// each recorded part, and what is still to record. The orphanage that received it confirms what
-// arrived here, the street outreach group records what it handed out, and either coordinator records
-// lost food (disposal or a later shortage), when the server says this user may. `refreshKey` reloads
-// it when the pickup changes. `showFood` names the food, its donor and its receiver, for the outcome's
-// own page under History, where the pickup details aren't shown.
+// A part of the card under a thin line, with a small grey title.
+function Section({ title, children }) {
+  return (
+    <div className="mt-4 border-t border-gray-100 pt-4">
+      <p className="text-xs text-gray-500">{title}</p>
+      {children}
+    </div>
+  )
+}
+
+// "Food outcome" on a delivered pickup's page: the amounts, what was recorded, and the buttons
+// this user may use. The server decides the buttons (`outcome.actions`).
+//   refreshKey: reloads the card when the pickup changes
+//   showFood:   also names the food, donor and receiver (for the page opened from History)
 export default function FoodOutcomeCard({ pickupId, units, refreshKey, showFood = false }) {
   const [outcome, setOutcome] = useState(null)
   const [requests, setRequests] = useState(null)
@@ -71,6 +79,19 @@ export default function FoodOutcomeCard({ pickupId, units, refreshKey, showFood 
     setNotice('')
     setOpenForm(name)
   }
+  // The buttons, one row per group. `show` comes from the server's `actions`.
+  const buttonRows = [
+    [{ form: 'confirm', label: 'Confirm what arrived', show: actions.confirm, primary: true }],
+    [{ form: 'distribute', label: 'Record distribution', show: actions.distribute, primary: true }],
+    [
+      { form: 'dispose', label: 'Record disposal', show: actions.dispose },
+      { form: 'shortage', label: 'Record shortage', show: actions.shortage },
+    ],
+    [
+      { form: 'correction', label: 'Request correction', show: canRequestCorrection },
+      { form: 'destination', label: 'Request destination change', show: canRequestDestination },
+    ],
+  ]
   const formProps = outcome && {
     pickupId,
     outcome,
@@ -80,6 +101,15 @@ export default function FoodOutcomeCard({ pickupId, units, refreshKey, showFood 
     amount,
     onDone: saved,
     onClose: () => setOpenForm(''),
+  }
+  // The form each button opens (only while the server still allows it).
+  const forms = outcome && {
+    confirm: actions.confirm && <ConfirmArrivalForm {...formProps} />,
+    distribute: actions.distribute && <RecordDistributionForm {...formProps} />,
+    dispose: actions.dispose && <RecordLostFoodForm {...formProps} kind="disposal" />,
+    shortage: actions.shortage && <RecordLostFoodForm {...formProps} kind="shortage" />,
+    correction: canRequestCorrection && <RequestOutcomeChangeForm {...formProps} kind="correction" />,
+    destination: canRequestDestination && <RequestOutcomeChangeForm {...formProps} kind="destination_change" />,
   }
 
   return (
@@ -102,10 +132,7 @@ export default function FoodOutcomeCard({ pickupId, units, refreshKey, showFood 
             ))}
           </dl>
           {confirmation && (
-            <div className="mt-4 border-t border-gray-100 pt-4">
-              <p className="text-xs text-gray-500">
-                Confirmed{confirmation.by ? ` by ${confirmation.by.name}` : ''} · {formatDateTime(confirmation.at)} BST
-              </p>
+            <Section title={`Confirmed${confirmation.by ? ` by ${confirmation.by.name}` : ''} · ${formatDateTime(confirmation.at)} BST`}>
               <dl className="mt-2 grid gap-3 sm:grid-cols-2">
                 {details.map((row) => (
                   <div key={row.key}>
@@ -114,11 +141,10 @@ export default function FoodOutcomeCard({ pickupId, units, refreshKey, showFood 
                   </div>
                 ))}
               </dl>
-            </div>
+            </Section>
           )}
           {handedOut.length > 0 && (
-            <div className="mt-4 border-t border-gray-100 pt-4">
-              <p className="text-xs text-gray-500">Handed out · {peopleText(outcome.peopleServed)} in total</p>
+            <Section title={`Handed out · ${peopleText(outcome.peopleServed)} in total`}>
               <ul className="mt-1 divide-y divide-gray-100">
                 {handedOut.map((row) => (
                   <li key={row.key} className="py-2 text-sm sm:flex sm:items-baseline sm:justify-between sm:gap-4">
@@ -129,11 +155,10 @@ export default function FoodOutcomeCard({ pickupId, units, refreshKey, showFood 
                   </li>
                 ))}
               </ul>
-            </div>
+            </Section>
           )}
           {lost.length > 0 && (
-            <div className="mt-4 border-t border-gray-100 pt-4">
-              <p className="text-xs text-gray-500">Lost food</p>
+            <Section title="Lost food">
               <ul className="mt-1 divide-y divide-gray-100">
                 {lost.map((row) => (
                   <li key={row.key} className="py-2 text-sm sm:flex sm:items-baseline sm:justify-between sm:gap-4">
@@ -149,11 +174,10 @@ export default function FoodOutcomeCard({ pickupId, units, refreshKey, showFood 
                   </li>
                 ))}
               </ul>
-            </div>
+            </Section>
           )}
           {requestList.length > 0 && (
-            <div className="mt-4 border-t border-gray-100 pt-4">
-              <p className="text-xs text-gray-500">Change requests</p>
+            <Section title="Change requests">
               <ul className="mt-1 divide-y divide-gray-100">
                 {requestList.map((row) => (
                   <li key={row.key} className="py-2 text-sm">
@@ -173,7 +197,7 @@ export default function FoodOutcomeCard({ pickupId, units, refreshKey, showFood 
                   </li>
                 ))}
               </ul>
-            </div>
+            </Section>
           )}
           {requestsError && (
             <p role="alert" className="mt-2 text-sm text-red-700">Couldn&apos;t load change requests: {requestsError}</p>
@@ -182,42 +206,19 @@ export default function FoodOutcomeCard({ pickupId, units, refreshKey, showFood 
             <div className="mt-4"><NoteBox tone={headline.tone} title={headline.title}>{headline.text}</NoteBox></div>
           )}
           <Notice>{notice}</Notice>
-          {actions.confirm && !openForm && (
-            <div className="mt-4">
-              <button type="button" onClick={open('confirm')} className={PRIMARY_BUTTON}>Confirm what arrived</button>
+          {!openForm && buttonRows.map((row) => row.some((button) => button.show) && (
+            <div key={row[0].form} className="mt-4 flex flex-wrap gap-3">
+              {row.filter((button) => button.show).map((button) => (
+                <button
+                  key={button.form} type="button" onClick={open(button.form)}
+                  className={button.primary ? PRIMARY_BUTTON : SECONDARY_BUTTON}
+                >
+                  {button.label}
+                </button>
+              ))}
             </div>
-          )}
-          {actions.distribute && !openForm && (
-            <div className="mt-4">
-              <button type="button" onClick={open('distribute')} className={PRIMARY_BUTTON}>Record distribution</button>
-            </div>
-          )}
-          {(actions.dispose || actions.shortage) && !openForm && (
-            <div className="mt-4 flex flex-wrap gap-3">
-              {actions.dispose && (
-                <button type="button" onClick={open('dispose')} className={SECONDARY_BUTTON}>Record disposal</button>
-              )}
-              {actions.shortage && (
-                <button type="button" onClick={open('shortage')} className={SECONDARY_BUTTON}>Record shortage</button>
-              )}
-            </div>
-          )}
-          {(canRequestCorrection || canRequestDestination) && !openForm && (
-            <div className="mt-4 flex flex-wrap gap-3">
-              {canRequestCorrection && (
-                <button type="button" onClick={open('correction')} className={SECONDARY_BUTTON}>Request correction</button>
-              )}
-              {canRequestDestination && (
-                <button type="button" onClick={open('destination')} className={SECONDARY_BUTTON}>Request destination change</button>
-              )}
-            </div>
-          )}
-          {actions.confirm && openForm === 'confirm' && <ConfirmArrivalForm {...formProps} />}
-          {actions.distribute && openForm === 'distribute' && <RecordDistributionForm {...formProps} />}
-          {actions.dispose && openForm === 'dispose' && <RecordLostFoodForm {...formProps} kind="disposal" />}
-          {actions.shortage && openForm === 'shortage' && <RecordLostFoodForm {...formProps} kind="shortage" />}
-          {canRequestCorrection && openForm === 'correction' && <RequestOutcomeChangeForm {...formProps} kind="correction" />}
-          {canRequestDestination && openForm === 'destination' && <RequestOutcomeChangeForm {...formProps} kind="destination_change" />}
+          ))}
+          {openForm && forms[openForm]}
         </>
       )}
     </section>

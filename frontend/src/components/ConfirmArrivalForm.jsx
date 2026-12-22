@@ -10,7 +10,7 @@ import { NoteBox } from './ContextCard.jsx'
 
 const LABEL = 'block text-sm font-medium text-gray-800'
 
-// #99 "Confirm what arrived", for the orphanage that received the food: how much arrived, how much
+// "Confirm what arrived", for the orphanage that received the food: how much arrived, how much
 // it accepted, and anything it rejected as unsafe or disputes. Whatever is left stays to record
 // later. It can be saved only once, so there is a review step first, like Cancel pickup.
 // `amount` writes a number with its unit; `decimals` says whether the unit takes decimals.

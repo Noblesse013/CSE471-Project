@@ -21,6 +21,12 @@ const COLLECTOR_DASHBOARD = "/dashboard/collector";
 // At most one setup-link email per collector per minute (#140), so an inbox can't be flooded.
 const EMAIL_GAP_MS = 60 * 1000;
 
+const setupLinkInvalidError = () =>
+  new ApiError(404, "SETUP_LINK_INVALID", "This setup link is invalid or has expired.");
+const notLinkedError = () => new ApiError(409, "ACCOUNT_NOT_LINKED", "This collector has no login account.");
+const emailTakenError = () =>
+  new ApiError(409, "EMAIL_TAKEN", "An account or collector with this email already exists.");
+
 const text = (value) => (typeof value === "string" ? value.trim() : "");
 const hashToken = (token) => createHash("sha256").update(token).digest("hex");
 const setupPath = (token) => `/collector/setup/${token}`;
@@ -66,19 +72,11 @@ function validateFields(body, { partial = false } = {}) {
     if (serviceArea.length > 80) problems.push("Service area must be at most 80 characters.");
     else fields.serviceArea = serviceArea;
   }
-  if (body.vehicleType !== undefined) {
-    if (!Collector.VEHICLE_TYPES.includes(body.vehicleType)) {
-      problems.push(`vehicleType must be one of: ${Collector.VEHICLE_TYPES.join(", ")}.`);
-    } else {
-      fields.vehicleType = body.vehicleType;
-    }
-  }
-  if (body.availability !== undefined) {
-    if (!Collector.AVAILABILITY.includes(body.availability)) {
-      problems.push(`availability must be one of: ${Collector.AVAILABILITY.join(", ")}.`);
-    } else {
-      fields.availability = body.availability;
-    }
+  // A field that must be one of a list, e.g. vehicleType.
+  for (const [field, choices] of [["vehicleType", Collector.VEHICLE_TYPES], ["availability", Collector.AVAILABILITY]]) {
+    if (body[field] === undefined) continue;
+    if (choices.includes(body[field])) fields[field] = body[field];
+    else problems.push(`${field} must be one of: ${choices.join(", ")}.`);
   }
   if (body.isActive !== undefined && typeof body.isActive !== "boolean") {
     problems.push("isActive must be true or false.");
@@ -112,7 +110,7 @@ async function setCollectorActive(collector, active) {
   await revokeUserSessions(collector.user);
 }
 
-// Assignment 03's admin list. Kept unchanged so its existing tests and admin screen still work.
+// The admin's list of every collector.
 async function listCollectors(req, res) {
   const { availability, eligible } = req.query;
   if (availability && !Collector.AVAILABILITY.includes(availability)) {
@@ -142,7 +140,7 @@ async function createCollector(req, res) {
   if (problems.length) throw new ApiError(400, "VALIDATION_ERROR", problems.join(" "));
 
   if (await User.exists({ email: fields.email }) || await Collector.exists({ email: fields.email })) {
-    throw new ApiError(409, "EMAIL_TAKEN", "An account or collector with this email already exists.");
+    throw emailTakenError();
   }
 
   let user;
@@ -156,7 +154,7 @@ async function createCollector(req, res) {
       isActive: true
     });
   } catch (error) {
-    if (error.code === 11000) throw new ApiError(409, "EMAIL_TAKEN", "An account or collector with this email already exists.");
+    if (error.code === 11000) throw emailTakenError();
     throw error;
   }
 
@@ -172,7 +170,7 @@ async function createCollector(req, res) {
     });
   } catch (error) {
     await User.deleteOne({ _id: user._id });
-    if (error.code === 11000) throw new ApiError(409, "EMAIL_TAKEN", "An account or collector with this email already exists.");
+    if (error.code === 11000) throw emailTakenError();
     throw error;
   }
 
@@ -247,7 +245,7 @@ async function deactivateCollector(req, res) {
 async function regenerateSetupLink(req, res) {
   const collector = await findOwnedCollector(req);
   if (!collector.isActive) throw new ApiError(409, "COLLECTOR_INACTIVE", "Reactivate this collector before creating a setup link.");
-  if (!collector.user) throw new ApiError(409, "ACCOUNT_NOT_LINKED", "This collector has no login account.");
+  if (!collector.user) throw notLinkedError();
 
   // Checked before the new link is made, so a refused request leaves the emailed link working.
   let claimedAt = null;
@@ -287,15 +285,15 @@ async function regenerateSetupLink(req, res) {
 // GET /api/collectors/setup/:token   (public: does this one-time link still work?)
 async function getSetup(req, res) {
   const { token } = req.params;
-  if (!SETUP_TOKEN.test(token)) throw new ApiError(404, "SETUP_LINK_INVALID", "This setup link is invalid or has expired.");
+  if (!SETUP_TOKEN.test(token)) throw setupLinkInvalidError();
 
   const collector = await Collector.findOne({
     setupTokenHash: hashToken(token),
     setupTokenExpiresAt: { $gt: new Date() }
   }).select("+setupTokenHash +setupTokenExpiresAt");
-  if (!collector) throw new ApiError(404, "SETUP_LINK_INVALID", "This setup link is invalid or has expired.");
+  if (!collector) throw setupLinkInvalidError();
   if (!collector.isActive) throw new ApiError(409, "COLLECTOR_INACTIVE", "This collector account has been deactivated.");
-  if (!collector.user) throw new ApiError(409, "ACCOUNT_NOT_LINKED", "This collector has no login account.");
+  if (!collector.user) throw notLinkedError();
 
   res.json({
     success: true,
@@ -309,7 +307,7 @@ async function completeSetup(req, res) {
   const token = text(body.token);
   const { password, confirmPassword } = body;
 
-  if (!SETUP_TOKEN.test(token)) throw new ApiError(404, "SETUP_LINK_INVALID", "This setup link is invalid or has expired.");
+  if (!SETUP_TOKEN.test(token)) throw setupLinkInvalidError();
 
   const problems = [];
   if (typeof password !== "string" || password.length < MIN_PASSWORD_LENGTH) {
@@ -325,8 +323,8 @@ async function completeSetup(req, res) {
     setupTokenExpiresAt: { $gt: new Date() },
     isActive: true
   }).select("+setupTokenHash +setupTokenExpiresAt");
-  if (!collector) throw new ApiError(404, "SETUP_LINK_INVALID", "This setup link is invalid or has expired.");
-  if (!collector.user) throw new ApiError(409, "ACCOUNT_NOT_LINKED", "This collector has no login account.");
+  if (!collector) throw setupLinkInvalidError();
+  if (!collector.user) throw notLinkedError();
 
   const passwordHash = await hashPassword(password);
   // Claim the token first, so two requests with the same link cannot both set a password.
@@ -335,7 +333,7 @@ async function completeSetup(req, res) {
     { $unset: { setupTokenHash: "", setupTokenExpiresAt: "" } },
     { new: false }
   );
-  if (!claimed) throw new ApiError(404, "SETUP_LINK_INVALID", "This setup link is invalid or has expired.");
+  if (!claimed) throw setupLinkInvalidError();
 
   const user = await User.findByIdAndUpdate(
     collector.user,
@@ -352,7 +350,7 @@ async function completeSetup(req, res) {
   });
 }
 
-// ---------- The logged-in collector's own profile and availability (#119) ----------
+// ---------- The logged-in collector's own profile and availability ----------
 
 const AVAILABILITY_LABELS = { available: "Available", busy: "Busy", off_duty: "Off duty" };
 

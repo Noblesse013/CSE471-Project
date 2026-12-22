@@ -15,6 +15,7 @@ import { donorBento, shortWindow } from '../lib/dashboards.js'
 import { formatDhaka } from '../lib/events.js'
 import { LISTING_STATUS_STYLES, PICKUP_SOON_MS, formatQuantity, timeLeftLabel, useFoodUnits } from '../lib/food.js'
 import { useNow } from '../lib/useNow.js'
+import { useAutoRefresh } from '../lib/useAutoRefresh.js'
 
 const REFRESH_MS = 20000
 
@@ -48,7 +49,7 @@ const POST_ORDER = (post) => {
 const PAGE_SIZE = 5
 
 // A donor's dashboard (/dashboard/donor), and /food/mine for hosts: their surplus food posts, and
-// how much coordinators reserved (#24, #28). Refreshes on its own so new reservations show up.
+// how much coordinators reserved. Refreshes on its own so new reservations show up.
 export default function MyFoodListingsPage() {
   const { user } = useAuth()
   const { units } = useFoodUnits()
@@ -92,19 +93,9 @@ export default function MyFoodListingsPage() {
   }, [])
 
   // First load, then every REFRESH_MS while the page is visible (no need to poll a hidden tab).
-  useEffect(() => {
-    loadListings()
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') loadListings()
-    }, REFRESH_MS)
-    const onVisible = () => { if (document.visibilityState === 'visible') loadListings() }
-    document.addEventListener('visibilitychange', onVisible)
-    return () => {
-      clearInterval(timer)
-      document.removeEventListener('visibilitychange', onVisible)
-      loadSeq.current += 1
-    }
-  }, [loadListings])
+  useAutoRefresh(loadListings, REFRESH_MS)
+  // After leaving the page, a load that is still on its way changes nothing.
+  useEffect(() => () => { loadSeq.current += 1 }, [])
 
   const bento = listings ? donorBento(listings, now, PICKUP_SOON_MS) : null
   const reservedText = bento && Object.entries(bento.reservedByUnit).map(([unit, qty]) => formatQuantity(qty, unit, units)).join(' + ')
@@ -284,7 +275,7 @@ function PostCard({ post, units, now, deleting, rowError, onDelete }) {
             {' · '}{formatQuantity(r.quantity, r.unit, units)}
             {r.status === 'completed' && ' · picked up'}
             {' · '}<a href={`mailto:${r.coordinator.email}?subject=${encodeURIComponent(`Pickup: ${post.title}`)}`} className="text-emerald-700 hover:underline">Email</a>
-            {/* #85 The donor sees delays and cancellations straight away. */}
+            {/* The donor sees delays and cancellations straight away. */}
             {r.pickup?.revisedArrivalTime && r.pickup.active && (
               <span className="ml-2 inline-block whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
                 Delayed · new ETA {formatDhaka(r.pickup.revisedArrivalTime, { timeStyle: 'short' })}
