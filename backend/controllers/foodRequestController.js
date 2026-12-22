@@ -1,6 +1,6 @@
-// #26 Submit food requests: an approved coordinator creates, lists, views, edits and cancels
-// their own requests. The route only lets approved coordinators in (requireFoodRequester, #23).
-// #27 Matching: the ranked food posts for one of their requests.
+// Food requests: an approved coordinator creates, lists, views, edits and cancels their own
+// requests, and sees the food posts that match one (the rules are in utils/matching.js).
+// The route only lets approved coordinators in (requireFoodRequester).
 const mongoose = require("mongoose");
 const FoodRequest = require("../models/FoodRequest");
 const FoodListing = require("../models/FoodListing");
@@ -97,8 +97,8 @@ async function findOwnRequest(id, user) {
   return request;
 }
 
-// Edit and cancel are only allowed while the request is pending: once food is reserved for it
-// (#28), changing the amount could break the reservation.
+// Edit and cancel are only allowed while the request is pending: once food is reserved for it,
+// changing the amount could break the reservation.
 function checkCanChange(request, now, action) {
   const status = shownStatus(request, now);
   if (status === "pending") return;
@@ -112,7 +112,7 @@ function checkCanChange(request, now, action) {
 }
 
 // Saves only if, at that exact moment, the request is unchanged and still pending.
-// A reservation (#28) arriving at the same time can't be lost: one of the two wins cleanly.
+// A reservation arriving at the same time can't be lost: one of the two wins cleanly.
 async function updateIfPending(request, update, now) {
   const saved = await FoodRequest.findOneAndUpdate(
     { _id: request._id, __v: request.__v, status: "pending", deadline: { $gt: now } },
@@ -146,56 +146,60 @@ async function createRequest(req, res) {
 // How many matches per request the dashboard lists (the request's page lists them all).
 const DASHBOARD_MATCHES = 5;
 
+// The open food posts in these units (posts that could still be reserved).
+function openListings(units, now) {
+  return FoodListing.find({
+    status: { $in: FoodListing.ACTIVE_STATUSES },
+    remainingQuantity: { $gt: 0 },
+    pickupEnd: { $gt: now },
+    unit: { $in: units }
+  });
+}
+
+// What the dashboard shows for one request's matches: how many, the best few, and the best one.
+function dashboardSuggestions(matches) {
+  const best = matches[0];
+  return {
+    count: matches.length,
+    // The best few, with what the "Suggested food for you" panel shows for each.
+    top: matches.slice(0, DASHBOARD_MATCHES).map((m) => ({
+      listingId: m.listing._id,
+      title: m.listing.title,
+      score: m.score,
+      distanceKm: m.distanceKm,
+      availableQuantity: m.availableQuantity,
+      coversNeed: m.coversNeed,
+      pickupStart: m.listing.pickupStart,
+      pickupEnd: m.listing.pickupEnd,
+      address: m.listing.pickupLocation && m.listing.pickupLocation.address,
+      dietaryTags: m.listing.dietaryTags || [],
+      reasons: m.reasons
+    })),
+    best: best ? {
+      listingId: best.listing._id,
+      title: best.listing.title,
+      score: best.score,
+      distanceKm: best.distanceKm,
+      coversNeed: best.coversNeed
+    } : null
+  };
+}
+
 // GET /api/food-requests/mine?status=pending
 async function listMyRequests(req, res) {
   const status = readQueryEnum(req.query, "status", SHOWN_STATUSES);
   const now = new Date();
   const requests = await FoodRequest.find({ coordinator: req.user._id }).sort({ createdAt: -1, _id: -1 });
 
-  // #27 on the dashboard: for each request still waiting for food, how many posts match it now and
-  // the best one, so the coordinator sees there is food without opening every request. Same rules
-  // and order as GET /:id/matches. Open posts are loaded once for all the requests.
+  // For each request still waiting for food: the posts that match it now (same rules and order as
+  // GET /:id/matches). Open posts are loaded once, only in units some waiting request can use.
   const needsFood = (r) => FoodRequest.OPEN_STATUSES.includes(shownStatus(r, now)) && stillNeeded(r) > 0;
-  // Like /matches, only posts in a unit some waiting request can use are loaded.
   const units = [...new Set(requests.filter(needsFood).flatMap((r) => comparableUnits(r.unit, UNITS)))];
-  const listings = units.length > 0
-    ? await FoodListing.find({
-      status: { $in: FoodListing.ACTIVE_STATUSES },
-      remainingQuantity: { $gt: 0 },
-      pickupEnd: { $gt: now },
-      unit: { $in: units }
-    })
-    : [];
+  const listings = units.length > 0 ? await openListings(units, now) : [];
   const maxKm = maxDistanceKm();
-  const suggestionsFor = (r) => {
-    if (!needsFood(r)) return null;
-    const { matches } = rankMatches(listings, r, { now, maxKm, limit: Infinity });
-    const best = matches[0];
-    return {
-      count: matches.length,
-      // The best few, with what the dashboard's "Suggested food for you" panel shows for each.
-      top: matches.slice(0, DASHBOARD_MATCHES).map((m) => ({
-        listingId: m.listing._id,
-        title: m.listing.title,
-        score: m.score,
-        distanceKm: m.distanceKm,
-        availableQuantity: m.availableQuantity,
-        coversNeed: m.coversNeed,
-        pickupStart: m.listing.pickupStart,
-        pickupEnd: m.listing.pickupEnd,
-        address: m.listing.pickupLocation && m.listing.pickupLocation.address,
-        dietaryTags: m.listing.dietaryTags || [],
-        reasons: m.reasons
-      })),
-      best: best ? {
-        listingId: best.listing._id,
-        title: best.listing.title,
-        score: best.score,
-        distanceKm: best.distanceKm,
-        coversNeed: best.coversNeed
-      } : null
-    };
-  };
+  const suggestionsFor = (r) => (needsFood(r)
+    ? dashboardSuggestions(rankMatches(listings, r, { now, maxKm, limit: Infinity }).matches)
+    : null);
 
   const data = requests
     .map((r) => ({ ...toPublic(r, now), suggestions: suggestionsFor(r) }))
@@ -242,7 +246,7 @@ async function cancelRequest(req, res) {
   res.json({ success: true, data: toPublic(saved, now) });
 }
 
-// GET /api/food-requests/:id/matches  (#27)
+// GET /api/food-requests/:id/matches
 // The food posts that suit this request, best first, each with the reasons it matched.
 // `skipped` counts the open posts left out by each hard filter, so an empty list can be explained.
 async function listMatches(req, res) {
@@ -254,12 +258,7 @@ async function listMatches(req, res) {
   }
 
   // Only posts that are still open can match; the rest of the rules are in utils/matching.js.
-  const listings = await FoodListing.find({
-    status: { $in: FoodListing.ACTIVE_STATUSES },
-    remainingQuantity: { $gt: 0 },
-    pickupEnd: { $gt: now },
-    unit: { $in: comparableUnits(request.unit, UNITS) }
-  });
+  const listings = await openListings(comparableUnits(request.unit, UNITS), now);
   const maxKm = maxDistanceKm();
   const { matches, skipped } = rankMatches(listings, request, { now, maxKm });
 

@@ -1,10 +1,10 @@
-// #24 Post surplus food: create, list mine, view one, edit, cancel, delete.
+// Food posts (surplus food): create, list mine, view one, edit, cancel, delete.
 const mongoose = require("mongoose");
 const FoodListing = require("../models/FoodListing");
 const Reservation = require("../models/Reservation");
 const Pickup = require("../models/Pickup");
 const Event = require("../models/Event");
-const { pickupSummary } = require("./pickupController");
+const { latestPickups } = require("./pickupController");
 const { ApiError } = require("../utils/apiResponse");
 const { CONTINUOUS_UNITS, UNITS } = require("../utils/units");
 const { normalizeDietaryTags } = require("../utils/dietaryTags");
@@ -26,7 +26,7 @@ const { ACTIVE_STATUSES, SHOWN_STATUSES, MAX_PICKUP_WINDOW_HOURS, shownStatus, n
 // A pickup in one of these is still on its way, so the post it came from must stay in the list.
 const PICKUP_UNDER_WAY = ["pending", ...Pickup.ACTIVE_STATUSES];
 
-// #24 Whether the donor may delete a post. Nobody ever reserved it: yes, it is deleted for real.
+// Whether the donor may delete a post. Nobody ever reserved it: yes, it is deleted for real.
 // Someone reserved it: only once its pickup window has ended and no pickup of it is under way.
 // Then it is hidden from the donor's list (hiddenAt) and the record stays for everyone holding it.
 function deleteRule(listing, { everReserved, pickupUnderWay }, now) {
@@ -104,12 +104,12 @@ async function readEventId(body, user) {
   return value;
 }
 
-// #25 The same food is compared by name, ignoring case and surrounding spaces.
+// The same food is compared by name, ignoring case and surrounding spaces.
 function normalizeTitle(title) {
   return title.trim().toLowerCase();
 }
 
-// #25 A duplicate is the same donor's still-open post with the same food, amount and unit,
+// A duplicate is the same donor's still-open post with the same food, amount and unit,
 // and a pickup window that overlaps this one. Touching windows (6-7 and 7-8) don't overlap.
 function findDuplicateListing({ donor, title, quantity, unit, pickupStart, pickupEnd }, now) {
   return FoodListing.findOne({
@@ -171,6 +171,9 @@ function checkCanChange(listing, user, now, action) {
   }
 }
 
+const listingChangedError = () =>
+  new ApiError(409, "LISTING_CHANGED", "This food post changed or was reserved a moment ago. Reload it and try again.");
+
 // Saves only if, at that exact moment, the post is still unchanged and nothing is reserved.
 // A reservation (#28) arriving at the same time can't be lost: one of the two wins cleanly.
 async function updateIfUnreserved(listing, update, now) {
@@ -186,9 +189,7 @@ async function updateIfUnreserved(listing, update, now) {
     { ...update, $inc: { __v: 1 } },
     { new: true, runValidators: true }
   );
-  if (!saved) {
-    throw new ApiError(409, "LISTING_CHANGED", "This food post changed or was reserved a moment ago. Reload it and try again.");
-  }
+  if (!saved) throw listingChangedError();
   return saved;
 }
 
@@ -205,7 +206,7 @@ async function createListing(req, res) {
   const clientRequestId = readString(body, "clientRequestId", { max: 100 });
   const confirmDuplicate = readBoolean(body, "confirmDuplicate");
 
-  // #25 Double-click protection: the same form submission is always the same post.
+  // Double-click protection: the same form submission is always the same post.
   if (clientRequestId) {
     const existing = await FoodListing.findOne({ donor: req.user._id, clientRequestId });
     if (existing) return res.status(201).json({ success: true, data: toPublic(existing, now) });
@@ -238,7 +239,7 @@ async function createListing(req, res) {
       remainingQuantity: fields.quantity,
       clientRequestId: clientRequestId || null
     });
-    // #87 Tell coordinators whose waiting requests this food matches. A failed alert never
+    // Tell coordinators whose waiting requests this food matches. A failed alert never
     // stops the post from being saved.
     try {
       await alertMatchingCoordinators(listing, { donorName: req.user.name || "A donor", now });
@@ -257,31 +258,17 @@ async function createListing(req, res) {
   }
 }
 
-// GET /api/food-listings/mine?status=open
-async function listMyListings(req, res) {
-  const status = readQueryEnum(req.query, "status", SHOWN_STATUSES);
-  const now = new Date();
-  // Posts the donor deleted after a reservation (hiddenAt) are left out.
-  const listings = await FoodListing.find({ donor: req.user._id, hiddenAt: null }).sort({ createdAt: -1, _id: -1 });
-  // Who is holding food from each post (active or picked up), with their name and email, so the
-  // donor knows who is coming and can get in touch. Cancelled reservations aren't listed, but they
-  // still count as "reserved once" when deciding whether a post can be deleted (see deleteRule).
+// The reservations of these posts, for the donor's list:
+//   byListing:    listing id -> who is holding food from it (name and email, so the donor can get in
+//                 touch), with its pickup. Cancelled reservations aren't listed.
+//   everReserved: listing ids that were ever reserved (cancelled ones count, see deleteRule)
+//   underWay:     listing ids with a pickup still on its way
+async function reservationsOf(listings) {
   const reservations = await Reservation.find({ listing: { $in: listings.map((l) => l._id) } })
     .sort({ createdAt: 1, _id: 1 })
     .populate("coordinator", "name email coordinatorType")
     .lean();
-  const pickups = await Pickup.find({ reservation: { $in: reservations.map((r) => r._id) } })
-    .sort({ createdAt: -1, _id: -1 })
-    .populate("collector", "name")
-    .populate("activity.actor", "name role")
-    .populate("activity.collector", "name")
-    .populate("activity.previousCollector", "name")
-    .lean();
-  const pickupByReservation = new Map();
-  for (const pickup of pickups) {
-    const key = String(pickup.reservation);
-    if (!pickupByReservation.has(key)) pickupByReservation.set(key, pickupSummary(pickup));
-  }
+  const { pickups, pickupByReservation } = await latestPickups(reservations);
   const everReserved = new Set(reservations.map((r) => String(r.listing)));
   const listingOfReservation = new Map(reservations.map((r) => [String(r._id), String(r.listing)]));
   const underWay = new Set(pickups
@@ -304,6 +291,16 @@ async function listMyListings(req, res) {
     });
     byListing.set(String(r.listing), list);
   }
+  return { byListing, everReserved, underWay };
+}
+
+// GET /api/food-listings/mine?status=open
+async function listMyListings(req, res) {
+  const status = readQueryEnum(req.query, "status", SHOWN_STATUSES);
+  const now = new Date();
+  // Posts the donor deleted after a reservation (hiddenAt) are left out.
+  const listings = await FoodListing.find({ donor: req.user._id, hiddenAt: null }).sort({ createdAt: -1, _id: -1 });
+  const { byListing, everReserved, underWay } = await reservationsOf(listings);
   const data = listings
     .map((l) => ({
       ...toPublic(l, now),
@@ -395,9 +392,7 @@ async function deleteListing(req, res) {
     quantity: listing.quantity,
     remainingQuantity: listing.quantity
   });
-  if (deletedCount !== 1) {
-    throw new ApiError(409, "LISTING_CHANGED", "This food post changed or was reserved a moment ago. Reload it and try again.");
-  }
+  if (deletedCount !== 1) throw listingChangedError();
   res.json({ success: true, message: "Food post deleted.", data: { _id: listing._id } });
 }
 
