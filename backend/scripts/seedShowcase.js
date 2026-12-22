@@ -8,7 +8,7 @@
 // data are left alone. It adds:
 //   - collectors for Hope Orphanage (Karim, who can log in) and Street Meals (Rafi)
 //   - two food posts that stay open for 2 days, and a request from each coordinator that matches them
-//   - six delivered pickups covering every Module 3 step (#99): one to confirm, one partly accepted
+//   - six delivered pickups covering every Module 3 step: one to confirm, one partly accepted
 //     with unsafe and disputed food, one fully recorded with waste, one with a correction for the
 //     admin, one to hand out on the street, and one with distributions and a destination change
 // Bell messages are made the same way the app makes them. Telegram and email are switched off

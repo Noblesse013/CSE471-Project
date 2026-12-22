@@ -1,6 +1,10 @@
-// Food outcomes (#99): what happened to food after it was delivered, in words for the screen.
-// The numbers come from GET /api/pickups/:id/outcome; the rule that keeps them balanced lives on
-// the backend (backend/utils/foodOutcome.js).
+// Food outcomes: what happened to food after it was delivered, in words for the screen.
+// The numbers come from GET /api/pickups/:id/outcome. The balance rule lives on the backend
+// (backend/utils/foodOutcome.js); the checks here only repeat it so the form can explain early.
+//
+// Each form has three helpers:  xxxProblem(form) -> '' or a message
+//                               xxxBody(form)    -> what is sent to the API
+//                               xxxSummary(...)  -> the sentence shown under the form (some forms)
 
 // The parts, in the order people meet them, with the words shown on screen.
 export const OUTCOME_PART_LABELS = {
@@ -48,22 +52,23 @@ export function outcomeHeadline(outcome, amount = String) {
   if (outcome.status === 'in_progress') {
     return { tone: 'amber', title: 'Partly recorded', text: `${amount(outcome.remaining)} still to record.` }
   }
-  if (outcome.category === 'orphanage' && outcome.actions && outcome.actions.confirm) {
-    return { tone: 'amber', title: 'Not confirmed yet', text: 'Record how much arrived and how much you accepted.' }
-  }
+  const actions = outcome.actions || {}
   if (outcome.category === 'orphanage') {
-    return { tone: 'amber', title: 'Not confirmed yet', text: `${receiver} hasn't recorded how much arrived and was accepted.` }
-  }
-  if (outcome.category === 'street' && outcome.actions && outcome.actions.distribute) {
-    return { tone: 'amber', title: 'No distribution recorded yet', text: 'Record each time you hand out this food: how much, to about how many people, and where.' }
+    const text = actions.confirm
+      ? 'Record how much arrived and how much you accepted.'
+      : `${receiver} hasn't recorded how much arrived and was accepted.`
+    return { tone: 'amber', title: 'Not confirmed yet', text }
   }
   if (outcome.category === 'street') {
-    return { tone: 'amber', title: 'No distribution recorded yet', text: `${receiver} hasn't recorded how much was handed out.` }
+    const text = actions.distribute
+      ? 'Record each time you hand out this food: how much, to about how many people, and where.'
+      : `${receiver} hasn't recorded how much was handed out.`
+    return { tone: 'amber', title: 'No distribution recorded yet', text }
   }
   return { tone: 'amber', title: 'Not recorded yet', text: 'Nothing has been recorded since the delivery.' }
 }
 
-// Why part of a delivery can be disputed (the Assignment 03 list the backend checks against).
+// Why part of a delivery can be disputed (the same list the backend checks).
 export const DISPUTE_REASON_LABELS = {
   quantity_mismatch: 'The amount was wrong',
   quality_issue: 'Quality problem',
@@ -84,6 +89,21 @@ const ARRIVAL_FIELDS = [
 
 const round = (value) => Math.round(value * 1e6) / 1e6
 const textOf = (value) => (typeof value === 'string' ? value.trim() : '')
+const blank = (value) => value === undefined || value === null || String(value).trim() === ''
+
+// The amount check shared by distribution, disposal, shortage and destination change.
+//   label: e.g. 'How much was thrown away'   tooMuch: the message when it is more than `remaining`
+// Returns '' when the amount is fine.
+function amountProblem(value, label, { remaining, decimals, tooMuch }) {
+  if (blank(value)) return `Enter ${label.charAt(0).toLowerCase()}${label.slice(1)}.`
+  const quantity = Number(value)
+  if (!Number.isFinite(quantity) || quantity <= 0) return `${label} must be a number more than 0.`
+  if (!decimals && !Number.isInteger(quantity)) return `${label} must be a whole number.`
+  if (round(quantity) > remaining) return tooMuch
+  return ''
+}
+
+// ---------- 1. Confirm what arrived (orphanage) ----------
 
 // A typed amount as a number: blank is 0 (null for "How much arrived", which is required), and
 // anything that isn't a number of 0 or more is NaN.
@@ -168,7 +188,8 @@ export function confirmationDetails(outcome, amount = String) {
   return rows
 }
 
-// Street distribution by an outreach group: totals only, one entry each time food is handed out.
+// ---------- 2. Record a distribution (street group) ----------
+// Totals only, one entry each time food is handed out.
 
 const HOUR_MS = 60 * 60 * 1000
 const MAX_PEOPLE = 10000
@@ -185,17 +206,13 @@ export const dayLabel = (day) => new Date(`${day}T00:00:00+06:00`)
 // "about 40 people", "about 1 person"
 export const peopleText = (count) => `about ${count} ${count === 1 ? 'person' : 'people'}`
 
-const blank = (value) => value === undefined || value === null || String(value).trim() === ''
-
 // Why "Record distribution" can't be saved yet ('' when it can), checked like the backend does.
 // `remaining` is what is left to record; `decimals` says whether the unit takes decimals;
 // `deliveredOn` and `today` are the first and last day allowed; `amount` writes a number with its unit.
 export function distributionProblem(form, { remaining, decimals, deliveredOn, today, amount = String }) {
-  if (blank(form.quantity)) return 'Enter how much you handed out.'
-  const quantity = Number(form.quantity)
-  if (!Number.isFinite(quantity) || quantity <= 0) return 'How much you handed out must be a number more than 0.'
-  if (!decimals && !Number.isInteger(quantity)) return 'How much you handed out must be a whole number.'
-  if (round(quantity) > remaining) return `Only ${amount(remaining)} is left to record.`
+  const tooMuch = `Only ${amount(remaining)} is left to record.`
+  const problem = amountProblem(form.quantity, 'How much you handed out', { remaining, decimals, tooMuch })
+  if (problem) return problem
   if (blank(form.peopleServed)) return 'Enter about how many people you gave food to.'
   const people = Number(form.peopleServed)
   if (!Number.isInteger(people) || people < 1 || people > MAX_PEOPLE) {
@@ -251,7 +268,7 @@ export function distributionRows(outcome, amount = String) {
   }))
 }
 
-// Lost food (Round 4): what was thrown away and what was found missing after delivery.
+// ---------- 3. Lost food: disposal and shortage ----------
 
 // Why part of a delivery was thrown away (the list the backend checks against).
 export const DISPOSAL_REASON_LABELS = {
@@ -261,20 +278,13 @@ export const DISPOSAL_REASON_LABELS = {
   other: 'Something else',
 }
 
-// The amount check shared by disposal and shortage. `what` completes "How much ...", for example
-// "was thrown away". Returns '' when the amount fits what is left.
-function lostAmountProblem(value, what, { remaining, decimals, amount }) {
-  if (blank(value)) return `Enter how much ${what}.`
-  const quantity = Number(value)
-  if (!Number.isFinite(quantity) || quantity <= 0) return `How much ${what} must be a number more than 0.`
-  if (!decimals && !Number.isInteger(quantity)) return `How much ${what} must be a whole number.`
-  if (round(quantity) > remaining) return `Only ${amount(remaining)} is left to record.`
-  return ''
-}
+// `options`: { remaining, decimals, amount } like the distribution form.
+const lostAmountProblem = (value, label, { remaining, decimals, amount = String }) =>
+  amountProblem(value, label, { remaining, decimals, tooMuch: `Only ${amount(remaining)} is left to record.` })
 
 // Why "Record disposal" can't be saved yet ('' when it can), checked like the backend does.
 export function disposalProblem(form = {}, options) {
-  const problem = lostAmountProblem(form.quantity, 'was thrown away', options)
+  const problem = lostAmountProblem(form.quantity, 'How much was thrown away', options)
   if (problem) return problem
   if (!DISPOSAL_REASON_LABELS[form.reason]) return 'Choose why the food was thrown away.'
   if (textOf(form.note).length > 500) return 'Keep the note to 500 characters.'
@@ -283,7 +293,7 @@ export function disposalProblem(form = {}, options) {
 
 // Why "Record shortage" can't be saved yet ('' when it can).
 export function shortageProblem(form = {}, options) {
-  const problem = lostAmountProblem(form.quantity, 'was found missing', options)
+  const problem = lostAmountProblem(form.quantity, 'How much was found missing', options)
   if (problem) return problem
   const reason = textOf(form.reason)
   if (!reason) return 'Say why this shortage was found.'
@@ -292,19 +302,18 @@ export function shortageProblem(form = {}, options) {
   return ''
 }
 
-// The body for POST /api/pickups/:id/outcome/disposals: the amount, reason and optional note.
-export function disposalBody(form = {}) {
-  const body = { quantity: Number(form.quantity), reason: form.reason }
+// The amount, reason and (if typed) note.
+function lostFoodBody(form, reason) {
+  const body = { quantity: Number(form.quantity), reason }
   if (textOf(form.note)) body.note = textOf(form.note)
   return body
 }
 
-// The body for POST /api/pickups/:id/outcome/shortages.
-export function shortageBody(form = {}) {
-  const body = { quantity: Number(form.quantity), reason: textOf(form.reason) }
-  if (textOf(form.note)) body.note = textOf(form.note)
-  return body
-}
+// The body for POST /api/pickups/:id/outcome/disposals (reason is one of the list).
+export const disposalBody = (form = {}) => lostFoodBody(form, form.reason)
+
+// The body for POST /api/pickups/:id/outcome/shortages (reason is typed).
+export const shortageBody = (form = {}) => lostFoodBody(form, textOf(form.reason))
 
 // Disposals and shortages together, in the order they were recorded, as rows for the card.
 export function lostRows(outcome, amount = String) {
@@ -326,8 +335,8 @@ export function lostRows(outcome, amount = String) {
   return rows.sort((a, b) => new Date(a.at || 0) - new Date(b.at || 0))
 }
 
-// Corrections and destination changes (Round 6): requests are reviewed by an admin, and nothing
-// changes until one is approved.
+// ---------- 4. Change requests: correction and destination change ----------
+// An admin reviews each request. Nothing changes until one is approved.
 
 export const REQUEST_TYPE_LABELS = {
   correction: 'Correction',
@@ -415,11 +424,9 @@ export function destinationBody(form) {
 // Why "Request destination change" can't be sent yet ('' when it can), checked like the backend does.
 export function destinationProblem(form, { remaining, decimals, amount = String }) {
   if (!form.destinationCoordinator) return 'Choose the coordinator who should receive the food.'
-  if (blank(form.quantity)) return 'Enter how much should be moved.'
-  const quantity = Number(form.quantity)
-  if (!Number.isFinite(quantity) || quantity <= 0) return 'How much should be moved must be a number more than 0.'
-  if (!decimals && !Number.isInteger(quantity)) return 'How much should be moved must be a whole number.'
-  if (round(quantity) > remaining) return `Only ${amount(remaining)} is still remaining.`
+  const tooMuch = `Only ${amount(remaining)} is still remaining.`
+  const problem = amountProblem(form.quantity, 'How much should be moved', { remaining, decimals, tooMuch })
+  if (problem) return problem
   const reason = textOf(form.reason)
   if (!reason) return 'Say why this change is needed.'
   if (reason.length > 1000) return 'Keep the reason to 1000 characters.'

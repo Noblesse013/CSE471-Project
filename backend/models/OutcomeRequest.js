@@ -1,7 +1,7 @@
 const mongoose = require("mongoose");
 const { OUTCOME_PARTS } = require("./Delivery");
 
-// #99 Corrections and destination changes are requests (Round 6). Nothing changes until an admin
+// Corrections and destination changes are requests. Nothing changes until an admin
 // approves them, and the decision is kept with the request.
 const REQUEST_TYPES = ["correction", "destination_change"];
 const REQUEST_STATUSES = ["pending", "approved", "rejected"];

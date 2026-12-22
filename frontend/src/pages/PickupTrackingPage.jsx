@@ -168,7 +168,7 @@ export default function PickupTrackingPage() {
         {mode === 'cancel' && !finished && <CancelForm pickup={pickup} amount={amount} onDone={done} onClose={() => setMode('')} />}
       </section>
 
-      {/* #99 What happened to the food after delivery. */}
+      {/* What happened to the food after delivery. */}
       {pickup.status === 'delivered' && (
         <div className="mt-6"><FoodOutcomeCard pickupId={pickup._id} units={units} refreshKey={pickup.updatedAt} /></div>
       )}

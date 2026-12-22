@@ -20,7 +20,7 @@ const STATUS_TONES = {
 }
 const CATEGORY_LABELS = { orphanage: 'Orphanage', street: 'Street' }
 
-// #99 Food history (Round 5): every delivered pickup this user may see, with what was accepted,
+// Food history: every delivered pickup this user may see, with what was accepted,
 // handed out, wasted and what remains. The server decides the scope; this page only shapes the
 // query and the table. Search is a literal food name, dates are Dhaka days, and the totals never
 // add different units together.

@@ -1,14 +1,15 @@
-// #99 Donation and waste history (Round 5 foundation). One query builder for the history API, so
-// the donor, coordinator and admin screens cannot disagree about who sees what or how the totals
-// are added up. The route and the page are still to come; this is the server-side half.
+// Donation and waste history: who sees which records, the search and filters, and the totals.
+// Everything is decided here on the server; the page only shows what comes back.
 const Delivery = require("../models/Delivery");
 const { FOOD_POSTER_ROLES } = require("../middleware/foodAccess");
 const { outcomeOf, roundAmount } = require("./foodOutcome");
 const { isValidDateString, addDays } = require("./availability");
 const mongoose = require("mongoose");
 
-// The kinds a user can filter the history by.
-const HISTORY_KINDS = Object.freeze(["donated", "accepted", "distributed", "wasted"]);
+// The kinds a user can filter by, and the part each one needs above 0.
+// "donated" is every delivered record, so it needs no part.
+const KIND_PARTS = { donated: null, accepted: "accepted", distributed: "distributed", wasted: "disposed" };
+const HISTORY_KINDS = Object.freeze(Object.keys(KIND_PARTS));
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
 const MAX_SEARCH = 120;
@@ -26,7 +27,7 @@ function readPageNumber(value, fallback, max = null) {
   return number;
 }
 
-// #99 Checks the history query string: search, dates, kind and pages.
+// Checks the history query string: search, dates, kind and pages.
 //   query: { q, from, to, kind, page, limit }   dates are Dhaka days, "YYYY-MM-DD"
 // Returns { error } with a message for the screen, or { params } ready to use.
 function readHistoryQuery(query = {}) {
@@ -58,8 +59,8 @@ function readHistoryQuery(query = {}) {
 // totals must match the same type as the records.
 const ownerId = (user) => (mongoose.isValidObjectId(user._id) ? new mongoose.Types.ObjectId(String(user._id)) : user._id);
 
-// Who may see which records: an admin sees everything, a coordinator sees what their organization
-// received, and a donor (or a host who posted leftovers) sees their own food. Anyone else gets null.
+// The database filter for this user and these params, or null when the user may not see history.
+//   admin -> everything   coordinator -> what they received   donor or host -> their own food
 function historyFilterFor(user, params) {
   if (!user) return null;
 
@@ -77,19 +78,12 @@ function historyFilterFor(user, params) {
 
   if (params.search) filter.foodName = new RegExp(escapeRegex(params.search), "i");
 
-  if (params.from || params.to) {
-    if (params.from) filter.deliveredAt.$gte = new Date(`${params.from}T00:00:00+06:00`);
-    if (params.to) {
-      // The end day is inclusive: everything before the next Dhaka day.
-      filter.deliveredAt.$lt = new Date(`${addDays(params.to, 1)}T00:00:00+06:00`);
-    }
-  }
+  if (params.from) filter.deliveredAt.$gte = new Date(`${params.from}T00:00:00+06:00`);
+  // The end day is included: everything before the next Dhaka day.
+  if (params.to) filter.deliveredAt.$lt = new Date(`${addDays(params.to, 1)}T00:00:00+06:00`);
 
-  // "donated" is every delivered record; the other kinds need that part to be above zero.
-  if (params.kind && params.kind !== "donated") {
-    const part = params.kind === "wasted" ? "disposed" : params.kind;
-    filter[`quantities.${part}`] = { $gt: 0 };
-  }
+  const part = KIND_PARTS[params.kind];
+  if (part) filter[`quantities.${part}`] = { $gt: 0 };
 
   return filter;
 }
@@ -141,7 +135,7 @@ async function historyTotals(filter) {
   }));
 }
 
-// #99 One page of the authorized history, newest delivery first, with totals per unit.
+// One page of the history this user may see, newest delivery first, with totals per unit.
 // Returns { error }, { forbidden: true }, or { page, limit, total, pages, totals, records }.
 async function historyPage(user, query = {}) {
   const parsed = readHistoryQuery(query);

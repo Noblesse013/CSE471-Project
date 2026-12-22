@@ -1,4 +1,4 @@
-// #99 Messages about what happened to delivered food, sent through notify(): the bell in the app,
+// Messages about what happened to delivered food, sent through notify(): the bell in the app,
 // plus Telegram when the receiver linked a chat and turned reminders on (#86, #87). Best-effort,
 // like the pickup messages: a failure is logged and never undoes the action.
 const { notify } = require("./notify");
@@ -80,7 +80,7 @@ function notifyShortage(delivery, shortage, coordinator) {
   return tellDonor(delivery, () => shortageMessage(delivery, shortage, name));
 }
 
-// An admin's decision on a correction or a destination change (Round 6).
+// An admin's decision on a correction or a destination change.
 
 const PART_NAMES = {
   accepted: "accepted",

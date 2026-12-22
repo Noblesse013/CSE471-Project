@@ -8,10 +8,9 @@ import { NoteBox } from './ContextCard.jsx'
 const LABEL = 'block text-sm font-medium text-gray-800'
 const HINT = 'mt-1 block text-xs font-normal text-gray-500'
 
-// #99 "Record distribution", for the street outreach group that received the food: how much it
-// handed out, to about how many people, where, and on which day. Totals only: there is nowhere to
-// put a name, a phone number or a photo. It can be used again until nothing is left to record.
-// `amount` writes a number with its unit; `decimals` says whether the unit takes decimals.
+// "Record distribution", for the street group that received the food: how much, to about how many
+// people, where and when. Totals only: there is nowhere to put a name, phone number or photo.
+//   amount: writes a number with its unit   decimals: whether the unit takes decimals
 export default function RecordDistributionForm({ pickupId, outcome, unitName, decimals, amount, onDone, onClose }) {
   const [today] = useState(() => dhakaDay(new Date()))
   const deliveredOn = dhakaDay(outcome.deliveredAt)

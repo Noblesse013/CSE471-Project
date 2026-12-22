@@ -1,7 +1,7 @@
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from './Dashboard.jsx'
 
 // The look of an action form: Update progress, Report delay, Cancel pickup and Assign collector on
-// the pickup page (#83-#85), and Confirm what arrived on a delivered pickup's food outcome (#99).
+// the pickup page (#83-#85), and Confirm what arrived on a delivered pickup's food outcome.
 export const INPUT = 'mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm focus:border-emerald-700 focus:outline-none focus:ring-1 focus:ring-emerald-700'
 
 // The shared frame of an action panel: title, body, and Save / Cancel buttons along the bottom.

@@ -10,7 +10,7 @@ const FoodRequest = require("../models/FoodRequest");
 const { ApiError } = require("../utils/apiResponse");
 const { todayInDhaka, addDays } = require("../utils/availability");
 const { releaseReservationStock } = require("../utils/reservationStock");
-// #99 Called through the module (not destructured) so tests can make it fail on purpose.
+// Called through the module (not destructured) so tests can make it fail on purpose.
 const foodOutcome = require("../utils/foodOutcome");
 const {
   notifyAssignment,
@@ -418,7 +418,7 @@ async function updatePickupStatus(req, res) {
     );
   }
 
-  // #99 Start the food's outcome record. Best-effort: the delivery is already saved, and if this
+  // Start the food's outcome record. Best-effort: the delivery is already saved, and if this
   // fails, the record is filled the first time someone reads the outcome.
   if (status === "delivered") {
     try {

@@ -9,10 +9,10 @@ import { ActionPanel, INPUT } from './ActionPanel.jsx'
 const LABEL = 'block text-sm font-medium text-gray-800'
 const HINT = 'mt-1 block text-xs font-normal text-gray-500'
 
-// #99 "Record disposal" and "Record shortage" (Round 4), for the coordinator who received the food.
-// A disposal is food thrown away (spoiled, unsafe, expired or other); a shortage is food found
-// missing after delivery. Both come out of what is still remaining, and both keep an optional note.
-// `kind` is 'disposal' or 'shortage'; `amount` writes a number with its unit.
+// "Record disposal" and "Record shortage", for the coordinator who received the food.
+//   disposal: food thrown away (reason chosen from a list)
+//   shortage: food found missing after delivery (reason typed)
+// Both come out of what is still remaining. `kind` is 'disposal' or 'shortage'.
 export default function RecordLostFoodForm({ pickupId, outcome, unitName, decimals, amount, kind, onDone, onClose }) {
   const disposal = kind === 'disposal'
   const [form, setForm] = useState(() => ({ quantity: String(outcome.remaining), reason: '', note: '' }))

@@ -3,8 +3,8 @@ const { asyncHandler } = require("../../utils/apiResponse");
 const requests = require("../../controllers/outcomeRequestController");
 const { requireLogin } = require("../../middleware/requireAuth");
 
-// Outcome requests (#99, Round 6): corrections and destination changes wait for an admin's review.
-// Mounted at the root of /api; the controller checks who may request or list them.
+// Change requests (corrections and destination changes) that wait for an admin.
+// Mounted at /api, so the login guard goes on each route.
 const router = express.Router();
 
 router.post("/pickups/:id/outcome-requests", requireLogin, asyncHandler(requests.createRequest));
