@@ -5,6 +5,7 @@ import {
 } from './Dashboard.jsx'
 import FormField from './FormField.jsx'
 import { api } from '../lib/api.js'
+import { addedNotice, newLinkNotice, setupLinkFrom, setupLinkNote } from '../lib/collectors.js'
 
 // Must match backend/models/Collector.js.
 const VEHICLES = [
@@ -55,12 +56,14 @@ function SelectField({ label, name, value, onChange, options }) {
 }
 
 // The coordinator's own collectors. A collector cannot sign up: the coordinator adds them
-// here and sends the one-time setup link to the person who will do the pickups.
+// here, and the one-time setup link is emailed to the collector. The link is shown too, so
+// the coordinator can copy and send it if the email didn't go out.
 export default function MyCollectors() {
   const [collectors, setCollectors] = useState(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [setupPath, setSetupPath] = useState('')
+  // The one-time link just made: { path, emailed, name, email }, shown once.
+  const [link, setLink] = useState(null)
   const [form, setForm] = useState(null)
   const [errors, setErrors] = useState({})
   const [formError, setFormError] = useState('')
@@ -75,7 +78,8 @@ export default function MyCollectors() {
   useEffect(() => { load() }, [load])
 
   const isNew = form && form.mode === 'new'
-  const setupUrl = setupPath ? `${window.location.origin}${setupPath}` : ''
+  const setupUrl = link ? `${window.location.origin}${link.path}` : ''
+  const linkNote = setupLinkNote(link)
 
   // Opens the add or edit form with these values, clearing old messages.
   function openForm(values) {
@@ -83,7 +87,7 @@ export default function MyCollectors() {
     setErrors({})
     setFormError('')
     setNotice('')
-    setSetupPath('')
+    setLink(null)
   }
 
   const startAdd = () => openForm({ mode: 'new', ...EMPTY })
@@ -127,8 +131,14 @@ export default function MyCollectors() {
       const result = isNew
         ? await api('/api/collectors', { method: 'POST', body })
         : await api(`/api/collectors/${form.id}`, { method: 'PATCH', body })
-      setNotice(result.message || 'Saved.')
-      setSetupPath(result.data && result.data.setupPath ? result.data.setupPath : '')
+      if (isNew) {
+        const added = setupLinkFrom(result.data, result.data && result.data.collector)
+        setLink(added)
+        setNotice(addedNotice(added))
+      } else {
+        setLink(null)
+        setNotice(result.message || 'Saved.')
+      }
       setForm(null)
       setErrors({})
       await load()
@@ -145,7 +155,7 @@ export default function MyCollectors() {
     setBusyId(collector._id)
     setError('')
     setNotice('')
-    setSetupPath('')
+    setLink(null)
     try {
       const result = collector.isActive
         ? await api(`/api/collectors/${collector._id}/deactivate`, { method: 'POST' })
@@ -163,11 +173,12 @@ export default function MyCollectors() {
     setBusyId(collector._id)
     setError('')
     setNotice('')
-    setSetupPath('')
+    setLink(null)
     try {
       const result = await api(`/api/collectors/${collector._id}/setup-link`, { method: 'POST' })
-      setSetupPath(result.data.setupPath)
-      setNotice(result.message)
+      const replaced = setupLinkFrom(result.data, collector)
+      setLink(replaced)
+      setNotice(newLinkNotice(replaced))
     } catch (actionError) {
       setError(actionError.message)
     } finally {
@@ -193,12 +204,14 @@ export default function MyCollectors() {
       {error && <PanelError what="your collectors" error={{ message: error }} onRetry={load} />}
       {notice && <div className="px-5 pt-4"><NoteBox tone="green">{notice}</NoteBox></div>}
 
-      {setupPath && (
-        <div className="mx-5 mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-4">
-          <p className="text-sm font-semibold text-emerald-900">One-time setup link</p>
-          <p className="mt-1 text-sm text-emerald-900">
-            Send this to the collector. It works once and expires in 7 days. It is the only time the link is shown.
-          </p>
+      {link && (
+        <div className={`mx-5 mt-4 rounded-lg border p-4 ${
+          linkNote.tone === 'green' ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-amber-200 bg-amber-50 text-amber-900'
+        }`}
+        >
+          <p className="text-sm font-semibold">One-time setup link</p>
+          <p className="mt-1 text-sm">{linkNote.text}</p>
+          <p className="mt-1 text-sm">It works once and expires in 7 days. It is the only time the link is shown.</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <input
               readOnly
@@ -219,14 +232,14 @@ export default function MyCollectors() {
             <button type="button" onClick={() => setForm(null)} className="text-sm font-medium text-gray-600 hover:underline">Cancel</button>
           </div>
           <p className="mt-1 text-sm text-gray-600">
-            Collectors cannot sign up. Add their details, then send them the one-time setup link.
+            Collectors cannot sign up. Add their details and we&apos;ll email them a one-time link to set their password.
           </p>
           {formError && <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{formError}</p>}
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <FormField label="Full name" name="name" autoComplete="name" value={form.name} onChange={update} error={errors.name} />
             <FormField label="Phone" name="phone" type="tel" autoComplete="tel" value={form.phone} onChange={update} error={errors.phone} />
             {isNew ? (
-              <FormField label="Email" name="email" type="email" autoComplete="email" value={form.email} onChange={update} error={errors.email} hint="They use this to log in." />
+              <FormField label="Email" name="email" type="email" autoComplete="email" value={form.email} onChange={update} error={errors.email} hint="The setup link will be emailed to this address. They use it to log in." />
             ) : (
               <FormField label="Email" name="email" type="email" value={form.email} readOnly disabled hint="The login email cannot be changed here." />
             )}
