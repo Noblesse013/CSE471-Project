@@ -10,6 +10,7 @@ import PageHeading from '../components/PageHeading.jsx'
 import PickupJourney from '../components/PickupJourney.jsx'
 import PickupStatusBadge, { AvailabilityBadge } from '../components/PickupStatusBadge.jsx'
 import { api } from '../lib/api.js'
+import { useAutoRefresh } from '../lib/useAutoRefresh.js'
 import { formatDhaka, fromDhakaInput, toDhakaInput } from '../lib/events.js'
 import { formatQuantity, useFoodUnits } from '../lib/food.js'
 import { useAction } from '../lib/useAction.js'
@@ -45,14 +46,8 @@ export default function PickupTrackingPage() {
     (error) => setLoadError(error),
   ), [id])
 
-  useEffect(() => {
-    load()
-    const timer = setInterval(() => {
-      // Don't reload under an open form: the panel's choices depend on the status it opened with.
-      if (document.visibilityState === 'visible' && !mode) load()
-    }, REFRESH_MS)
-    return () => clearInterval(timer)
-  }, [load, mode])
+  // Don't reload under an open form: the panel's choices depend on the status it opened with.
+  useAutoRefresh(load, REFRESH_MS, { reloadOnReturn: false, paused: Boolean(mode), key: mode })
 
   async function done(message) {
     setMode('')

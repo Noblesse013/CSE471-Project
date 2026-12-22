@@ -7,6 +7,7 @@ import { DashboardPage, ListPanel, Notice, PanelEmpty, PanelNote } from '../comp
 import PickupJourney from '../components/PickupJourney.jsx'
 import PickupStatusBadge from '../components/PickupStatusBadge.jsx'
 import { api } from '../lib/api.js'
+import { useAutoRefresh } from '../lib/useAutoRefresh.js'
 import { mapsLink, nextPickup, windowCountdown } from '../lib/dashboards.js'
 import { formatDhaka, fromDhakaInput, toDhakaInput } from '../lib/events.js'
 import { formatQuantity, useFoodUnits } from '../lib/food.js'
@@ -21,7 +22,7 @@ const NEXT_STEP = {
   in_transit: { status: 'delivered', label: 'Mark delivered' },
 }
 const ACTIVE_STATUSES = ['assigned', 'collected', 'in_transit']
-// #87 The same problem types the API accepts. A report never changes the pickup status.
+// The same problem types the API accepts. A report never changes the pickup status.
 const PROBLEM_TYPES = [
   { value: 'donor_unavailable', label: 'Donor not available' },
   { value: 'less_food', label: 'Less food than expected' },
@@ -39,16 +40,11 @@ export default function CollectorDashboardPage() {
   const [notice, setNotice] = useState('')
   const [busyId, setBusyId] = useState(null)
   const [actionErrors, setActionErrors] = useState({})
+  // Which pickup's "Report delay" / "Report a problem" form is open, and whether it is saving.
   const [delayFor, setDelayFor] = useState(null)
-  const [delayReason, setDelayReason] = useState('')
-  const [delayTime, setDelayTime] = useState('')
   const [delayBusy, setDelayBusy] = useState(false)
-  const [delayErrors, setDelayErrors] = useState({})
   const [problemFor, setProblemFor] = useState(null)
-  const [problemType, setProblemType] = useState('')
-  const [problemNote, setProblemNote] = useState('')
   const [problemBusy, setProblemBusy] = useState(false)
-  const [problemErrors, setProblemErrors] = useState({})
   const loadSeq = useRef(0)
   const now = useNow(30000)
   const [telegram, setTelegram] = useState(null)
@@ -72,19 +68,9 @@ export default function CollectorDashboardPage() {
     )
   }, [])
 
-  useEffect(() => {
-    load()
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') load()
-    }, REFRESH_MS)
-    const onVisible = () => { if (document.visibilityState === 'visible') load() }
-    document.addEventListener('visibilitychange', onVisible)
-    return () => {
-      clearInterval(timer)
-      document.removeEventListener('visibilitychange', onVisible)
-      loadSeq.current += 1
-    }
-  }, [load])
+  useAutoRefresh(load, REFRESH_MS)
+  // After leaving the page, a load that is still on its way changes nothing.
+  useEffect(() => () => { loadSeq.current += 1 }, [])
 
   async function advancePickup(pickup) {
     const next = NEXT_STEP[pickup.status]
@@ -106,79 +92,11 @@ export default function CollectorDashboardPage() {
     }
   }
 
-  function openDelay(pickup) {
-    setDelayFor(pickup._id)
-    setDelayReason('')
-    setDelayTime(toDhakaInput(new Date(Date.now() + 30 * 60 * 1000)))
-    setDelayErrors((current) => ({ ...current, [pickup._id]: undefined }))
-  }
-
-  async function reportDelay(pickup) {
-    const reason = delayReason.trim()
-    if (!reason) {
-      setDelayErrors((current) => ({ ...current, [pickup._id]: 'Enter a reason for the delay.' }))
-      return
-    }
-    if (!delayTime || new Date(fromDhakaInput(delayTime)) <= new Date()) {
-      setDelayErrors((current) => ({ ...current, [pickup._id]: 'Choose a revised arrival time in the future.' }))
-      return
-    }
-
-    setDelayBusy(true)
-    setNotice('')
-    setDelayErrors((current) => ({ ...current, [pickup._id]: undefined }))
-    try {
-      const { message } = await api(`/api/pickups/${pickup._id}/delay`, {
-        method: 'POST',
-        body: { reason, revisedArrivalTime: fromDhakaInput(delayTime) },
-      })
-      setNotice(message || 'Delay reported.')
-      setDelayFor(null)
-      await load()
-    } catch (actionError) {
-      setDelayErrors((current) => ({ ...current, [pickup._id]: actionError.message }))
-    } finally {
-      setDelayBusy(false)
-    }
-  }
-
-  function openProblem(pickup) {
-    setProblemFor(pickup._id)
-    setProblemType('')
-    setProblemNote('')
-    setProblemErrors((current) => ({ ...current, [pickup._id]: undefined }))
-  }
-
-  async function reportProblem(pickup) {
-    const note = problemNote.trim()
-    if (!problemType) {
-      setProblemErrors((current) => ({ ...current, [pickup._id]: 'Choose what is wrong.' }))
-      return
-    }
-    if (!note) {
-      setProblemErrors((current) => ({
-        ...current,
-        [pickup._id]: 'Describe the problem so your coordinator can act on it.',
-      }))
-      return
-    }
-
-    setProblemBusy(true)
-    setNotice('')
-    setProblemErrors((current) => ({ ...current, [pickup._id]: undefined }))
-    try {
-      const { message } = await api(`/api/pickups/${pickup._id}/problem`, {
-        method: 'POST',
-        body: { type: problemType, note },
-      })
-      setNotice(message || 'Problem reported.')
-      setProblemFor(null)
-      await load()
-    } catch (actionError) {
-      setProblemErrors((current) => ({ ...current, [pickup._id]: actionError.message }))
-    } finally {
-      setProblemBusy(false)
-    }
+  // A form saved: show its message, close it and reload the pickups.
+  const formDone = (closeForm) => async (message) => {
+    setNotice(message)
+    closeForm(null)
+    await load()
   }
 
   const upNextPickup = nextPickup(pickups)
@@ -287,7 +205,7 @@ export default function CollectorDashboardPage() {
                       {active && (
                         <button
                           type="button"
-                          onClick={() => openDelay(pickup)}
+                          onClick={() => setDelayFor(pickup._id)}
                           disabled={Boolean(busyId) || delayBusy}
                           className="rounded-md border border-amber-300 bg-white px-4 py-2.5 text-sm sm:py-2 font-medium text-amber-800 hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-50"
                         >
@@ -297,7 +215,7 @@ export default function CollectorDashboardPage() {
                       {active && (
                         <button
                           type="button"
-                          onClick={() => openProblem(pickup)}
+                          onClick={() => setProblemFor(pickup._id)}
                           disabled={Boolean(busyId) || delayBusy || problemBusy}
                           className="rounded-md border border-red-300 bg-white px-4 py-2.5 text-sm sm:py-2 font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
                         >
@@ -308,110 +226,16 @@ export default function CollectorDashboardPage() {
                   </div>
 
                   {delayFor === pickup._id && (
-                    <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-4">
-                      <p className="text-sm font-semibold text-amber-950">Report a delay</p>
-                      <p className="mt-0.5 text-xs text-amber-800">
-                        The pickup window stays the same. Your coordinator and the donor will see the revised ETA.
-                      </p>
-                      <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                        <label className="block text-xs font-medium text-gray-700">
-                          Reason for delay · required
-                          <input
-                            type="text"
-                            value={delayReason}
-                            onChange={(event) => setDelayReason(event.target.value)}
-                            maxLength={300}
-                            className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm"
-                          />
-                        </label>
-                        <label className="block text-xs font-medium text-gray-700">
-                          Revised arrival time · Dhaka time
-                          <input
-                            type="datetime-local"
-                            value={delayTime}
-                            min={toDhakaInput(new Date())}
-                            onChange={(event) => setDelayTime(event.target.value)}
-                            className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm"
-                          />
-                        </label>
-                      </div>
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={() => reportDelay(pickup)}
-                          disabled={delayBusy}
-                          className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
-                        >
-                          {delayBusy ? 'Saving…' : 'Save delay'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDelayFor(null)}
-                          disabled={delayBusy}
-                          className="rounded-md border border-gray-300 bg-white px-4 py-2 text-sm text-gray-800 hover:bg-gray-50 disabled:opacity-50"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                      {delayErrors[pickup._id] && (
-                        <p role="alert" className="mt-2 text-sm text-red-700">{delayErrors[pickup._id]}</p>
-                      )}
-                    </div>
+                    <DelayForm
+                      pickup={pickup} busy={delayBusy} setBusy={setDelayBusy} onStart={() => setNotice('')}
+                      onDone={formDone(setDelayFor)} onClose={() => setDelayFor(null)}
+                    />
                   )}
-
                   {problemFor === pickup._id && (
-                    <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-4">
-                      <p className="text-sm font-semibold text-red-950">Report a problem</p>
-                      <p className="mt-0.5 text-xs text-red-800">
-                        The pickup status stays the same. Your coordinator is told right away and decides what to do.
-                      </p>
-                      <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                        <label className="block text-xs font-medium text-gray-700">
-                          What is wrong? · required
-                          <select
-                            value={problemType}
-                            onChange={(event) => setProblemType(event.target.value)}
-                            className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm"
-                          >
-                            <option value="">Choose a problem…</option>
-                            {PROBLEM_TYPES.map((problem) => (
-                              <option key={problem.value} value={problem.value}>{problem.label}</option>
-                            ))}
-                          </select>
-                        </label>
-                        <label className="block text-xs font-medium text-gray-700 sm:col-span-2">
-                          What happened? · required
-                          <textarea
-                            value={problemNote}
-                            onChange={(event) => setProblemNote(event.target.value)}
-                            maxLength={500}
-                            rows={3}
-                            className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm"
-                          />
-                        </label>
-                      </div>
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={() => reportProblem(pickup)}
-                          disabled={problemBusy}
-                          className="rounded-md bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-50"
-                        >
-                          {problemBusy ? 'Saving…' : 'Send report'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setProblemFor(null)}
-                          disabled={problemBusy}
-                          className="rounded-md border border-gray-300 bg-white px-4 py-2 text-sm text-gray-800 hover:bg-gray-50 disabled:opacity-50"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                      {problemErrors[pickup._id] && (
-                        <p role="alert" className="mt-2 text-sm text-red-700">{problemErrors[pickup._id]}</p>
-                      )}
-                    </div>
+                    <ProblemForm
+                      pickup={pickup} busy={problemBusy} setBusy={setProblemBusy} onStart={() => setNotice('')}
+                      onDone={formDone(setProblemFor)} onClose={() => setProblemFor(null)}
+                    />
                   )}
                 </li>
               )
@@ -420,6 +244,128 @@ export default function CollectorDashboardPage() {
         )}
       </ListPanel>
     </DashboardPage>
+  )
+}
+
+// Sends one report for a pickup. Returns the server's message, or throws its error.
+async function sendReport(pickup, path, body, fallback) {
+  const { message } = await api(`/api/pickups/${pickup._id}/${path}`, { method: 'POST', body })
+  return message || fallback
+}
+
+const FORM_INPUT = 'mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm'
+const FORM_LABEL = 'block text-xs font-medium text-gray-700'
+const CANCEL_BUTTON = 'rounded-md border border-gray-300 bg-white px-4 py-2 text-sm text-gray-800 hover:bg-gray-50 disabled:opacity-50'
+
+// "Report a delay": a reason and a new arrival time. The pickup window stays the same.
+function DelayForm({ pickup, busy, setBusy, onStart, onDone, onClose }) {
+  const [reason, setReason] = useState('')
+  const [time, setTime] = useState(() => toDhakaInput(new Date(Date.now() + 30 * 60 * 1000)))
+  const [earliest] = useState(() => toDhakaInput(new Date()))
+  const [error, setError] = useState('')
+
+  async function save() {
+    if (!reason.trim()) return setError('Enter a reason for the delay.')
+    if (!time || new Date(fromDhakaInput(time)) <= new Date()) return setError('Choose a revised arrival time in the future.')
+    setBusy(true)
+    onStart()
+    setError('')
+    try {
+      const body = { reason: reason.trim(), revisedArrivalTime: fromDhakaInput(time) }
+      await onDone(await sendReport(pickup, 'delay', body, 'Delay reported.'))
+    } catch (saveError) {
+      setError(saveError.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-4">
+      <p className="text-sm font-semibold text-amber-950">Report a delay</p>
+      <p className="mt-0.5 text-xs text-amber-800">
+        The pickup window stays the same. Your coordinator and the donor will see the revised ETA.
+      </p>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <label className={FORM_LABEL}>
+          Reason for delay · required
+          <input type="text" value={reason} onChange={(event) => setReason(event.target.value)} maxLength={300} className={FORM_INPUT} />
+        </label>
+        <label className={FORM_LABEL}>
+          Revised arrival time · Dhaka time
+          <input
+            type="datetime-local" value={time} min={earliest}
+            onChange={(event) => setTime(event.target.value)} className={FORM_INPUT}
+          />
+        </label>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button
+          type="button" onClick={save} disabled={busy}
+          className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
+        >
+          {busy ? 'Saving…' : 'Save delay'}
+        </button>
+        <button type="button" onClick={onClose} disabled={busy} className={CANCEL_BUTTON}>Cancel</button>
+      </div>
+      {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
+    </div>
+  )
+}
+
+// "Report a problem": what is wrong and what happened. The pickup status stays the same.
+function ProblemForm({ pickup, busy, setBusy, onStart, onDone, onClose }) {
+  const [type, setType] = useState('')
+  const [note, setNote] = useState('')
+  const [error, setError] = useState('')
+
+  async function save() {
+    if (!type) return setError('Choose what is wrong.')
+    if (!note.trim()) return setError('Describe the problem so your coordinator can act on it.')
+    setBusy(true)
+    onStart()
+    setError('')
+    try {
+      await onDone(await sendReport(pickup, 'problem', { type, note: note.trim() }, 'Problem reported.'))
+    } catch (saveError) {
+      setError(saveError.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-4">
+      <p className="text-sm font-semibold text-red-950">Report a problem</p>
+      <p className="mt-0.5 text-xs text-red-800">
+        The pickup status stays the same. Your coordinator is told right away and decides what to do.
+      </p>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <label className={FORM_LABEL}>
+          What is wrong? · required
+          <select value={type} onChange={(event) => setType(event.target.value)} className={FORM_INPUT}>
+            <option value="">Choose a problem…</option>
+            {PROBLEM_TYPES.map((problem) => (
+              <option key={problem.value} value={problem.value}>{problem.label}</option>
+            ))}
+          </select>
+        </label>
+        <label className={`${FORM_LABEL} sm:col-span-2`}>
+          What happened? · required
+          <textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} rows={3} className={FORM_INPUT} />
+        </label>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button
+          type="button" onClick={save} disabled={busy}
+          className="rounded-md bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-50"
+        >
+          {busy ? 'Saving…' : 'Send report'}
+        </button>
+        <button type="button" onClick={onClose} disabled={busy} className={CANCEL_BUTTON}>Cancel</button>
+      </div>
+      {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
+    </div>
   )
 }
 

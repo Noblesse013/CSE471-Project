@@ -54,7 +54,7 @@ function SelectField({ label, name, value, onChange, options }) {
   )
 }
 
-// The coordinator's own collectors (#82). A collector cannot sign up: the coordinator adds them
+// The coordinator's own collectors. A collector cannot sign up: the coordinator adds them
 // here and sends the one-time setup link to the person who will do the pickups.
 export default function MyCollectors() {
   const [collectors, setCollectors] = useState(null)
@@ -77,16 +77,19 @@ export default function MyCollectors() {
   const isNew = form && form.mode === 'new'
   const setupUrl = setupPath ? `${window.location.origin}${setupPath}` : ''
 
-  function startAdd() {
-    setForm({ mode: 'new', ...EMPTY })
+  // Opens the add or edit form with these values, clearing old messages.
+  function openForm(values) {
+    setForm(values)
     setErrors({})
     setFormError('')
     setNotice('')
     setSetupPath('')
   }
 
+  const startAdd = () => openForm({ mode: 'new', ...EMPTY })
+
   function startEdit(collector) {
-    setForm({
+    openForm({
       mode: 'edit',
       id: collector._id,
       name: collector.name,
@@ -96,10 +99,6 @@ export default function MyCollectors() {
       vehicleType: collector.vehicleType,
       availability: collector.availability,
     })
-    setErrors({})
-    setFormError('')
-    setNotice('')
-    setSetupPath('')
   }
 
   const update = (event) => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/auth-context.js'
 import { BentoGrid, BigTile, Strip, Tile } from '../components/Bento.jsx'
@@ -10,6 +10,7 @@ import DietChips from '../components/DietChips.jsx'
 import MyCollectors from '../components/MyCollectors.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
+import { useAutoRefresh } from '../lib/useAutoRefresh.js'
 import { coordinatorBento, coordinatorTodos } from '../lib/dashboards.js'
 import { formatDhaka } from '../lib/events.js'
 import {
@@ -74,18 +75,7 @@ export default function MyFoodRequestsPage() {
   ), [])
 
   // First load, then every REFRESH_MS while the page is visible, so newly posted food shows up.
-  useEffect(() => {
-    loadData()
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') loadData()
-    }, REFRESH_MS)
-    const onVisible = () => { if (document.visibilityState === 'visible') loadData() }
-    document.addEventListener('visibilitychange', onVisible)
-    return () => {
-      clearInterval(timer)
-      document.removeEventListener('visibilitychange', onVisible)
-    }
-  }, [loadData])
+  useAutoRefresh(loadData, REFRESH_MS)
 
   const shown = (requests || []).filter((r) => filter === 'all' || TILES.find((t) => t.key === filter).statuses.includes(r.status))
   const loaded = Boolean(requests && pickups && reservations)

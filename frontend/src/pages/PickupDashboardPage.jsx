@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { DashboardPage, ListPanel, PanelEmpty, PanelError, PanelNote } from '../components/Dashboard.jsx'
 import PickupJourney from '../components/PickupJourney.jsx'
 import PickupStatusBadge from '../components/PickupStatusBadge.jsx'
 import { api } from '../lib/api.js'
+import { useAutoRefresh } from '../lib/useAutoRefresh.js'
 import { PICKUP_STAGES, lastActivity, pickupStage, shortWindow } from '../lib/dashboards.js'
 import { formatDhaka } from '../lib/events.js'
 import { formatQuantity, useFoodUnits } from '../lib/food.js'
@@ -70,13 +71,7 @@ export default function PickupDashboardPage() {
     (loadError) => setError(loadError),
   ), [])
 
-  useEffect(() => {
-    load()
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') load()
-    }, REFRESH_MS)
-    return () => clearInterval(timer)
-  }, [load])
+  useAutoRefresh(load, REFRESH_MS, { reloadOnReturn: false })
 
   const today = dhakaDay(now)
   const inRange = (pickups || []).filter((pickup) => matchesWhen(pickup, when, today))

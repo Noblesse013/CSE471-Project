@@ -2,15 +2,16 @@ import { useState } from 'react'
 import { useDietaryTags } from '../lib/dietaryTags.js'
 import { fieldErrorFrom } from '../lib/fieldErrors.js'
 import { formatDhaka, fromDhakaInput, toDhakaInput } from '../lib/events.js'
-import { newClientRequestId, unitTakesDecimals, useFoodUnits } from '../lib/food.js'
+import { newClientRequestId, quantityError, useFoodUnits, useFormValues } from '../lib/food.js'
 import { locationErrors } from '../lib/location.js'
 import ConfirmDialog from './ConfirmDialog.jsx'
 import DietaryTagPicker from './DietaryTagPicker.jsx'
 import FormField from './FormField.jsx'
 import LocationFields from './LocationFields.jsx'
+import QuantityFields from './QuantityFields.jsx'
 import SelectField from './SelectField.jsx'
+import TextAreaField from './TextAreaField.jsx'
 
-const MAX_QUANTITY = 10000
 const MAX_PICKUP_WINDOW_HOURS = 72
 const HOUR = 60 * 60 * 1000
 const FIELDS = [
@@ -58,12 +59,8 @@ function validate(values, units, requiresEvent) {
   if (title.length < 2 || title.length > 100) errors.title = 'Title must be 2 to 100 characters.'
   if (values.description.trim().length > 500) errors.description = 'Description must be at most 500 characters.'
 
-  const quantity = Number(values.quantity)
-  if (!values.quantity.trim() || !Number.isFinite(quantity) || quantity <= 0 || quantity > MAX_QUANTITY) {
-    errors.quantity = `Enter how much food there is: more than 0, up to ${MAX_QUANTITY}.`
-  } else if (units && !unitTakesDecimals(values.unit, units) && !Number.isInteger(quantity)) {
-    errors.quantity = 'Use a whole number for this unit.'
-  }
+  const quantity = quantityError(values, units, 'how much food there is')
+  if (quantity) errors.quantity = quantity
   if (!values.unit) errors.unit = 'Choose a unit.'
 
   Object.assign(errors, locationErrors(values))
@@ -99,8 +96,8 @@ function toBody(values) {
   return body
 }
 
-// The "post surplus food" form (#24). A host also picks which of their completed events the
-// food is left over from; the backend refuses any other event (#23).
+// The "post surplus food" form. A host also picks which of their completed events the food is
+// left over from; the backend refuses any other event.
 // With `listing` it edits that post instead: filled in, no event choice (it can't change) and no
 // duplicate check. onSubmit(body) saves and may throw an ApiError.
 export default function FoodListingForm({
@@ -109,26 +106,18 @@ export default function FoodListingForm({
 }) {
   const editing = Boolean(listing)
   const requiresEvent = needsEvent && !editing
-  const [values, setValues] = useState(() => (editing ? valuesFrom(listing) : emptyValues(initialEventId)))
-  const [errors, setErrors] = useState({})
+  const { values, errors, setErrors, set, update, locate } =
+    useFormValues(() => (editing ? valuesFrom(listing) : emptyValues(initialEventId)))
   const [message, setMessage] = useState(null)
   const [saving, setSaving] = useState(false)
   const [earliest] = useState(() => toDhakaInput(new Date()))
-  // #25 One id per form, reused on retries so the backend can spot a double-click.
+  // One id per form, reused on retries so the backend can spot a double-click.
   const [clientRequestId] = useState(() => newClientRequestId())
   const [duplicate, setDuplicate] = useState(null)
   const [pendingBody, setPendingBody] = useState(null)
   const [postingAnyway, setPostingAnyway] = useState(false)
   const diets = useDietaryTags()
   const { units, error: unitsError } = useFoodUnits()
-
-  const unitLabel = (units && units.find((item) => item.unit === values.unit)?.label) || values.unit
-
-  const set = (name, value) => {
-    setValues((current) => ({ ...current, [name]: value }))
-    setErrors((current) => ({ ...current, [name]: undefined }))
-  }
-  const update = (event) => set(event.target.name, event.target.value)
 
   function showError(error) {
     const fieldError = fieldErrorFrom(error, FIELDS)
@@ -192,40 +181,15 @@ export default function FoodListingForm({
           maxLength={100}
         />
 
-        <div>
-          <label htmlFor="description" className="block text-sm font-medium text-gray-800">Description (optional)</label>
-          <textarea
-            id="description"
-            name="description"
-            rows={3}
-            maxLength={500}
-            value={values.description}
-            onChange={update}
-            aria-invalid={Boolean(errors.description)}
-            aria-describedby={errors.description ? 'description-error' : 'description-hint'}
-            className={`mt-1 block w-full rounded-md border px-3 py-2 text-gray-900 shadow-sm focus:outline-none focus:ring-2 disabled:bg-gray-100 ${
-              errors.description ? 'border-red-500 focus:ring-red-200' : 'border-gray-300 focus:border-emerald-600 focus:ring-emerald-100'
-            }`}
-          />
-          {!errors.description && <p id="description-hint" className="mt-1 text-xs text-gray-500">Up to 500 characters. Say how it is packed and anything a collector should know.</p>}
-          {errors.description && <p id="description-error" className="mt-1 text-sm text-red-600">{errors.description}</p>}
-        </div>
+        <TextAreaField
+          label="Description (optional)" name="description" rows={3} maxLength={500}
+          value={values.description} onChange={update} error={errors.description}
+          hint="Up to 500 characters. Say how it is packed and anything a collector should know."
+        />
 
-        <div className="grid gap-5 sm:grid-cols-2">
-          <FormField
-            label="How much?" name="quantity" type="number" inputMode="decimal" min="0" step="any"
-            value={values.quantity} onChange={update} error={errors.quantity}
-          />
-          <SelectField
-            label="Unit" name="unit" value={values.unit} onChange={update} error={errors.unit}
-            options={(units || []).map((item) => ({ value: item.unit, label: item.label }))}
-            disabled={!units}
-          />
-        </div>
-        {unitsError && <p className="text-sm text-red-600">Couldn&apos;t load the units: {unitsError.message}</p>}
-        {units && !unitTakesDecimals(values.unit, units) && (
-          <p className="-mt-3 text-xs text-gray-500">{unitLabel} is counted in whole numbers.</p>
-        )}
+        <QuantityFields
+          label="How much?" values={values} errors={errors} onChange={update} units={units} unitsError={unitsError}
+        />
 
         <DietaryTagPicker
           legend="Dietary tags (optional)"
@@ -244,10 +208,7 @@ export default function FoodListingForm({
           values={values}
           errors={errors}
           onChange={update}
-          onLocate={(lat, lon) => {
-            setValues((current) => ({ ...current, lat, lon }))
-            setErrors((current) => ({ ...current, lat: undefined, lon: undefined }))
-          }}
+          onLocate={locate}
         />
 
         <div className="grid gap-5 sm:grid-cols-2">
