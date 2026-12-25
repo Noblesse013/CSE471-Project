@@ -1,7 +1,7 @@
 # Vendor photos
 
 All photos in this folder are from [Wikimedia Commons](https://commons.wikimedia.org) under the licence shown.
-They were cropped to 4:3 and resized to 1000×750 WebP. The demo vendors they illustrate are made up.
+They were cropped to 4:3 and resized to 1000×750 WebP. They are example photos: none of them shows the business whose sample listing uses it.
 
 | File | Author | Licence | Source |
 |---|---|---|---|

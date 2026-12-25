@@ -401,7 +401,7 @@ export default {
   "Decline request": "অনুরোধ প্রত্যাখ্যান করুন",
 
   // VendorsPage
-  "Venues, restaurants, caterers and planners. Every vendor here was checked by an admin.": "ভেন্যু, রেস্তোরাঁ, ক্যাটারার ও প্ল্যানার। এখানকার প্রত্যেক ভেন্ডরকে একজন অ্যাডমিন যাচাই করেছেন।",
+  "Venues, restaurants, caterers and planners. Every vendor here was checked by an admin, and sample listings are marked.": "ভেন্যু, রেস্তোরাঁ, ক্যাটারার ও প্ল্যানার। এখানকার প্রত্যেক ভেন্ডরকে একজন অ্যাডমিন যাচাই করেছেন, আর নমুনা তালিকাগুলো চিহ্নিত করা আছে।",
   "Search by your event's location, date, guests and budget →": "অনুষ্ঠানের জায়গা, তারিখ, অতিথি ও বাজেট দিয়ে খুঁজুন →",
   "Starting price": "শুরুর দাম",
   "Saved (": "সংরক্ষিত (",

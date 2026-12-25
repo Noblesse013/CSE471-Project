@@ -154,6 +154,9 @@ const providerSchema = new mongoose.Schema(
     notifications: { type: [notificationSchema], default: [] },
     credential: { type: credentialSchema, default: () => ({}) },
     isActive: { type: Boolean, default: true },
+    // Demo data only (scripts/seedMoreVendors.js): a listing that uses a real business's name with
+    // example photos and prices. The site labels it "Sample listing" instead of "Verified".
+    isSample: { type: Boolean, default: false },
     seedKey: { type: String, unique: true, sparse: true }
   },
   { timestamps: true, collection: "providers", optimisticConcurrency: true }

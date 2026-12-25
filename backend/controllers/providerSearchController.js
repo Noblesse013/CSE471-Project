@@ -314,6 +314,7 @@ async function matchProviders({ categories: uniqueCategories, shift, date, guest
       // The first profile photo, for the vendor card. Only the public url, never the Cloudinary id.
       photo: provider.photos && provider.photos.length ? provider.photos[0].url : null,
       phone: provider.phone,
+      isSample: Boolean(provider.isSample),
       location: provider.location,
       capacity: provider.capacity,
       outsideCatering: provider.outsideCatering,

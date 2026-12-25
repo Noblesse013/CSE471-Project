@@ -25,10 +25,11 @@ after(async () => {
   await mongod.stop();
 });
 
-test("36 vendors, 12 of each type, every one valid for the Provider model", async () => {
+test("36 vendors (12 venues, 14 restaurants, 10 caterers), every one valid and marked as a sample", async () => {
   const { providers, users } = buildVendors();
   assert.equal(providers.length, 36);
-  for (const category of ["venue", "restaurant", "caterer"]) assert.equal(providers.filter((p) => p.category === category).length, 12);
+  const per = Object.fromEntries(["venue", "restaurant", "caterer"].map((c) => [c, providers.filter((p) => p.category === c).length]));
+  assert.deepEqual(per, { venue: 12, restaurant: 14, caterer: 10 });
   assert.equal(new Set(providers.map((p) => p.email)).size, 36);
   assert.equal(users.length, 36);
   for (const p of providers) {
@@ -36,6 +37,10 @@ test("36 vendors, 12 of each type, every one valid for the Provider model", asyn
     assert.ok(p.photos.length >= 3 && p.photos.length <= 6, p.name);
     for (const pkg of p.packages) assert.ok(pkg.maxGuests <= p.capacity.maxGuests && pkg.minGuests >= p.capacity.minGuests, `${p.name}: ${pkg.name}`);
     if (p.category === "caterer") assert.equal(p.outsideCatering.allowed, false);
+    // Real names with example photos and prices: always a sample, never a made-up phone number.
+    assert.equal(p.isSample, true, p.name);
+    assert.equal(p.phone, "", p.name);
+    assert.ok(!/, ,|^,/.test(p.location.address), p.location.address);
   }
 });
 
@@ -64,6 +69,8 @@ test("the seed adds bookable vendors once, and --remove takes away only its own"
   const base = `http://127.0.0.1:${server.address().port}/api/search/providers?category=venue`;
   const count = async (url) => (await (await fetch(url)).json()).data.length;
   try {
+    const { data } = await (await fetch(`${base}&limit=50`)).json();
+    assert.ok(data.every((v) => v.isSample === true), "search results carry the sample flag");
     assert.equal(await count(base), 10);
     assert.equal(await count(`${base}&limit=50`), 12);
     assert.equal((await fetch(`${base}&limit=51`)).status, 400);
@@ -71,7 +78,11 @@ test("the seed adds bookable vendors once, and --remove takes away only its own"
     server.close();
   }
 
-  assert.deepEqual(await removeMoreVendors({ log: quiet }), { providers: 36, users: 36 });
+  // A vendor an earlier version of the list made under another name goes too.
+  const oldId = (n) => new mongoose.Types.ObjectId(`a04a${String(n).padStart(20, "0")}`);
+  await User.create({ _id: oldId(160), name: "Old Owner", email: "bookings@shapla-kunja.example.com", passwordHash: "x", role: "vendor" });
+  await Provider.create({ _id: oldId(60), owner: oldId(160), name: "Shapla Kunja", category: "venue", email: "bookings@shapla-kunja.example.com", seedKey: "more-vendors-shapla-kunja" });
+  assert.deepEqual(await removeMoreVendors({ log: quiet }), { providers: 37, users: 37 });
   assert.equal(await Provider.countDocuments({ seedKey: /^more-vendors-/ }), 0);
   assert.ok(await Provider.findById(other._id));
   assert.equal(await User.countDocuments({ email: /@.*\.example\.com$/, role: "vendor" }), 0);
