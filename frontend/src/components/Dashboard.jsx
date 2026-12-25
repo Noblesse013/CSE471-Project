@@ -12,7 +12,7 @@ import PageHeading from './PageHeading.jsx'
 
 export function DashboardPage({ eyebrow, title, subtitle, actions, children }) {
   return (
-    <main className="mx-auto max-w-6xl px-4 py-10">
+    <main className="page">
       <PageHeading eyebrow={eyebrow} title={title} subtitle={subtitle}>{actions}</PageHeading>
       {children}
     </main>
@@ -22,7 +22,7 @@ export function DashboardPage({ eyebrow, title, subtitle, actions, children }) {
 // A green "saved" line (e.g. after editing), shown under the heading.
 export function Notice({ children }) {
   if (!children) return null
-  return <p role="status" className="mt-6 rounded-md bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{children}</p>
+  return <p role="status" className="alert alert-success mt-6">{children}</p>
 }
 
 // tiles: [{ key, label, value, hint, tone }]. A value of null shows "–" (still loading).
@@ -30,9 +30,9 @@ export function StatTiles({ tiles }) {
   return (
     <dl className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
       {tiles.map((tile) => (
-        <div key={tile.key} className="rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm">
-          <dt className="text-sm text-gray-600">{tile.label}</dt>
-          <dd className={`text-2xl font-semibold ${tile.tone || 'text-gray-900'}`}>{tile.value ?? '–'}</dd>
+        <div key={tile.key} className="card px-5 py-4">
+          <dt className="text-sm font-medium text-gray-600">{tile.label}</dt>
+          <dd className={`mt-1 font-serif text-3xl font-bold ${tile.tone || 'text-ink'}`}>{tile.value ?? '–'}</dd>
           {tile.hint && <dd className="text-xs text-gray-500">{tile.hint}</dd>}
         </div>
       ))}
@@ -43,10 +43,10 @@ export function StatTiles({ tiles }) {
 // The white panel. `shown` is how many rows are listed (null while loading); `controls` sit on the right.
 export function ListPanel({ title, shown, controls, children }) {
   return (
-    <section className="mt-8 rounded-xl border border-gray-200 bg-white shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 px-5 py-4">
-        <h2 className="text-lg font-semibold text-gray-900">
-          {title} {shown != null && <span className="ml-1 text-sm font-normal text-gray-500">{shown} shown</span>}
+    <section className="card mt-8 overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200/80 px-5 py-4 sm:px-6">
+        <h2 className="section-title">
+          {title} {shown != null && <span className="ml-1 font-sans text-sm font-normal text-gray-500">{shown} shown</span>}
         </h2>
         {controls && <div className="flex flex-wrap items-center gap-3">{controls}</div>}
       </div>
@@ -63,7 +63,7 @@ export function FilterSelect({ value, onChange, options, label = 'Show' }) {
       <select
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm"
+        className="input w-auto py-1.5 pr-8"
       >
         {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
       </select>
@@ -80,7 +80,7 @@ export function PanelNote({ children }) {
 export function PanelEmpty({ title, children }) {
   return (
     <div className="px-5 py-10 text-center">
-      <p className="font-medium text-gray-900">{title}</p>
+      <p className="font-serif text-lg font-bold text-ink">{title}</p>
       {children && <p className="mt-1 text-sm text-gray-600">{children}</p>}
     </div>
   )
@@ -89,7 +89,7 @@ export function PanelEmpty({ title, children }) {
 // A red error line inside the panel, with an optional Try again button.
 export function PanelError({ what, error, onRetry }) {
   return (
-    <div role="alert" className="mx-5 my-4 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">
+    <div role="alert" className="alert alert-error mx-5 my-4">
       Couldn&apos;t load {what}: {error && (error.message || String(error))}
       {onRetry && <button type="button" onClick={onRetry} className="ml-2 font-medium underline">Try again</button>}
     </div>
@@ -117,5 +117,5 @@ export function RowActions({ children }) {
 }
 
 // The buttons in the heading.
-export const PRIMARY_BUTTON = 'rounded-md bg-emerald-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-emerald-800'
-export const SECONDARY_BUTTON = 'rounded-md border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-800 hover:bg-gray-50'
+export const PRIMARY_BUTTON = 'btn btn-primary'
+export const SECONDARY_BUTTON = 'btn btn-secondary'
