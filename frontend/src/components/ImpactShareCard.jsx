@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from '../auth/auth-context.js'
 import { shareCardFileName } from '../lib/shareCard.js'
+import { tr, useLanguage } from '../i18n/language.js'
 
 // "Share my impact" on the donor's impact page: draws a festive 1080×1350 picture of what their
 // food has done (good for a post or a story), to download or share from the phone's share menu.
@@ -11,7 +12,9 @@ export default function ImpactShareCard({ lines }) {
   const [open, setOpen] = useState(false)
   const [picture, setPicture] = useState(null) // { url, blob }
   const [error, setError] = useState('')
-  const text = lines ? `${lines.big} ${lines.under}` : ''
+  // The picture is drawn, not part of the page, so its words are put in the chosen language here.
+  const language = useLanguage() // a change of language draws the picture again
+  const text = lines ? `${tr(lines.big)} ${tr(lines.under)}` : ''
 
   useEffect(() => {
     if (!open || !lines) return undefined
@@ -26,7 +29,7 @@ export default function ImpactShareCard({ lines }) {
       () => active && setError('Couldn’t draw the picture in this browser.'),
     )
     return () => { active = false; if (url) URL.revokeObjectURL(url) }
-  }, [open, lines, user.name])
+  }, [open, lines, user.name, language])
 
   if (!lines) return null
   const file = picture ? new File([picture.blob], shareCardFileName(), { type: 'image/png' }) : null
@@ -34,7 +37,7 @@ export default function ImpactShareCard({ lines }) {
 
   async function share() {
     try {
-      await navigator.share({ files: [file], title: 'My Utshob impact', text: `${text}. Share your leftovers too, with Utshob.` })
+      await navigator.share({ files: [file], title: tr('My Utshob impact'), text: `${text}. ${tr('Share your leftovers too, with Utshob.')}` })
     } catch {
       // Closing the share menu is not an error.
     }
@@ -57,7 +60,7 @@ export default function ImpactShareCard({ lines }) {
       <div className="grid items-center gap-6 p-5 sm:p-6 md:grid-cols-[18rem_minmax(0,1fr)]">
         <div className="mx-auto w-full max-w-[18rem]">
           {picture
-            ? <img src={picture.url} alt={`${text}. ${lines.facts.map((f) => `${f.value} ${f.label}`).join(', ')}.`} className="w-full rounded-[10px] border-2 border-ink shadow-[4px_4px_0_var(--color-ink)]" />
+            ? <img src={picture.url} alt={`${text}. ${lines.facts.map((f) => `${tr(String(f.value))} ${tr(f.label)}`).join(', ')}.`} className="w-full rounded-[10px] border-2 border-ink shadow-[4px_4px_0_var(--color-ink)]" />
             : <div className="grid aspect-[4/5] place-items-center rounded-[10px] border-2 border-dashed border-ink/30 text-sm text-gray-600">{error || 'Drawing…'}</div>}
         </div>
         <div>
@@ -132,9 +135,10 @@ async function drawCard(lines, name) {
   c.textAlign = 'center'
   c.fillStyle = INK
   c.font = `64px ${DISPLAY}`
-  c.fillText('MY UTSHOB IMPACT', W / 2 + 5, 195)
+  const title = tr('MY UTSHOB IMPACT')
+  c.fillText(title, W / 2 + 5, 195)
   c.fillStyle = PAPER
-  c.fillText('MY UTSHOB IMPACT', W / 2, 190)
+  c.fillText(title, W / 2, 190)
 
   // The paper card, a little crooked, with an ink shadow.
   const card = { x: 100, y: 260, w: W - 200, h: 820 }
@@ -161,23 +165,24 @@ async function drawCard(lines, name) {
   c.restore()
 
   // The big amount, as large as fits.
+  const big = tr(lines.big)
   let size = 170
   c.font = `${size}px ${DISPLAY}`
-  while (c.measureText(lines.big).width > card.w - 100 && size > 60) {
+  while (c.measureText(big).width > card.w - 100 && size > 60) {
     size -= 6
     c.font = `${size}px ${DISPLAY}`
   }
   c.fillStyle = '#ffa812'
-  c.fillText(lines.big, W / 2 + 7, card.y + 250 + 7)
+  c.fillText(big, W / 2 + 7, card.y + 250 + 7)
   c.fillStyle = INK
-  c.fillText(lines.big, W / 2, card.y + 250)
+  c.fillText(big, W / 2, card.y + 250)
 
   c.font = `700 46px ${SANS}`
-  c.fillText(lines.under, W / 2, card.y + 330)
+  c.fillText(fit(c, tr(lines.under), card.w - 80), W / 2, card.y + 330)
   if (lines.more) {
     c.font = `500 34px ${SANS}`
     c.fillStyle = '#5b3a6b'
-    c.fillText(fit(c, lines.more, card.w - 120), W / 2, card.y + 385)
+    c.fillText(fit(c, tr(lines.more), card.w - 120), W / 2, card.y + 385)
   }
 
   // The facts as coloured pills.
@@ -196,11 +201,11 @@ async function drawCard(lines, name) {
     c.textAlign = 'left'
     c.fillStyle = INK
     c.font = `52px ${DISPLAY}`
-    const number = String(fact.value)
+    const number = tr(String(fact.value))
     c.fillText(number, pill.x + 30, y + 66)
     const numberWidth = c.measureText(number).width
     c.font = `700 36px ${SANS}`
-    c.fillText(fit(c, fact.label, pill.w - numberWidth - 80), pill.x + 30 + numberWidth + 22, y + 60)
+    c.fillText(fit(c, tr(fact.label), pill.w - numberWidth - 80), pill.x + 30 + numberWidth + 22, y + 60)
     c.textAlign = 'center'
     y += 118
   })
@@ -211,7 +216,7 @@ async function drawCard(lines, name) {
   c.font = `700 40px ${SANS}`
   c.fillText(fit(c, `— ${name}`, W - 200), W / 2, 1175)
   c.font = `600 34px ${SANS}`
-  c.fillText('Have leftovers? Share them with Utshob · উৎসব', W / 2, 1245)
+  c.fillText(tr('Have leftovers? Share them with Utshob · উৎসব'), W / 2, 1245)
 
   return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('no picture'))), 'image/png'))
 }

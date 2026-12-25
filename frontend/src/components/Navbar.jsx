@@ -4,6 +4,7 @@ import { useAuth } from '../auth/auth-context.js'
 import { celebrate } from '../lib/confetti.js'
 import { initials, navigationFor } from '../lib/navigation.js'
 import { ROLE_LABELS } from '../lib/roles.js'
+import LanguageSwitch from './LanguageSwitch.jsx'
 import NotificationBell from './NotificationBell.jsx'
 
 const linkClass = ({ isActive }) => `rounded-[10px] border-2 px-3 py-1.5 text-sm font-bold transition-colors ${
@@ -144,6 +145,7 @@ export default function Navbar() {
 
         {!loading && (
           <div className="flex items-center gap-1">
+            <LanguageSwitch className="mr-1" />
             {user ? (
               <>
                 <NotificationBell />

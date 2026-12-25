@@ -12,8 +12,10 @@ import '@fontsource/bungee/400.css'
 import './index.css'
 import App from './App.jsx'
 import { installTilt3d } from './lib/tilt3d.js'
+import { installLanguage } from './i18n/language.js'
 
 installTilt3d()
+installLanguage()
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
