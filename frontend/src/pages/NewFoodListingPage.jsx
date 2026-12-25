@@ -7,6 +7,7 @@ import { PAGE_PHOTOS } from '../lib/photos.js'
 import { api } from '../lib/api.js'
 import { formatDhaka } from '../lib/events.js'
 import { formatQuantity } from '../lib/quantity.js'
+import { prefillFrom } from '../lib/leftovers.js'
 
 // /food/new: post surplus food (#24). Donors post any extra food; hosts share leftovers from
 // one of their completed events (#23).
@@ -18,6 +19,8 @@ export default function NewFoodListingPage() {
   const [events, setEvents] = useState(null)
   const [eventsError, setEventsError] = useState('')
   const [posted, setPosted] = useState(null)
+  // From the leftovers helper on an event's page: one dish, its likely amount and the venue.
+  const [prefill] = useState(() => prefillFrom(searchParams))
 
   useEffect(() => {
     if (!isHost) return undefined
@@ -89,8 +92,15 @@ export default function NewFoodListingPage() {
           <Polaroid srcs={PAGE_PHOTOS.foodPost} className="rotate-3" />
         </div>
       </div>
+      {prefill && (
+        <p className="alert mt-5 border-2 border-ink bg-leaf-light text-sm text-ink" role="status">
+          Filled in from your event's menu: <strong>{prefill.title}</strong>. Check the amount, then pick the
+          pickup point on the map.
+        </p>
+      )}
       <div className="card mt-6 p-6">
         <FoodListingForm
+          prefill={prefill}
           requiresEvent={isHost}
           hostEvents={events}
           hostEventsError={eventsError}

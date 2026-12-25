@@ -189,7 +189,7 @@ export default function EventDetailsPage() {
       {/* Two columns on wide screens: the work on the left, the facts and replies beside it. */}
       <div className="mt-2 grid gap-x-10 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="reveal-children min-w-0">
-          {event.status === 'completed' && <EventLeftovers eventId={event._id} />}
+          {event.status === 'completed' && <EventLeftovers event={event} />}
 
           <InvitationPanel
             event={event}

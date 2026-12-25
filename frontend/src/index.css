@@ -365,6 +365,12 @@ body {
 .alpona { position: absolute; width: min(72vmin, 660px); height: auto; opacity: 0.16; }
 .alpona-a { top: 8%; right: 8%; translate: 40% -40%; }
 .alpona-b { bottom: 8%; left: 8%; translate: -40% 40%; }
+/* A food post with under an hour left to collect pulses (components/CollectNowBoard.jsx). */
+.collect-urgent { outline: 3px solid var(--color-brand-500); outline-offset: 3px; }
+@media (prefers-reduced-motion: no-preference) {
+  .collect-urgent { animation: collect-pulse 1.6s ease-in-out infinite; }
+}
+@keyframes collect-pulse { 50% { outline-color: rgb(236 32 122 / 0.15); outline-offset: 6px; } }
 /* The alpona photo behind the invitation's countdown (pages/InvitationPage.jsx). */
 .photo-alpona { position: absolute; inset: 50% auto auto 50%; z-index: -1; width: 10rem; height: 10rem; translate: -50% -50%; border-radius: 9999px; object-fit: cover; opacity: 0.22; mix-blend-mode: multiply; pointer-events: none; }
 .doodle { position: absolute; top: var(--rest); opacity: 0.46; will-change: transform; }

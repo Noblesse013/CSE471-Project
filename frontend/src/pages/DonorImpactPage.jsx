@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   DashboardPage, ListPanel, PanelEmpty, PanelError, PanelNote, PRIMARY_BUTTON, StatTiles,
 } from '../components/Dashboard.jsx'
 import { ImpactPile, MilestoneStickers } from '../components/FoodVisuals.jsx'
 import { Polaroid } from '../components/Photo.jsx'
+import ImpactShareCard from '../components/ImpactShareCard.jsx'
 import { PAGE_PHOTOS } from '../lib/photos.js'
 import { api } from '../lib/api.js'
+import { shareCardLines } from '../lib/shareCard.js'
 import { impactTiles, latestBusyMonth, monthColumns, monthLabel, monthText } from '../lib/donorImpact.js'
 import { formatQuantity, useFoodUnits } from '../lib/food.js'
 import { historyStatusLabel, outcomePath } from '../lib/foodHistory.js'
@@ -38,6 +40,7 @@ export default function DonorImpactPage() {
 
   const amount = (value, unit) => formatQuantity(value, unit, units)
   const nothingYet = impact && impact.summary.deliveries === 0
+  const shareLines = useMemo(() => shareCardLines(impact, (value, unit) => formatQuantity(value, unit, units)), [impact, units])
 
   return (
     <DashboardPage
@@ -69,6 +72,7 @@ export default function DonorImpactPage() {
 
       {impact && !nothingYet && (
         <>
+          <ImpactShareCard lines={shareLines} />
           <ImpactPile summary={impact.summary} recent={impact.recent} />
           <MilestoneStickers summary={impact.summary} totals={impact.totals} />
           <div className="mt-8 grid items-start gap-6 lg:grid-cols-2">

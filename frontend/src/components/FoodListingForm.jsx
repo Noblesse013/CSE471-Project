@@ -19,8 +19,8 @@ const FIELDS = [
   'pickupStart', 'pickupEnd', 'eventId',
 ]
 
-function emptyValues(eventId = '') {
-  return {
+function emptyValues(eventId = '', prefill = null) {
+  const values = {
     title: '',
     description: '',
     quantity: '',
@@ -32,6 +32,14 @@ function emptyValues(eventId = '') {
     pickupStart: '',
     pickupEnd: '',
     eventId,
+  }
+  if (!prefill) return values
+  // Filled in from an event's leftovers helper (lib/leftovers.js prefillFrom); all still editable.
+  return {
+    ...values,
+    ...prefill,
+    pickupStart: prefill.pickupStart ? toDhakaInput(prefill.pickupStart) : '',
+    pickupEnd: prefill.pickupEnd ? toDhakaInput(prefill.pickupEnd) : '',
   }
 }
 
@@ -101,13 +109,13 @@ function toBody(values) {
 // With `listing` it edits that post instead: filled in, no event choice (it can't change) and no
 // duplicate check. onSubmit(body) saves and may throw an ApiError.
 export default function FoodListingForm({
-  listing = null, requiresEvent: needsEvent = false, hostEvents = null, hostEventsError = '', initialEventId = '',
+  listing = null, requiresEvent: needsEvent = false, hostEvents = null, hostEventsError = '', initialEventId = '', prefill = null,
   submitLabel = 'Post food', savingLabel = 'Posting…', onSubmit, onCancel,
 }) {
   const editing = Boolean(listing)
   const requiresEvent = needsEvent && !editing
   const { values, errors, setErrors, set, update, locate } =
-    useFormValues(() => (editing ? valuesFrom(listing) : emptyValues(initialEventId)))
+    useFormValues(() => (editing ? valuesFrom(listing) : emptyValues(initialEventId, prefill)))
   const [message, setMessage] = useState(null)
   const [saving, setSaving] = useState(false)
   const [earliest] = useState(() => toDhakaInput(new Date()))

@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/auth-context.js'
 import { BentoGrid, BigTile, Strip, Tile } from '../components/Bento.jsx'
+import CollectNowBoard from '../components/CollectNowBoard.jsx'
 import { NoteBox } from '../components/ContextCard.jsx'
 import {
   DashboardPage, FilterSelect, ListPanel, PanelEmpty, PanelNote, PRIMARY_BUTTON, Row, RowActions, RowList,
@@ -92,6 +93,9 @@ export default function MyFoodRequestsPage() {
       {error && <div className="mt-6"><NoteBox tone="red" title="Couldn't load your dashboard">{error}</NoteBox></div>}
 
       <Bento bento={bento} />
+
+      {/* Food that fits the open requests, closing soonest first, each with a Reserve box. */}
+      <CollectNowBoard requests={requests} onReserved={loadData} />
 
       {/* What needs the coordinator now, most urgent first, each with one button. */}
       <ListPanel title="To do" shown={loaded ? todos.length : null}>
