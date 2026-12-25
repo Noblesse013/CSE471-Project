@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 export default function NotFoundPage({ title = 'Page not found', message = '' }) {
   return (
     <main className="page-narrow text-center">
-      <h1 className="text-2xl font-semibold text-gray-900">{title}</h1>
+      <h1 className="page-title">{title}</h1>
       {message && <p className="mt-2 text-gray-600">{message}</p>}
       <Link to="/" className="mt-4 inline-block text-emerald-700 underline">Go to the home page</Link>
     </main>

@@ -612,7 +612,7 @@ function ContributionsPanel({ event, readOnly, onChanged }) {
                   )}
 
                   {action && action.id === contribution._id && (
-                    <form onSubmit={confirmAction} className="mt-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
+                    <form onSubmit={confirmAction} className="mt-3 card-muted p-3">
                       {action.type === 'receive' ? (
                         <div className="grid gap-3 sm:grid-cols-2">
                           {money && (

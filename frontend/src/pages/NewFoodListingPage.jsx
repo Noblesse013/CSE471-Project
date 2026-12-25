@@ -73,7 +73,7 @@ export default function NewFoodListingPage() {
   return (
     <main className="page-form">
       <Link to={`/dashboard/${user.role}`} className="link text-sm">← Dashboard</Link>
-      <h1 className="mt-2 text-2xl font-semibold text-gray-900">Share surplus food</h1>
+      <h1 className="page-title mt-2">Share surplus food</h1>
       <p className="mt-1 text-sm text-gray-600">
         {isHost
           ? 'Food left over from one of your completed events can be shared with coordinators nearby.'

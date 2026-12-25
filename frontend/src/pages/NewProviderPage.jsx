@@ -25,7 +25,7 @@ export default function NewProviderPage() {
 
   return (
     <main className="page-form">
-      <h1 className="text-2xl font-semibold text-gray-900">Create your business profile</h1>
+      <h1 className="page-title">Create your business profile</h1>
       <p className="mt-1 text-sm text-gray-600">Hosts see this when they look for vendors. You can change it any time.</p>
       <div className="card mt-6 p-6">
         <ProviderForm

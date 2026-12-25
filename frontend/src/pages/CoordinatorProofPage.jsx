@@ -90,7 +90,7 @@ export default function CoordinatorProofPage() {
     <main className="page-form">
       {back}
       <div className="mt-2 flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-semibold text-gray-900">Verification</h1>
+        <h1 className="page-title">Verification</h1>
         <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${badge.className}`}>{badge.label}</span>
       </div>
       <p className="mt-1 text-sm text-gray-600">{STATUS_TEXT[credential.status]}</p>

@@ -55,7 +55,7 @@ export default function BusinessDocumentsPage() {
     <main className="page-form">
       {back}
       <div className="mt-2 flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-semibold text-gray-900">Business documents</h1>
+        <h1 className="page-title">Business documents</h1>
         <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${status.className}`}>{status.label}</span>
       </div>
       <p className="mt-1 text-sm text-gray-600">

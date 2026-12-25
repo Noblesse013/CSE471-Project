@@ -170,7 +170,7 @@ export default function InvitationEditorPage() {
   return (
     <main className="page">
       {backLink}
-      <h1 className="mt-2 text-2xl font-semibold text-gray-900">{event.invitation ? 'Edit the invitation' : 'Create the invitation'}</h1>
+      <h1 className="page-title mt-2">{event.invitation ? 'Edit the invitation' : 'Create the invitation'}</h1>
       <p className="mt-1 text-sm text-gray-600">Guests open it from a link you share. They can reply without an account until the deadline.</p>
 
       <div className="mt-6 grid gap-8 lg:grid-cols-2">

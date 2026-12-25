@@ -13,10 +13,10 @@ export const EVENT_TYPE_LABELS = Object.fromEntries(EVENT_TYPES.map((t) => [t.va
 export const DIVISIONS = ['Dhaka', 'Chattogram', 'Rajshahi', 'Khulna', 'Barishal', 'Sylhet', 'Rangpur', 'Mymensingh']
 
 export const STATUS_STYLES = {
-  draft: { label: 'Draft', className: 'bg-gray-100 text-gray-700' },
-  published: { label: 'Published', className: 'bg-emerald-100 text-emerald-800' },
-  completed: { label: 'Completed', className: 'bg-blue-100 text-blue-800' },
-  cancelled: { label: 'Cancelled', className: 'bg-red-100 text-red-700' },
+  draft: { label: 'Draft', className: 'bg-paper text-ink' },
+  published: { label: 'Published', className: 'bg-leaf-light text-ink' },
+  completed: { label: 'Completed', className: 'bg-turquoise-light text-ink' },
+  cancelled: { label: 'Cancelled', className: 'bg-red-100 text-red-800' },
 }
 
 // Completed and cancelled events can't be edited or deleted.

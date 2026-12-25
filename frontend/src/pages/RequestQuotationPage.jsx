@@ -17,7 +17,7 @@ const STYLES = {
   // UI STYLE: the green "← Back" link.
   back: 'text-sm text-emerald-700 hover:underline',
   // UI STYLE: page heading font and size, and the grey intro line.
-  title: 'mt-2 text-2xl font-semibold text-gray-900',
+  title: 'page-title mt-2',
   intro: 'mt-1 text-sm text-gray-600',
   // UI STYLE: the white form card.
   card: 'card mt-6 space-y-4 p-6',

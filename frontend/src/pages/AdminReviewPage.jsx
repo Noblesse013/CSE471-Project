@@ -208,7 +208,7 @@ export default function AdminReviewPage() {
       {back}
       <header className="mt-2 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-gray-900">{name}</h1>
+          <h1 className="page-title">{name}</h1>
           <p className="text-sm text-gray-600">
             {kind === 'vendor'
               ? `Vendor · ${CATEGORY_LABELS[review.provider.category] || review.provider.category}`

@@ -13,7 +13,7 @@ const STYLES = {
   // UI STYLE: page width and padding.
   page: 'mx-auto max-w-5xl px-4 py-10',
   // UI STYLE: page heading font and size, and the grey intro line.
-  title: 'text-2xl font-semibold text-gray-900',
+  title: 'page-title',
   intro: 'mt-1 text-sm text-gray-600',
   // UI STYLE: green success notice and red action error.
   notice: 'alert alert-success mt-4',

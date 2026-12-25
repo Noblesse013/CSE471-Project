@@ -47,7 +47,7 @@ export default function EditFoodListingPage() {
   return (
     <main className="page-form">
       {back}
-      <h1 className="mt-2 text-2xl font-semibold text-gray-900">Edit food post</h1>
+      <h1 className="page-title mt-2">Edit food post</h1>
       <p className="mt-1 text-sm text-gray-600">All times are Dhaka time (BST).</p>
       {canEdit ? (
         <div className="card mt-6 p-6">

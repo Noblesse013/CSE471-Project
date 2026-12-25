@@ -50,7 +50,7 @@ export default function MyPackagesPage() {
     <main className="page-narrow">
       {back}
       <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold text-gray-900">My packages</h1>
+        <h1 className="page-title">My packages</h1>
         <Link to="/vendor/packages/new" className="btn btn-primary">
           New package
         </Link>
@@ -69,7 +69,7 @@ export default function MyPackagesPage() {
       ) : (
         <ul className="mt-6 space-y-3">
           {packages.map((pkg) => (
-            <li key={pkg._id} className={`rounded-xl border bg-white p-5 shadow-sm ${pkg.isActive ? 'border-gray-200' : 'border-gray-200 opacity-75'}`}>
+            <li key={pkg._id} className={`card p-5 ${pkg.isActive ? 'border-gray-200' : 'border-gray-200 opacity-75'}`}>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h2 className="font-semibold text-gray-900">{pkg.name}</h2>

@@ -30,20 +30,33 @@ export function Notice({ children, tone = 'success' }) {
   return <Toast tone={tone} onClose={close}>{children}</Toast>
 }
 
-// tiles: [{ key, label, value, hint, tone }]. A value of null shows "–" (still loading).
+// tiles: [{ key, label, value, hint, tone }]. A value of null shows a grey shape (still loading).
 export function StatTiles({ tiles }) {
   return (
-    <dl className="stagger mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
-      {tiles.map((tile) => (
-        <div key={tile.key} className="card px-5 py-4">
-          <dt className="text-sm font-medium text-gray-600">{tile.label}</dt>
-          <dd className={`mt-1 font-serif text-3xl font-bold ${tile.tone || 'text-ink'}`}>
-            {tile.value == null ? <Skeleton className="my-1.5 h-7 w-16" /> : <AnimatedNumber value={tile.value} />}
-          </dd>
-          {tile.hint && <dd className="text-xs text-gray-500">{tile.hint}</dd>}
-        </div>
-      ))}
+    <dl className="slap-in tilt mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
+      {tiles.map((tile, index) => <CountTile key={tile.key} {...tile} index={index} />)}
     </dl>
+  )
+}
+
+// One count on a bright sticker; the colours take turns along a row (`index`). A red or amber
+// `tone` with a number above zero means "needs a look": that tile turns white with a red outline
+// and a Check tag instead, so a warning is never lost among the colours.
+const TILE_COLOURS = ['tile-turquoise', 'tile-marigold', 'tile-leaf', 'tile-blush']
+
+export function CountTile({ label, value, hint, tone = '', index = 0 }) {
+  const alert = /red|amber/.test(tone) && value != null && value !== 0 && value !== '0'
+  return (
+    <div className={`card px-5 py-4 ${alert ? 'border-red-700' : TILE_COLOURS[index % TILE_COLOURS.length]}`}>
+      <dt className="flex items-start justify-between gap-2 text-sm leading-snug font-bold text-ink">
+        {label}
+        {alert && <span className="shrink-0 rounded-full bg-red-700 px-2 py-0.5 font-display text-[10px] text-white">Check</span>}
+      </dt>
+      <dd className={`mt-1.5 font-display text-3xl leading-none ${alert ? tone : 'text-ink'}`}>
+        {value == null ? <Skeleton className="my-0.5 h-7 w-16 opacity-60" /> : <AnimatedNumber value={value} />}
+      </dd>
+      {hint && <dd className="mt-1.5 text-xs leading-snug font-medium text-ink">{hint}</dd>}
+    </div>
   )
 }
 
@@ -51,9 +64,9 @@ export function StatTiles({ tiles }) {
 export function ListPanel({ title, shown, controls, children }) {
   return (
     <section className="card mt-8 overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200/80 px-5 py-4 sm:px-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-ink bg-butter px-5 py-4 sm:px-6">
         <h2 className="section-title">
-          {title} {shown != null && <span className="ml-1 font-sans text-sm font-normal text-gray-500">{shown} shown</span>}
+          {title} {shown != null && <span className="ml-1 font-sans text-sm font-semibold text-gray-700">{shown} shown</span>}
         </h2>
         {controls && <div className="flex flex-wrap items-center gap-3">{controls}</div>}
       </div>

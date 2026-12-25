@@ -52,7 +52,7 @@ export default function EditEventPage() {
   return (
     <main className="page-form">
       {back}
-      <h1 className="mt-2 text-2xl font-semibold text-gray-900">Edit event</h1>
+      <h1 className="page-title mt-2">Edit event</h1>
       <div className="card mt-6 p-6">
         <EventForm
           initialValues={eventFormValues(event)}

@@ -59,12 +59,12 @@ export function Countdown({ to, light = false }) {
         <div
           key={label}
           aria-hidden="true"
-          className={`min-w-14 rounded-xl px-2.5 py-1.5 text-center ${light ? 'bg-white/12 ring-1 ring-white/15 backdrop-blur-sm' : 'bg-sand'}`}
+          className={`min-w-14 rounded-[10px] border-2 border-ink px-2.5 py-1.5 text-center shadow-[2px_2px_0_var(--color-ink)] ${light ? 'bg-paper text-ink' : 'bg-butter text-ink'}`}
         >
-          <span key={n} className="countdown-digit block font-serif text-2xl leading-none font-bold tabular-nums">
+          <span key={n} className="countdown-digit block font-display text-2xl leading-none tabular-nums">
             {String(n).padStart(2, '0')}
           </span>
-          <span className={`text-[10px] font-semibold tracking-wider uppercase ${light ? 'text-brand-100' : 'text-gray-500'}`}>{label}</span>
+          <span className="text-[10px] font-extrabold tracking-wider text-brand-700 uppercase">{label}</span>
         </div>
       ))}
     </div>
@@ -74,9 +74,9 @@ export function Countdown({ to, light = false }) {
 // A message at the bottom of the screen, so it is seen wherever the page is scrolled to.
 // Closes on its own after `hideAfter` ms (paused while the pointer is over it), or with the ×.
 const TOAST_TONES = {
-  success: { box: 'border-green-200', icon: 'bg-green-600', mark: '✓' },
-  error: { box: 'border-red-200', icon: 'bg-red-600', mark: '!' },
-  info: { box: 'border-brand-200', icon: 'bg-brand-700', mark: 'i' },
+  success: { box: 'bg-leaf-light', icon: 'bg-leaf-dark', mark: '✓' },
+  error: { box: 'bg-red-50', icon: 'bg-red-700', mark: '!' },
+  info: { box: 'bg-butter', icon: 'bg-ink', mark: 'i' },
 }
 
 export function Toast({ children, tone = 'success', onClose, hideAfter = 7000 }) {
@@ -94,13 +94,13 @@ export function Toast({ children, tone = 'success', onClose, hideAfter = 7000 })
         role={tone === 'error' ? 'alert' : 'status'}
         onMouseEnter={() => setPaused(true)}
         onMouseLeave={() => setPaused(false)}
-        className={`toast pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-2xl border bg-white px-4 py-3.5 text-sm text-ink shadow-raised ${style.box}`}
+        className={`toast pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-[14px] border-2 border-ink px-4 py-3.5 text-sm font-semibold text-ink shadow-raised ${style.box}`}
       >
         <span aria-hidden="true" className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white ${style.icon}`}>
           {style.mark}
         </span>
         <div className="min-w-0 flex-1 pt-px">{children}</div>
-        <button type="button" onClick={onClose} aria-label="Close message" className="-m-1 rounded-full p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700">
+        <button type="button" onClick={onClose} aria-label="Close message" className="-m-1 rounded-full p-1 text-ink/60 hover:bg-ink/10 hover:text-ink">
           <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" fill="currentColor">
             <path d="M5.3 5.3a1 1 0 0 1 1.4 0L10 8.6l3.3-3.3a1 1 0 1 1 1.4 1.4L11.4 10l3.3 3.3a1 1 0 0 1-1.4 1.4L10 11.4l-3.3 3.3a1 1 0 0 1-1.4-1.4L8.6 10 5.3 6.7a1 1 0 0 1 0-1.4Z" />
           </svg>

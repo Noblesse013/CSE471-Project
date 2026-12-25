@@ -111,7 +111,7 @@ function BudgetOption({ option, currentBudget, busy, disabled, onApply }) {
   const difference = roundMoney(total - currentBudget)
   const chosen = option.status === 'applied'
   return (
-    <li className={`flex flex-col rounded-xl border bg-white p-4 ${chosen ? 'border-emerald-500 ring-1 ring-emerald-500' : 'border-brand-200/70'}`}>
+    <li className={`card flex flex-col p-4 ${chosen ? 'bg-leaf-light ring-4 ring-leaf/40' : ''}`}>
       <h3 className="font-semibold text-gray-900">{label}</h3>
       <p className="mt-1 text-2xl font-semibold text-gray-900">{formatTaka(total)}</p>
       <p className={`text-xs ${difference > 0 ? 'text-amber-700' : difference < 0 ? 'text-emerald-700' : 'text-gray-500'}`}>

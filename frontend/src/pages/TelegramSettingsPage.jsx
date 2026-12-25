@@ -271,7 +271,7 @@ function MessagesCard({ role }) {
       <p className="mt-1 text-sm text-gray-600">Once Telegram is linked and reminders are on, Utshob messages you about:</p>
       <ul className="mt-4 space-y-3">
         {messageTypesFor(role).map((message) => (
-          <li key={message.title} className="rounded-lg border border-gray-200 bg-gray-50 px-4 py-3">
+          <li key={message.title} className="card-muted px-4 py-3">
             <p className="text-sm font-semibold text-emerald-700">{message.title}</p>
             <p className="mt-1 text-sm text-gray-800">{message.text}</p>
           </li>

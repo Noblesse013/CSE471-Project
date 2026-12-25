@@ -236,7 +236,7 @@ export default function EventDetailsPage() {
             </section>
 
             <nav aria-label="On this page" className="hidden lg:block">
-              <p className="px-3 text-xs font-semibold tracking-wide text-gray-500 uppercase">On this page</p>
+              <p className="eyebrow ml-3">On this page</p>
               <ul className="mt-2 space-y-0.5 text-sm">
                 {PAGE_SECTIONS.filter((item) => !item.unlocked || !locked).map((item) => (
                   <li key={item.id}>
@@ -244,12 +244,12 @@ export default function EventDetailsPage() {
                       href={`#${item.id}`}
                       aria-current={activeSection === item.id ? 'location' : undefined}
                       className={`relative block rounded-lg px-3 py-1.5 transition-colors ${
-                        activeSection === item.id ? 'bg-brand-50 font-semibold text-brand-800' : 'text-gray-700 hover:bg-sand hover:text-ink'
+                        activeSection === item.id ? 'bg-butter font-bold text-ink' : 'font-medium text-gray-700 hover:bg-sand hover:text-ink'
                       }`}
                     >
                       <span
                         aria-hidden="true"
-                        className={`absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-full bg-brand-600 transition-opacity ${activeSection === item.id ? 'opacity-100' : 'opacity-0'}`}
+                        className={`absolute top-1.5 bottom-1.5 left-0 w-1 rounded-full bg-brand-500 transition-opacity ${activeSection === item.id ? 'opacity-100' : 'opacity-0'}`}
                       />
                       {item.label}
                     </a>
@@ -288,9 +288,9 @@ function Detail({ label, children }) {
 // The four tiles under it are the legend and the numbers; pointing at a tile or a part of the bar
 // lights up the other.
 const REPLY_PARTS = [
-  { key: 'attending', label: 'Coming', colour: '#b45309' },
-  { key: 'maybe', label: 'Maybe', colour: '#e0a100' },
-  { key: 'declined', label: 'Not coming', colour: '#2f6db5' },
+  { key: 'attending', label: 'Coming', colour: '#c0105e' },
+  { key: 'maybe', label: 'Maybe', colour: '#f09a00' },
+  { key: 'declined', label: 'Not coming', colour: '#009a97' },
   { key: 'awaitingReply', label: 'No reply yet', colour: null },
 ]
 
@@ -305,7 +305,7 @@ function RepliesBreakdown({ rsvp }) {
       <div
         role="img"
         aria-label={REPLY_PARTS.map((part) => `${part.label} ${rsvp[part.key] || 0}`).join(', ')}
-        className="flex h-3 gap-[2px] overflow-hidden rounded-[4px] bg-[#ece4da]"
+        className="flex h-4 gap-[2px] overflow-hidden rounded-[6px] border-2 border-ink bg-sand"
       >
         {replied.map((part) => (
           <span
@@ -323,15 +323,15 @@ function RepliesBreakdown({ rsvp }) {
             key={part.key}
             onMouseEnter={() => setActive(part.key)}
             className={`rounded-xl px-3 py-2.5 transition-[background-color,box-shadow] duration-150 ${
-              active === part.key ? 'bg-white shadow-card ring-1 ring-brand-200' : 'bg-sand/60'
+              active === part.key ? 'bg-butter shadow-[2px_2px_0_var(--color-ink)] ring-2 ring-ink' : 'bg-sand/70'
             }`}
           >
-            <p className="font-serif text-2xl font-bold text-ink"><AnimatedNumber value={rsvp[part.key] || 0} /></p>
+            <p className="font-display text-2xl text-ink"><AnimatedNumber value={rsvp[part.key] || 0} /></p>
             <p className="flex items-center gap-1.5 text-xs text-gray-600">
               <span
                 aria-hidden="true"
                 className="h-2 w-2 shrink-0 rounded-full"
-                style={part.colour ? { backgroundColor: part.colour } : { backgroundColor: '#ece4da', boxShadow: 'inset 0 0 0 1px #c9bfb4' }}
+                style={part.colour ? { backgroundColor: part.colour } : { backgroundColor: '#f8ecd3', boxShadow: 'inset 0 0 0 1.5px #3a144e' }}
               />
               {part.label}
               <span className="ml-auto tabular-nums text-gray-500">{share(rsvp[part.key] || 0)}%</span>

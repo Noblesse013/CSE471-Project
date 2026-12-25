@@ -97,7 +97,7 @@ export default function GuestListPage() {
   return (
     <main className="page">
       <Link to={`/events/${id}`} className="link text-sm">← Back to the event</Link>
-      <h1 className="mt-2 text-2xl font-semibold text-gray-900">Guest list</h1>
+      <h1 className="page-title mt-2">Guest list</h1>
       {event && <p className="mt-1 text-gray-600">{event.title}</p>}
 
       <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4" aria-live="polite">

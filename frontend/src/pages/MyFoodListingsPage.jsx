@@ -232,7 +232,7 @@ function PostCard({ post, units, now, deleting, rowError, onDelete }) {
   const left = new Date(post.pickupEnd) - now
   const endingSoon = ['open', 'partially_reserved'].includes(post.status) && left > 0 && left <= PICKUP_SOON_MS
   return (
-    <li className={`rounded-xl border bg-white p-4 ${endingSoon ? 'border-amber-300' : 'border-gray-200'}`}>
+    <li className={`card p-4 ${endingSoon ? 'border-amber-300' : 'border-gray-200'}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="text-lg font-semibold text-gray-900">

@@ -60,7 +60,7 @@ function NumbersTable({ caption, columns, rows }) {
 function ChartCard({ title, subtitle, children, className = '' }) {
   const id = useId()
   return (
-    <section aria-labelledby={id} className={`rounded-xl border border-gray-200 bg-white p-5 shadow-sm ${className}`}>
+    <section aria-labelledby={id} className={`card p-5 ${className}`}>
       <h3 id={id} className="font-semibold text-gray-900">{title}</h3>
       {subtitle && <p className="text-xs text-gray-500">{subtitle}</p>}
       <div className="mt-4">{children}</div>

@@ -148,7 +148,7 @@ export default function MyEventsPage() {
         {events && events.length > 0 && shown.length === 0 && <PanelNote>No events here.</PanelNote>}
 
         {shown.length > 0 && (
-          <ul className="stagger divide-y divide-gray-100">
+          <ul className="stagger divide-y-2 divide-dashed divide-ink/15">
             {shown.map((event) => <EventCard key={event._id} event={event} />)}
           </ul>
         )}
@@ -170,7 +170,7 @@ function NextEvent({ bento }) {
       title={`Next event · ${daysAway(event.eventDate) || 'soon'}`}
       action={{ to: `/events/${event._id}`, label: 'Open event' }}
     >
-      <p className="text-3xl font-bold leading-tight">{event.title}</p>
+      <p className="font-display text-3xl leading-tight [text-shadow:3px_3px_0_var(--color-ink)]">{event.title}</p>
       <p className="mt-1 text-sm text-brand-50">
         {dayWord(event.eventDate)}, {clock(event.eventDate)} · {event.venue}
       </p>
@@ -189,15 +189,15 @@ function EventCard({ event }) {
   const rsvp = event.rsvpSummary || {}
   const showReplies = event.when === 'upcoming' && event.status === 'published'
   return (
-    <li className="flex gap-4 px-5 py-5 transition-colors hover:bg-sand/40 sm:px-6">
-      <div aria-hidden="true" className="flex h-16 w-14 shrink-0 flex-col items-center justify-center rounded-2xl bg-brand-50 text-brand-900 ring-1 ring-brand-100">
-        <span className="text-[11px] font-semibold tracking-wide uppercase">{formatDhaka(event.eventDate, { month: 'short' })}</span>
-        <span className="font-serif text-2xl leading-none font-bold">{formatDhaka(event.eventDate, { day: 'numeric' })}</span>
+    <li className="flex gap-4 px-5 py-5 transition-colors hover:bg-butter/40 sm:px-6">
+      <div aria-hidden="true" className="flex h-16 w-14 shrink-0 -rotate-2 flex-col items-center justify-center rounded-[10px] border-2 border-ink bg-marigold text-ink shadow-[2px_2px_0_var(--color-ink)]">
+        <span className="text-[11px] font-extrabold tracking-wide uppercase">{formatDhaka(event.eventDate, { month: 'short' })}</span>
+        <span className="font-display text-2xl leading-none">{formatDhaka(event.eventDate, { day: 'numeric' })}</span>
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h3 className="text-base font-semibold text-ink sm:text-lg">
-            <Link to={`/events/${event._id}`} className="hover:text-brand-800">{event.title}</Link>
+            <Link to={`/events/${event._id}`} className="hover:text-brand-700">{event.title}</Link>
           </h3>
           <StatusBadge status={event.status} />
         </div>

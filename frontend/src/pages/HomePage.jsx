@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/auth-context.js'
+import { Bunting, Ticker } from '../components/Festive.jsx'
 import { vendorSearchPath } from '../lib/vendorBrowse.js'
 import './HomePage.css'
 
@@ -11,7 +12,14 @@ import './HomePage.css'
 // reaches an orphanage sit on a ring; scrolling moves along the ring.
 // On phones the steps are a simple list.
 
-const INK = '#2b211c' // warm dark brown, used instead of pure black
+const INK = '#3a144e' // the theme's deep plum (--color-ink), used instead of pure black
+
+// The words on the band under the hero.
+const TICKER = ['Weddings', 'Gaye Holud', 'Birthdays', 'Iftar Mahfil', 'Checked vendors', 'Pitha Utsob', 'Leftover food to orphanages', 'Anniversaries']
+
+// Accent colours the cards take in turn.
+const STICKERS = ['bg-turquoise', 'bg-marigold', 'bg-blush', 'bg-leaf-light']
+const BARS = ['bg-brand-700', 'bg-turquoise-dark', 'bg-leaf-dark', 'bg-ink']
 
 
 // The six steps on the ring. "short" is the name on the ring; "facts" are the small chips under the text.
@@ -154,20 +162,23 @@ function Reveal({ as: Element = 'section', className = '', children, ...rest }) 
 function IntroText({ onStart }) {
   return (
     <div>
-      <p className="text-xs font-bold tracking-[0.25em] text-[#b45309]">EVERY CELEBRATION, SHARED</p>
-      <h1 className="mt-4 font-serif text-4xl font-bold leading-[1.1] text-[#2b211c] sm:text-5xl lg:text-6xl">
-        Celebrate together.<br />Waste nothing.
+      <p className="eyebrow">Every celebration, shared</p>
+      <h1 className="mt-5 font-display text-4xl leading-[1.02] text-ink [text-shadow:4px_4px_0_var(--color-marigold)] sm:text-5xl lg:text-6xl">
+        Celebrate together.
       </h1>
-      <p className="mt-5 max-w-md text-[#5c4d44]">
+      <p className="mt-4 inline-block -rotate-2 rounded-[6px] border-2 border-ink bg-brand-700 px-4 py-1.5 font-display text-2xl text-white shadow-[4px_4px_0_var(--color-ink)] sm:text-3xl">
+        Waste nothing.
+      </p>
+      <p className="mt-6 max-w-md text-base font-medium text-gray-700">
         Plan your event, book a caterer you can trust, and when there's extra food,
         send it to an orphanage nearby. One place for all of it.
       </p>
       <div className="mt-8 flex flex-wrap items-center gap-5">
-        <Link to="/register" className="rounded-full bg-[#2b211c] px-7 py-3.5 text-sm font-semibold text-[#fffdf9] shadow-[0_14px_30px_-10px_rgba(43,33,28,0.6)] transition-colors motion-safe:transition motion-safe:hover:-translate-y-0.5 hover:bg-black">
+        <Link to="/register" className="btn btn-accent btn-lg">
           Get started
         </Link>
         {onStart && (
-          <button type="button" onClick={onStart} className="text-sm font-semibold text-[#2b211c] underline-offset-4 hover:underline">
+          <button type="button" onClick={onStart} className="link text-sm">
             See where extra food goes ↓
           </button>
         )}
@@ -179,12 +190,12 @@ function IntroText({ onStart }) {
 function StepText({ step, headingLevel: Heading = 'h2' }) {
   return (
     <div>
-      <p className="text-xs font-bold tracking-[0.25em] text-[#b45309]">{step.label}</p>
-      <Heading className="mt-4 font-serif text-4xl font-bold leading-[1.1] text-[#2b211c] lg:text-5xl">{step.title}</Heading>
-      <p className="mt-5 max-w-md text-[#5c4d44]">{step.text}</p>
+      <p className="eyebrow">{step.label}</p>
+      <Heading className="mt-5 font-display text-4xl leading-[1.05] text-ink [text-shadow:3px_3px_0_var(--color-marigold)] lg:text-5xl">{step.title}</Heading>
+      <p className="mt-5 max-w-md text-base font-medium text-gray-700">{step.text}</p>
       <ul className="mt-6 flex max-w-md flex-wrap gap-2">
-        {step.facts.map((fact) => (
-          <li key={fact} className="rounded-full border border-[#2b211c]/15 bg-[#f3ece2] px-3 py-1 text-xs font-semibold text-[#2b211c]">{fact}</li>
+        {step.facts.map((fact, i) => (
+          <li key={fact} className={`rounded-[8px] border-2 border-ink px-3 py-1 text-xs font-bold text-ink shadow-[2px_2px_0_var(--color-ink)] ${STICKERS[i % STICKERS.length]}`}>{fact}</li>
         ))}
       </ul>
     </div>
@@ -199,13 +210,13 @@ function RingCenter({ active }) {
       <div key={active} className="home-fade">
         {active === 0 ? (
           <>
-            <p className="font-serif text-6xl font-bold">6</p>
-            <p className="mt-1 text-sm tracking-[0.2em] text-[#f5ede1]/70">STEPS</p>
+            <p className="font-display text-7xl text-marigold [text-shadow:4px_4px_0_var(--color-brand-700)]">6</p>
+            <p className="mt-2 font-display text-sm tracking-[0.2em] text-[#f5ede1]/80">STEPS</p>
           </>
         ) : (
           <>
-            <p className="font-serif text-7xl font-bold">{active}</p>
-            <p className="mt-1 text-sm font-semibold tracking-[0.2em] text-[#f5ede1]/80">{step.short.toUpperCase()}</p>
+            <p className="font-display text-8xl text-marigold [text-shadow:5px_5px_0_var(--color-brand-700)]">{active}</p>
+            <p className="mt-2 font-display text-sm tracking-[0.2em] text-[#f5ede1]">{step.short.toUpperCase()}</p>
           </>
         )}
       </div>
@@ -225,9 +236,9 @@ function StepRing({ active, onPick }) {
     <div className="relative mx-auto aspect-square w-full max-w-[520px]">
       {/* The ring, and the part of it already travelled */}
       <svg className="absolute inset-0 h-full w-full -rotate-90" viewBox="0 0 100 100" aria-hidden="true">
-        <circle cx="50" cy="50" r={RING} fill="none" stroke="#f5ede1" strokeOpacity="0.18" strokeWidth="0.6" />
+        <circle cx="50" cy="50" r={RING} fill="none" stroke="#f5ede1" strokeOpacity="0.25" strokeWidth="0.8" strokeDasharray="1.4 1.6" />
         <circle
-          cx="50" cy="50" r={RING} fill="none" stroke="#f5ede1" strokeWidth="0.8" strokeLinecap="round"
+          cx="50" cy="50" r={RING} fill="none" stroke="#ffa812" strokeWidth="1.6" strokeLinecap="round"
           strokeDasharray={CIRCUMFERENCE}
           strokeDashoffset={CIRCUMFERENCE * (1 - fill)}
           className="home-ring-fill"
@@ -248,15 +259,15 @@ function StepRing({ active, onPick }) {
                 type="button"
                 onClick={() => onPick(n)}
                 aria-current={state === 'current' ? 'step' : undefined}
-                className={`flex items-center gap-1.5 rounded-full py-1 pl-1 pr-3 text-xs font-semibold shadow-lg transition-colors duration-300 motion-safe:transition ${
+                className={`flex items-center gap-1.5 rounded-full border-2 py-0.5 pl-0.5 pr-3 text-xs font-bold transition-colors duration-300 motion-safe:transition ${
                   state === 'current'
-                    ? 'motion-safe:scale-110 bg-[#f5ede1] text-[#2b211c]'
+                    ? 'motion-safe:scale-110 border-ink bg-marigold text-ink shadow-[3px_3px_0_var(--color-brand-700)]'
                     : state === 'done'
-                      ? 'bg-[#4a3a31] text-[#f5ede1]'
-                      : 'bg-[#2b211c] text-[#f5ede1]/60 ring-1 ring-[#f5ede1]/20 hover:text-[#f5ede1]'
+                      ? 'border-[#f5ede1]/40 bg-brand-700 text-white'
+                      : 'border-[#f5ede1]/25 bg-ink text-[#f5ede1]/70 hover:text-[#f5ede1]'
                 }`}
               >
-                <span className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] ${state === 'current' ? 'bg-[#b45309] text-white' : 'bg-[#f5ede1]/15'}`}>
+                <span className={`flex h-6 w-6 items-center justify-center rounded-full font-display text-[11px] ${state === 'current' ? 'bg-ink text-marigold' : 'bg-[#f5ede1]/15'}`}>
                   {state === 'done' ? '✓' : n}
                 </span>
                 {s.short}
@@ -313,13 +324,14 @@ function ScrollStory() {
   return (
     // The tall section gives the scroll room; the card inside stays pinned.
     <section ref={sectionRef} style={{ height: `${STOPS * 70 + 30}vh` }} className="relative" aria-label="Where extra food goes">
-      <div className="sticky top-20 flex h-[calc(100vh-6rem)] max-h-[780px] min-h-[520px] flex-col overflow-hidden rounded-[2rem] bg-[#fffdf9] shadow-[0_30px_80px_-30px_rgba(43,33,28,0.35)]">
+      <div className="sticky top-20 flex h-[calc(100vh-6rem)] max-h-[780px] min-h-[520px] flex-col overflow-hidden rounded-[22px] border-2 border-ink bg-paper shadow-raised">
+        <Bunting count={34} className="absolute inset-x-0 top-0 z-20" />
         {/* The dark curved shape on the right */}
         <svg className="pointer-events-none absolute right-0 top-0 h-full w-[55%]" viewBox="0 0 500 600" preserveAspectRatio="none" aria-hidden="true">
           <path d="M500 0 V600 H70 C20 520 50 440 100 390 C160 330 110 250 140 175 C170 100 250 85 295 55 C335 28 355 0 420 0 Z" fill={INK} />
         </svg>
 
-        <div className="relative z-10 grid flex-1 grid-cols-2 items-center gap-8 px-10 pb-8">
+        <div className="relative z-10 grid flex-1 grid-cols-2 items-center gap-8 px-10 pt-10 pb-8">
           {/* Words on the left change with the step */}
           <div key={active} className="home-fade" aria-live="polite">
             {active === 0 ? <IntroText onStart={() => goTo(1)} /> : <StepText step={STEPS[active - 1]} />}
@@ -329,7 +341,7 @@ function ScrollStory() {
           <StepRing active={active} onPick={goTo} />
         </div>
 
-        <p className="relative z-10 px-10 pb-5 text-xs text-[#7a6a5f]">
+        <p className="relative z-10 px-10 pb-5 text-xs font-bold text-gray-500">
           {active === 0 ? 'Scroll to follow the food, step by step' : `Step ${active} of ${STEPS.length}`}
         </p>
       </div>
@@ -341,14 +353,15 @@ function ScrollStory() {
 function MobileStory() {
   return (
     <div className="space-y-6">
-      <section className="overflow-hidden rounded-[2rem] bg-[#fffdf9] shadow-[0_30px_80px_-30px_rgba(43,33,28,0.35)]">
-        <div className="px-6 py-10">
+      <section className="relative overflow-hidden rounded-[18px] border-2 border-ink bg-paper shadow-raised">
+        <Bunting count={14} className="absolute inset-x-0 top-0" />
+        <div className="px-6 pt-14 pb-10">
           <IntroText />
         </div>
       </section>
       <ol aria-label="Where extra food goes" className="space-y-4">
         {STEPS.map((s) => (
-          <Reveal as="li" key={s.short} className="rounded-3xl bg-[#fffdf9] p-6 shadow-sm">
+          <Reveal as="li" key={s.short} className="card p-6">
             <StepText step={s} headingLevel="h3" />
           </Reveal>
         ))}
@@ -378,13 +391,13 @@ function InviteSearch() {
   }
 
   return (
-    <Reveal aria-labelledby="invite-title" className="home-alpona rounded-[2rem] p-3 sm:p-4">
-      <div className="rounded-[1.6rem] bg-[#fffdf9] px-6 py-12 text-center sm:px-12">
-        <p className="text-xs font-bold tracking-[0.25em] text-[#b45309]">YOU'RE INVITED</p>
-        <h2 id="invite-title" className="mx-auto mt-4 max-w-2xl font-serif text-3xl font-bold leading-tight text-[#2b211c] sm:text-4xl">
+    <Reveal aria-labelledby="invite-title" className="festive-panel rounded-[22px] border-2 border-ink p-4 shadow-raised sm:p-6">
+      <div className="taped rounded-[16px] border-2 border-ink bg-paper px-6 py-12 text-center sm:px-12">
+        <p className="eyebrow">You're invited</p>
+        <h2 id="invite-title" className="mx-auto mt-5 max-w-2xl font-display text-3xl leading-tight text-ink [text-shadow:3px_3px_0_var(--color-marigold)] sm:text-4xl">
           Your next celebration can feed someone else too.
         </h2>
-        <p className="mx-auto mt-3 max-w-xl text-[#5c4d44]">Find a vendor for your event, then share what's left with people nearby.</p>
+        <p className="mx-auto mt-3 max-w-xl font-medium text-gray-700">Find a vendor for your event, then share what's left with people nearby.</p>
         <form onSubmit={search} noValidate className="mx-auto mt-8 flex max-w-2xl flex-col gap-3 sm:flex-row">
           <label htmlFor="home-search" className="sr-only">What are you looking for?</label>
           <input
@@ -396,20 +409,20 @@ function InviteSearch() {
             placeholder="Venue, caterer or area…"
             aria-invalid={Boolean(error)}
             aria-describedby={error ? 'home-search-error' : undefined}
-            className="h-14 w-full rounded-full sm:flex-1 border border-[#2b211c]/20 bg-white px-6 text-[#2b211c] placeholder:text-[#7a6a5f] focus:border-[#b45309] focus:outline-none focus:ring-2 focus:ring-[#b45309]/30"
+            className="input h-14 text-base sm:flex-1"
           />
-          <button type="submit" className="h-14 rounded-full bg-[#2b211c] px-8 text-sm font-semibold text-[#fffdf9] transition-colors hover:bg-black">
+          <button type="submit" className="btn btn-dark h-14 px-8">
             Search
           </button>
         </form>
         {error && <p id="home-search-error" role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
         <div className="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-3 text-sm">
           {!user && (
-            <Link to="/register" className="rounded-full bg-[#b45309] px-7 py-3.5 font-semibold text-white transition-colors motion-safe:transition motion-safe:hover:-translate-y-0.5 hover:bg-[#92400e]">
+            <Link to="/register" className="btn btn-primary btn-lg">
               Create your account
             </Link>
           )}
-          <Link to="/vendors" className="font-semibold text-[#2b211c] underline decoration-[#b45309] decoration-2 underline-offset-4">
+          <Link to="/vendors" className="link">
             Browse every vendor
           </Link>
         </div>
@@ -421,14 +434,14 @@ function InviteSearch() {
 function HowItWorks() {
   return (
     <Reveal aria-labelledby="how-title" className="py-20">
-      <p className="text-center text-xs font-bold tracking-[0.25em] text-[#b45309]">HOW IT WORKS</p>
-      <h2 id="how-title" className="mt-3 text-center font-serif text-3xl font-bold text-[#2b211c] sm:text-4xl">Three steps, one celebration</h2>
-      <ol className="mt-10 grid gap-5 md:grid-cols-3">
+      <p className="text-center"><span className="eyebrow">How it works</span></p>
+      <h2 id="how-title" className="mt-4 text-center font-display text-4xl text-brand-600 [text-shadow:3px_3px_0_var(--color-turquoise)] sm:text-5xl">Three steps, one celebration</h2>
+      <ol className="tilt mt-12 grid gap-7 md:grid-cols-3">
         {HOW.map((step, i) => (
-          <li key={step.word} className={`rounded-[1.75rem] p-7 ${i === 1 ? 'bg-[#2b211c] text-[#f5ede1]' : 'bg-[#fffdf9] text-[#2b211c]'}`}>
-            <span className={`font-serif text-5xl font-bold ${i === 1 ? 'text-[#f5c48a]' : 'text-[#b45309]'}`}>{i + 1}</span>
-            <h3 className="mt-3 font-serif text-3xl font-bold">{step.word}</h3>
-            <p className={`mt-2 ${i === 1 ? 'text-[#f5ede1]/85' : 'text-[#5c4d44]'}`}>{step.text}</p>
+          <li key={step.word} className={`taped rounded-[16px] border-2 border-ink p-7 text-ink shadow-raised ${STICKERS[i]}`}>
+            <span className="font-display text-6xl text-paper [text-shadow:3px_3px_0_var(--color-ink)] [-webkit-text-stroke:2px_var(--color-ink)]">{i + 1}</span>
+            <h3 className="mt-3 font-display text-3xl">{step.word}</h3>
+            <p className="mt-2 font-semibold">{step.text}</p>
           </li>
         ))}
       </ol>
@@ -439,16 +452,16 @@ function HowItWorks() {
 function Faq() {
   return (
     <Reveal aria-labelledby="faq-title" className="mx-auto max-w-3xl pb-20">
-      <p className="text-center text-xs font-bold tracking-[0.25em] text-[#b45309]">QUESTIONS</p>
-      <h2 id="faq-title" className="mt-3 text-center font-serif text-3xl font-bold text-[#2b211c] sm:text-4xl">Before you start</h2>
-      <div className="mt-8 space-y-3">
-        {FAQ.map((item) => (
-          <details key={item.q} className="home-faq group rounded-2xl bg-[#fffdf9] px-6 py-1 shadow-sm">
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 font-semibold text-[#2b211c]">
+      <p className="text-center"><span className="eyebrow">Questions</span></p>
+      <h2 id="faq-title" className="mt-4 text-center font-display text-4xl text-leaf [text-shadow:3px_3px_0_var(--color-marigold)] sm:text-5xl">Before you start</h2>
+      <div className="mt-10 space-y-4">
+        {FAQ.map((item, i) => (
+          <details key={item.q} className="home-faq group card overflow-hidden">
+            <summary className={`flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-4 font-bold text-white ${BARS[i % BARS.length]}`}>
               {item.q}
-              <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#f3ece2] text-lg leading-none transition-transform group-open:rotate-45">+</span>
+              <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-ink bg-marigold font-display text-lg leading-none text-ink transition-transform group-open:rotate-45">+</span>
             </summary>
-            <p className="pb-5 text-[#5c4d44]">{item.a}</p>
+            <p className="border-t-2 border-ink px-5 py-4 font-medium text-gray-700">{item.a}</p>
           </details>
         ))}
       </div>
@@ -460,14 +473,14 @@ function Faq() {
 function WayRow({ way, flip }) {
   return (
     <Reveal as="article" className={`grid items-center gap-8 md:grid-cols-2 ${flip ? 'md:[&>*:first-child]:order-2' : ''}`}>
-      <div className="home-photo aspect-[4/3] rounded-[1.75rem]">
+      <div className={`home-photo taped aspect-[4/3] rounded-[16px] border-2 border-ink shadow-raised ${flip ? 'rotate-1' : '-rotate-1'}`}>
         <img src={way.photo} alt={way.alt} loading="lazy" className="h-full w-full object-cover" />
       </div>
       <div className="md:px-6">
-        <p className="text-xs font-bold tracking-[0.25em] text-[#b45309]">{way.label}</p>
-        <h3 className="mt-3 font-serif text-3xl font-bold text-[#2b211c]">{way.title}</h3>
-        <p className="mt-3 text-[#5c4d44]">{way.text}</p>
-        <Link to="/register" className="mt-5 inline-block text-sm font-semibold text-[#2b211c] underline decoration-[#b45309] decoration-2 underline-offset-4 hover:decoration-[#2b211c]">
+        <p className="eyebrow">{way.label}</p>
+        <h3 className="mt-4 font-display text-3xl text-ink [text-shadow:3px_3px_0_var(--color-marigold)]">{way.title}</h3>
+        <p className="mt-3 font-medium text-gray-700">{way.text}</p>
+        <Link to="/register" className="btn btn-secondary mt-5">
           {way.link} →
         </Link>
       </div>
@@ -477,11 +490,15 @@ function WayRow({ way, flip }) {
 
 export default function HomePage() {
   return (
-    <div className="min-h-[calc(100vh-4rem)] bg-[#f3ece2] px-3 py-4 text-[#2b211c] sm:px-6">
+    <div className="min-h-[calc(100vh-4rem)] px-3 py-4 text-ink sm:px-6">
       <div className="mx-auto max-w-6xl">
         <div className="hidden md:block"><ScrollStory /></div>
         <div className="md:hidden"><MobileStory /></div>
+      </div>
 
+      <Ticker items={TICKER} className="-mx-3 my-12 sm:-mx-6" />
+
+      <div className="mx-auto max-w-6xl">
         <main>
           <HowItWorks />
 
@@ -494,7 +511,7 @@ export default function HomePage() {
           <InviteSearch />
         </main>
 
-        <footer className="flex flex-col gap-2 py-8 text-xs text-[#7a6a5f] sm:flex-row sm:items-center sm:justify-between">
+        <footer className="mt-12 flex flex-col gap-2 border-t-2 border-dashed border-ink/25 py-8 text-xs font-semibold text-gray-600 sm:flex-row sm:items-center sm:justify-between">
           <span>Utshob · CSE471 Group 08</span>
           <span>
             Photos on{' '}

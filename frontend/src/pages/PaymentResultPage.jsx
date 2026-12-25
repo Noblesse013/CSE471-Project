@@ -57,7 +57,7 @@ export default function PaymentResultPage({ result }) {
   if (!user) {
     return (
       <main className="page-form">
-        <h1 className="text-2xl font-semibold text-gray-900">Payment</h1>
+        <h1 className="page-title">Payment</h1>
         <p className="mt-3 text-gray-700">
           <Link to="/login" className="link">Log in</Link> to see how your payment went.
         </p>
@@ -70,7 +70,7 @@ export default function PaymentResultPage({ result }) {
   return (
     <main className="page-form">
       <section role="status" aria-live="polite" className={`rounded-xl border p-6 ${TONES[outcome.tone]}`}>
-        <h1 className="text-2xl font-semibold">{outcome.title}</h1>
+        <h1 className="page-title">{outcome.title}</h1>
         <p className="mt-2">
           {stillWaiting ? 'This is taking longer than usual. The page you paid from will show the payment once it is confirmed.' : outcome.text}
         </p>

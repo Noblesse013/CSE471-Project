@@ -5,14 +5,14 @@ import { initials, navigationFor } from '../lib/navigation.js'
 import { ROLE_LABELS } from '../lib/roles.js'
 import NotificationBell from './NotificationBell.jsx'
 
-const linkClass = ({ isActive }) => `rounded-full px-3.5 py-2 text-sm font-semibold transition-colors ${
-  isActive ? 'bg-brand-50 text-brand-800 ring-1 ring-brand-200 ring-inset' : 'text-gray-700 hover:bg-sand hover:text-ink'
+const linkClass = ({ isActive }) => `rounded-[10px] border-2 px-3 py-1.5 text-sm font-bold transition-colors ${
+  isActive ? 'border-ink bg-marigold text-ink shadow-[0_2px_0_var(--color-ink)]' : 'border-transparent text-ink hover:border-ink/20 hover:bg-butter'
 }`
-const mobileLinkClass = ({ isActive }) => `block rounded-xl px-3.5 py-2.5 text-sm font-semibold ${
-  isActive ? 'bg-brand-50 text-brand-800' : 'text-gray-700 hover:bg-sand'
+const mobileLinkClass = ({ isActive }) => `block rounded-[10px] border-2 px-3.5 py-2.5 text-sm font-bold ${
+  isActive ? 'border-ink bg-marigold text-ink' : 'border-transparent text-ink hover:bg-butter'
 }`
 const menuItemClass = ({ isActive }) => `mx-1.5 block rounded-lg px-3 py-2 text-sm ${
-  isActive ? 'bg-brand-50 font-semibold text-brand-800' : 'text-gray-700 hover:bg-sand'
+  isActive ? 'bg-butter font-bold text-ink' : 'text-gray-700 hover:bg-sand'
 }`
 
 // The site navbar, on every page (#8, #23). Each role gets links to the pages it can use
@@ -79,14 +79,14 @@ export default function Navbar() {
   const roleLabel = user ? ROLE_LABELS[user.role] || user.role : ''
 
   return (
-    <header data-scrolled={scrolled} className="site-header sticky top-0 z-40 border-b border-gray-200/70 bg-canvas/85 backdrop-blur-md">
+    <header data-scrolled={scrolled} className="site-header sticky top-0 z-40 border-b-2 border-ink bg-canvas/90 backdrop-blur-md">
       <nav aria-label="Main" className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-6">
           <Link to="/" className="flex shrink-0 items-center gap-2.5" aria-label="Utshob home">
-            <span aria-hidden="true" className="festive-panel flex h-9 w-9 items-center justify-center rounded-xl text-lg font-bold text-white shadow-sm" lang="bn">উ</span>
+            <span aria-hidden="true" className="flex h-10 w-10 -rotate-6 items-center justify-center rounded-[10px] border-2 border-ink bg-marigold text-xl leading-none font-extrabold text-ink shadow-[2px_2px_0_var(--color-ink)] transition-transform hover:rotate-0" lang="bn">উ</span>
             <span className="flex items-baseline gap-2">
-              <span className="font-serif text-xl font-bold text-ink sm:text-2xl">Utshob</span>
-              <span className="hidden text-sm font-medium text-brand-700 sm:inline" lang="bn">উৎসব</span>
+              <span className="font-display text-xl text-ink sm:text-2xl">Utshob</span>
+              <span className="hidden text-base font-bold text-brand-700 sm:inline" lang="bn">উৎসব</span>
             </span>
           </Link>
           {!loading && (
@@ -109,7 +109,7 @@ export default function Navbar() {
                     aria-haspopup="menu"
                     className="flex items-center gap-2 rounded-full py-1 pr-2.5 pl-1 hover:bg-sand"
                   >
-                    <span aria-hidden="true" className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-100 text-xs font-bold text-brand-800 ring-2 ring-white">
+                    <span aria-hidden="true" className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-ink bg-turquoise text-xs font-extrabold text-ink">
                       {initials(user.name)}
                     </span>
                     <span className="hidden text-left leading-tight lg:block">
@@ -120,8 +120,8 @@ export default function Navbar() {
                     <span className="sr-only">Account menu</span>
                   </button>
                   {accountOpen && (
-                    <div role="menu" className="absolute right-0 mt-2 w-64 overflow-hidden rounded-2xl border border-gray-200/80 bg-white pb-1.5 shadow-raised">
-                      <div className="mb-1.5 border-b border-gray-100 bg-gray-50 px-4 py-3">
+                    <div role="menu" className="absolute right-0 mt-2 w-64 overflow-hidden rounded-[14px] border-2 border-ink bg-paper pb-1.5 shadow-raised">
+                      <div className="mb-1.5 border-b-2 border-ink bg-butter px-4 py-3">
                         <p className="truncate text-sm font-semibold text-gray-900">{user.name}</p>
                         <p className="truncate text-xs text-gray-500">{user.email || roleLabel}</p>
                         {user.status === 'pending' && (

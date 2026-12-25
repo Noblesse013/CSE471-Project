@@ -1,47 +1,46 @@
 @import "tailwindcss";
 
 /*
-  Utshob colour theme: the warm palette of the landing page (cream, dark brown, burnt amber),
-  used across the whole app. The pages keep their Tailwind class names; only the colours behind
-  three families change here:
-    emerald -> burnt amber / clay, the brand colour (buttons, links, active states).
-               700 is the landing page's #b45309 and 800 its hover #92400e.
-    gray    -> warm stone, so text, borders and pale backgrounds match the landing's browns
-               (900 = #2b211c, 600 = #5c4d44, 500 = #7a6a5f).
-    amber   -> a clear yellow, so warnings ("Late", "Ending soon") still stand out from the
-               brand colour.
-  Red (errors), blue and sky (information) are unchanged.
+  Utshob theme: a Bangladeshi festival poster. Cream paper, deep plum ink, and four bright
+  colours (hot pink, marigold, turquoise, leaf green). Thick plum outlines and hard, offset
+  shadows instead of soft blur, so cards and buttons look like printed stickers.
+
+  The pages keep their Tailwind class names; the colours behind three families change here:
+    emerald -> leaf green (positive things: published, verified, money left, progress)
+    gray    -> warm neutrals that lean plum for text and cream for borders and pale fills
+    amber   -> a clear yellow for warnings ("Late", "Ending soon")
+  Red (errors) and blue (information) are unchanged.
 */
 @theme {
-  --color-emerald-50: #fdf6ec;
-  --color-emerald-100: #f8e8d2;
-  --color-emerald-200: #f0d0a8;
-  --color-emerald-300: #e5b077;
-  --color-emerald-400: #d88d49;
-  --color-emerald-500: #c9722a;
-  --color-emerald-600: #bd5f15;
-  --color-emerald-700: #b45309;
-  --color-emerald-800: #92400e;
-  --color-emerald-900: #6f310d;
-  --color-emerald-950: #3f1b06;
+  --color-emerald-50: #effaf0;
+  --color-emerald-100: #d8f2dc;
+  --color-emerald-200: #b3e4bb;
+  --color-emerald-300: #82cf8f;
+  --color-emerald-400: #4fb562;
+  --color-emerald-500: #2f9a45;
+  --color-emerald-600: #25853a;
+  --color-emerald-700: #1f7432;
+  --color-emerald-800: #195d29;
+  --color-emerald-900: #144a21;
+  --color-emerald-950: #0a2a12;
 
-  --color-gray-50: #faf6f0;
-  --color-gray-100: #f3ece2;
-  --color-gray-200: #e7ddd0;
-  --color-gray-300: #d6c8b8;
-  --color-gray-400: #ab998a;
-  --color-gray-500: #7a6a5f;
-  --color-gray-600: #5c4d44;
-  --color-gray-700: #4a3a31;
-  --color-gray-800: #3a2d26;
-  --color-gray-900: #2b211c;
-  --color-gray-950: #1c1512;
+  --color-gray-50: #fdf8ee;
+  --color-gray-100: #f7eedc;
+  --color-gray-200: #ebdfc8;
+  --color-gray-300: #dacab0;
+  --color-gray-400: #aa97a2;
+  --color-gray-500: #78627f;
+  --color-gray-600: #5e4668;
+  --color-gray-700: #4c3158;
+  --color-gray-800: #401f4f;
+  --color-gray-900: #3a144e;
+  --color-gray-950: #240a31;
 
-  --color-amber-50: #fefce8;
-  --color-amber-100: #fef9c3;
-  --color-amber-200: #fef08a;
-  --color-amber-300: #fde047;
-  --color-amber-400: #facc15;
+  --color-amber-50: #fffbe8;
+  --color-amber-100: #fff3c2;
+  --color-amber-200: #ffe68a;
+  --color-amber-300: #ffd84d;
+  --color-amber-400: #fcc419;
   --color-amber-500: #eab308;
   --color-amber-600: #ca8a04;
   --color-amber-700: #a16207;
@@ -51,62 +50,80 @@
 }
 
 /*
-  Design tokens. New code uses these names; the emerald/gray remap above stays so older class
-  names keep the same colours.
-    brand  = the burnt amber (same scale as emerald above)
-    ink    = the dark brown for text; canvas = the off-white page; sand = the pale chip colour
-  Fonts: a warm serif for headings (as on the landing page) and a clean sans for everything else.
-  Both lists end in fonts every computer has, and include Bangla fonts so উৎসব and Bangla
-  invitations render well. No web fonts are downloaded.
+  Design tokens. New code uses these names.
+    brand    hot pink. 700 (#c0105e) carries white text (6:1); 500 (#ec207a) is for large type
+             and decoration only, white text on it is too faint for small sizes.
+    ink      the deep plum used for text, outlines and the hard shadows
+    canvas   the cream paper of the page; paper = the warmer white of cards; sand = pale chips
+    marigold, turquoise, leaf, butter: the festival accents (tiles, tags, highlights)
+  Fonts (self-hosted from @fontsource, loaded in main.jsx):
+    display  Bungee, chunky capitals for titles, numbers, buttons and tags. It has no Bangla, so
+             Bangla in a title falls back to Baloo Da 2.
+    sans     Baloo Da 2, a rounded face with both Bangla and English, for everything else.
+  `font-serif` is kept as a name for the display face, so older headings switch over too.
 */
 @theme {
-  --color-brand-50: #fdf6ec;
-  --color-brand-100: #f8e8d2;
-  --color-brand-200: #f0d0a8;
-  --color-brand-300: #e5b077;
-  --color-brand-400: #d88d49;
-  --color-brand-500: #c9722a;
-  --color-brand-600: #bd5f15;
-  --color-brand-700: #b45309;
-  --color-brand-800: #92400e;
-  --color-brand-900: #6f310d;
-  --color-brand-950: #3f1b06;
-  --color-ink: #2b211c;
-  --color-canvas: #fffdf9;
-  --color-sand: #f3ece2;
+  --color-brand-50: #fff0f6;
+  --color-brand-100: #ffdcea;
+  --color-brand-200: #ffb8d4;
+  --color-brand-300: #ff86b4;
+  --color-brand-400: #f65396;
+  --color-brand-500: #ec207a;
+  --color-brand-600: #d4146b;
+  --color-brand-700: #c0105e;
+  --color-brand-800: #9a0c4b;
+  --color-brand-900: #730a39;
+  --color-brand-950: #470521;
 
-  --font-sans: "Taka Sign", "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, "Noto Sans Bengali", "Nirmala UI", sans-serif;
-  --font-serif: "Taka Sign", "Fraunces", "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, "Noto Serif Bengali", "Nirmala UI", serif;
+  --color-ink: #3a144e;
+  --color-canvas: #fff6e2;
+  --color-paper: #fffdf7;
+  --color-sand: #f8ecd3;
+  --color-marigold: #ffa812;
+  --color-marigold-light: #ffd05a;
+  --color-butter: #ffe390;
+  --color-turquoise: #00a9a6;
+  --color-turquoise-dark: #007d7b;
+  --color-turquoise-light: #9be6e0;
+  --color-leaf: #2f9a45;
+  --color-leaf-dark: #1f7432;
+  --color-leaf-light: #c4e8ab;
+  --color-blush: #ffc6dd;
 
-  --shadow-card: 0 1px 2px rgb(43 33 28 / 0.05), 0 12px 32px -20px rgb(43 33 28 / 0.28);
-  --shadow-raised: 0 2px 4px rgb(43 33 28 / 0.06), 0 24px 48px -24px rgb(43 33 28 / 0.4);
+  --font-display: "Bungee", "Baloo Da 2", "Segoe UI", system-ui, sans-serif;
+  --font-serif: var(--font-display);
+  --font-sans: "Baloo Da 2", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, Arial, "Nirmala UI", sans-serif;
+
+  /* Hard shadows: an offset block of ink, no blur. */
+  --shadow-card: 3px 3px 0 0 var(--color-ink);
+  --shadow-raised: 6px 6px 0 0 var(--color-ink);
+  --shadow-press: 0 3px 0 0 var(--color-ink);
 }
 
-/* The app's background and text, the landing page's off-white and dark brown. */
+/*
+  The page: cream paper with a faint plum dot grid and a little grain, both drawn here (no image
+  files). Bungee has a single weight, so the browser must never fake a bold version of it.
+*/
 body {
   background-color: var(--color-canvas);
+  background-image:
+    radial-gradient(circle, rgb(58 20 78 / 0.075) 1.1px, transparent 1.6px),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .23 0 0 0 0 .08 0 0 0 0 .3 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 22px 22px, 180px 180px;
   color: var(--color-ink);
+  font-synthesis: none;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
 }
 
-::selection { background-color: var(--color-brand-200); color: var(--color-ink); }
-
-/* The taka sign (৳) only, from a font that has it, scaled to sit with Latin digits. Without this,
-   serif numbers fall back to a Bengali serif whose ৳ is much larger than the digits beside it. */
-@font-face {
-  font-family: "Taka Sign";
-  src: local("Nirmala UI"), local("Noto Sans Bengali"), local("Segoe UI");
-  unicode-range: U+09F3;
-  size-adjust: 82%;
-}
+::selection { background-color: var(--color-butter); color: var(--color-ink); }
 
 @layer base {
-  /* Page and section titles use the serif, as on the landing page. Smaller headings stay sans. */
-  h1, h2 { font-family: var(--font-serif); letter-spacing: -0.01em; }
+  /* Page and section titles use the display face. Smaller headings stay in Baloo. */
+  h1, h2 { font-family: var(--font-display); font-weight: 400; letter-spacing: 0.01em; line-height: 1.12; }
   /* One visible focus ring for every link, button and field reached with the keyboard. */
-  :focus-visible { outline: 2px solid var(--color-brand-600); outline-offset: 2px; }
+  :focus-visible { outline: 3px solid var(--color-marigold); outline-offset: 2px; }
   input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; }
   /* In-page links land below the sticky navbar. */
   html { scroll-behavior: smooth; }
@@ -116,120 +133,194 @@ body {
 
 /*
   Shared component classes. Use these instead of spelling out a button or a card again:
-    <button className="btn btn-primary">Save</button>        btn-primary | btn-dark | btn-secondary | btn-ghost | btn-danger
-    <Link className="btn btn-secondary btn-sm">Edit</Link>    btn-sm | btn-lg | btn-block
-    <section className="card p-5">…</section>                 card | card-muted
-    <input className="input" />  <select className="input">   input (also for select and textarea)
-    <main className="page">…</main>                           page (wide) | page-narrow | page-form
+    <button className="btn btn-primary">Save</button>     primary | accent | dark | secondary | ghost | ai | danger
+    <Link className="btn btn-secondary btn-sm">Edit</Link> btn-sm | btn-lg | btn-block
+    <section className="card p-5">…</section>              card | card-muted | ai-surface
+    <input className="input" />                            input (also for select and textarea)
+    <main className="page">…</main>                        page (wide) | page-narrow | page-form
+    <p className="eyebrow">Event host</p>                  the small tilted tag above a title
   Tailwind classes added beside them win (for example "btn btn-primary mt-4").
 */
 @layer components {
+  /* Buttons sit on a block of ink and press down into it. */
   .btn {
-    @apply inline-flex shrink-0 items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm leading-5 font-semibold whitespace-nowrap transition-[background-color,color,box-shadow,transform] duration-150 select-none;
+    @apply inline-flex shrink-0 items-center justify-center gap-2 rounded-[10px] border-2 border-ink px-5 py-2.5 font-display text-[13px] leading-5 tracking-[0.04em] whitespace-nowrap select-none;
+    box-shadow: var(--shadow-press);
+    transition: translate 120ms ease, box-shadow 120ms ease, background-color 150ms ease, color 150ms ease;
   }
-  .btn:disabled, .btn[aria-disabled="true"] { @apply cursor-not-allowed opacity-55; }
-  .btn:not(:disabled):active { transform: translateY(1px) scale(0.98); }
-  .btn-primary { @apply bg-brand-700 text-white shadow-sm hover:bg-brand-800; }
-  .btn-dark { @apply bg-ink text-canvas shadow-sm hover:bg-black; }
-  .btn-secondary { @apply bg-white text-ink shadow-xs ring-1 ring-gray-300 ring-inset hover:bg-gray-50 hover:ring-gray-400; }
-  .btn-ghost { @apply text-brand-800 hover:bg-brand-50; }
-  /* AI actions: dark ink with a soft amber glow, so they read as "ask the assistant", not as the main save button. */
-  .btn-ai { @apply bg-ink text-canvas shadow-sm ring-1 ring-brand-900/40 ring-inset hover:bg-brand-950; }
-  .btn-ai::before { content: "\2726"; @apply text-xs text-brand-300; }
-  .btn-danger { @apply bg-white text-red-700 ring-1 ring-red-200 ring-inset hover:bg-red-50; }
-  .btn-sm { @apply px-3.5 py-1.5 text-xs; }
-  .btn-lg { @apply px-7 py-3.5 text-base; }
+  .btn:not(:disabled):hover { translate: 0 -1px; box-shadow: 0 4px 0 0 var(--color-ink); }
+  .btn:not(:disabled):active { translate: 0 3px; box-shadow: 0 0 0 0 var(--color-ink); }
+  .btn:disabled, .btn[aria-disabled="true"] { @apply cursor-not-allowed opacity-50; box-shadow: none; }
+  .btn-primary { @apply bg-brand-700 text-white hover:bg-brand-800; }
+  .btn-accent { @apply bg-marigold text-ink hover:bg-marigold-light; }
+  .btn-dark { @apply bg-ink text-canvas hover:bg-gray-950; }
+  .btn-secondary { @apply bg-paper text-ink hover:bg-butter; }
+  .btn-ghost { @apply border-transparent text-brand-800 hover:bg-brand-50; box-shadow: none; }
+  .btn-ghost:not(:disabled):hover, .btn-ghost:not(:disabled):active { box-shadow: none; }
+  /* AI actions: turquoise with a marigold spark, so they read as "ask the assistant". */
+  .btn-ai { @apply bg-turquoise-dark text-white hover:bg-[#006664]; }
+  .btn-ai::before { content: "\2726"; @apply text-sm text-marigold-light; }
+  .btn-danger { @apply bg-paper text-red-700 hover:bg-red-50; }
+  .btn-sm { @apply px-3 py-1.5 text-[11px]; }
+  .btn-lg { @apply px-7 py-3.5 text-[15px]; }
   .btn-block { @apply flex w-full; }
 
-  .card { @apply rounded-2xl border border-gray-200/80 bg-white shadow-card; }
+  /* Cards are paper stickers: an ink outline and a hard shadow. */
+  .card { @apply rounded-[14px] border-2 border-ink bg-paper; box-shadow: var(--shadow-card); }
   /* A panel holding something the AI wrote, for the host to check. */
-  .ai-surface { @apply rounded-2xl border border-brand-200/70 bg-sand/50; }
-  .card-muted { @apply rounded-2xl border border-gray-200/70 bg-gray-50; }
+  .ai-surface { @apply rounded-[14px] border-2 border-dashed border-turquoise-dark/60 bg-turquoise-light/25; }
+  .card-muted { @apply rounded-[14px] border-2 border-dashed border-ink/25 bg-sand/70; }
 
   .input {
-    @apply block w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-ink shadow-xs transition-[border-color,box-shadow] duration-150 placeholder:text-gray-400 focus:border-brand-600 focus:ring-4 focus:ring-brand-100 focus:outline-none disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500;
+    @apply block w-full rounded-[10px] border-2 border-ink/30 bg-white px-3.5 py-2.5 text-sm text-ink transition-[border-color,box-shadow] duration-150 placeholder:text-gray-400 focus:border-ink focus:outline-none disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500;
+    box-shadow: inset 0 2px 0 rgb(58 20 78 / 0.07);
   }
-  .input[aria-invalid="true"] { @apply border-red-500 focus:border-red-500 focus:ring-red-100; }
-  .label { @apply block text-sm font-medium text-gray-800; }
+  .input:focus { box-shadow: 0 0 0 4px rgb(255 168 18 / 0.45); }
+  .input[aria-invalid="true"] { @apply border-red-600; }
+  .label { @apply block text-sm font-semibold text-gray-800; }
   .hint { @apply mt-1.5 text-xs text-gray-500; }
-  .field-error { @apply mt-1.5 text-sm text-red-600; }
+  .field-error { @apply mt-1.5 text-sm font-medium text-red-700; }
 
   .page { @apply mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 lg:py-10; }
   .page-narrow { @apply mx-auto w-full max-w-3xl px-4 py-8 sm:px-6 lg:py-10; }
   .page-form { @apply mx-auto w-full max-w-2xl px-4 py-8 sm:px-6 lg:py-10; }
 
-  .eyebrow { @apply text-xs font-semibold tracking-[0.14em] text-brand-700 uppercase; }
-  .page-title { @apply font-serif text-3xl font-bold tracking-tight text-ink sm:text-4xl; }
-  .section-title { @apply font-serif text-xl font-bold text-ink; }
-  .link { @apply font-semibold text-brand-700 underline-offset-4 hover:text-brand-800 hover:underline; }
-  .chip { @apply inline-flex items-center gap-1 rounded-full bg-sand px-2.5 py-0.5 text-xs font-semibold text-ink; }
+  /* The small tag above a title: plum, cream letters, a little crooked like a stamped label. */
+  .eyebrow { @apply inline-block -rotate-1 rounded-[4px] bg-ink px-2.5 py-1 font-display text-[11px] leading-none tracking-[0.14em] text-canvas uppercase; }
+  /* Titles: plum capitals on a marigold offset, like a printed poster. */
+  .page-title { @apply font-display text-3xl leading-[1.08] text-ink sm:text-[2.6rem]; text-shadow: 3px 3px 0 var(--color-marigold); }
+  .section-title { @apply font-display text-lg text-ink sm:text-xl; }
+  .link { @apply font-bold text-brand-700 decoration-2 underline-offset-4 hover:text-brand-800 hover:underline; }
+  .chip { @apply inline-flex items-center gap-1 rounded-full border-2 border-ink bg-butter px-2.5 py-0.5 text-xs font-bold text-ink; }
 
-  .alert { @apply rounded-xl border px-4 py-3 text-sm; }
-  .alert-error { @apply border-red-200 bg-red-50 text-red-800; }
-  .alert-success { @apply border-green-200 bg-green-50 text-green-900; }
-  .alert-warn { @apply border-amber-200 bg-amber-50 text-amber-900; }
-  .alert-info { @apply border-brand-200 bg-brand-50 text-brand-900; }
+  .alert { @apply rounded-[12px] border-2 px-4 py-3 text-sm; }
+  .alert-error { @apply border-red-700/70 bg-red-50 text-red-800; }
+  .alert-success { @apply border-leaf-dark/60 bg-emerald-50 text-emerald-900; }
+  .alert-warn { @apply border-ink/70 bg-butter text-ink; }
+  .alert-info { @apply border-turquoise-dark/60 bg-turquoise-light/30 text-ink; }
 
-  /* The big brand tile: burnt amber deepening to brown, with a faint alpona dot pattern. */
+  /* The big hero tile: pink sunburst rays with a fine dot pattern, outlined in ink. */
   .festive-panel {
     background-color: var(--color-brand-700);
     background-image:
-      radial-gradient(circle at 1px 1px, rgb(255 253 249 / 0.14) 1.2px, transparent 1.6px),
-      linear-gradient(135deg, var(--color-brand-600) 0%, var(--color-brand-700) 45%, var(--color-brand-900) 100%);
-    background-size: 18px 18px, 100% 100%;
+      radial-gradient(circle, rgb(255 246 226 / 0.16) 1.1px, transparent 1.6px),
+      repeating-conic-gradient(from 0deg at 18% 110%, var(--color-brand-700) 0deg 7deg, var(--color-brand-600) 7deg 14deg);
+    background-size: 16px 16px, 100% 100%;
   }
+
+  /* Bright tiles for counts. Pick one, or let .tile-cycle colour a row of them in turn. */
+  .tile-turquoise { @apply bg-turquoise text-ink; }
+  .tile-marigold { @apply bg-marigold text-ink; }
+  .tile-leaf { @apply bg-leaf-light text-ink; }
+  .tile-blush { @apply bg-blush text-ink; }
+  .tile-butter { @apply bg-butter text-ink; }
+  .tile-cycle > :nth-child(4n + 1) { @apply bg-turquoise; }
+  .tile-cycle > :nth-child(4n + 2) { @apply bg-marigold; }
+  .tile-cycle > :nth-child(4n + 3) { @apply bg-leaf-light; }
+  .tile-cycle > :nth-child(4n + 4) { @apply bg-blush; }
+  .tile-cycle > * { color: var(--color-ink); }
+  .tile-cycle > * :is(dt, p, dd) { color: inherit; }
+
+  /* Bento tiles take turns through the accents; a warning tile is butter with an ink tag. */
+  .bento-tile:nth-child(4n + 2) { @apply bg-turquoise; }
+  .bento-tile:nth-child(4n + 3) { @apply bg-marigold; }
+  .bento-tile:nth-child(4n + 4) { @apply bg-leaf-light; }
+  .bento-tile:nth-child(4n + 5) { @apply bg-blush; }
+  .bento-tile.is-warn { @apply bg-butter; background-image: repeating-linear-gradient(-45deg, transparent 0 10px, rgb(58 20 78 / 0.06) 10px 20px); }
+
+  /* Stickers sit a little crooked, alternating, and straighten when pointed at. */
+  .tilt > :nth-child(odd) { rotate: -0.6deg; }
+  .tilt > :nth-child(even) { rotate: 0.7deg; }
+  .tilt > * { transition: rotate 200ms ease, translate 200ms ease; }
+  .tilt > *:hover, .tilt > .no-tilt { rotate: 0deg; }
+
+  /* A strip of translucent tape holding a card to the page. */
+  .taped { position: relative; }
+  .taped::before {
+    content: ""; position: absolute; top: -11px; left: 50%; width: 76px; height: 22px; translate: -50% 0; rotate: -4deg;
+    background: rgb(155 230 224 / 0.75); border-left: 2px dashed rgb(255 255 255 / 0.6); border-right: 2px dashed rgb(255 255 255 / 0.6);
+    pointer-events: none;
+  }
+
+  /* The scrolling band of words (components/Festive.jsx). */
+  .ticker { @apply relative overflow-hidden border-y-2 border-ink bg-ink py-3 text-canvas; }
+  .ticker-track { @apply flex w-max items-center gap-6 font-display text-lg whitespace-nowrap sm:text-2xl; }
+  .ticker-dot { @apply inline-block h-4 w-4 shrink-0 rounded-full border-[3px] border-marigold bg-brand-500; }
+
+  /* Bunting: a string of little flags (components/Festive.jsx). */
+  .bunting { @apply pointer-events-none flex justify-between overflow-hidden border-t-2 border-ink px-2; }
+  .bunting > span { width: 26px; height: 30px; clip-path: polygon(0 0, 100% 0, 50% 100%); }
+  .bunting > span:nth-child(5n + 1) { background: var(--color-marigold); }
+  .bunting > span:nth-child(5n + 2) { background: var(--color-turquoise); }
+  .bunting > span:nth-child(5n + 3) { background: var(--color-butter); }
+  .bunting > span:nth-child(5n + 4) { background: var(--color-leaf); }
+  .bunting > span:nth-child(5n + 5) { background: var(--color-brand-500); }
 }
 
 /*
   Motion. Everything here is small and quick, and only plays for people who have not asked their
   system for less motion. Elements animate once, when they appear; nothing loops except the
-  loading shimmer, the "live" dot and the slow sheen on the big brand tile.
+  loading shimmer, the "live" dot, the ticker band, the bunting's sway and the sheen on the hero.
 
     <div className="page-enter">        each page fades up a little when you arrive
     <ul className="stagger">            children rise in one after another
+    <div className="slap-in">           children land like stickers slapped onto the page
     <div className="rise" style={{ '--i': 2 }}>   one element, delayed by its position
     <span className="bar-grow">         a progress bar fills from the left
     <a className="card card-hover">     a clickable card lifts under the pointer
     <span className="skeleton">         grey loading shape
 */
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+@keyframes slap {
+  0% { opacity: 0; transform: scale(1.18) rotate(-5deg); }
+  55% { opacity: 1; transform: scale(0.97) rotate(1deg); }
+  100% { transform: none; }
+}
 @keyframes grow-x { from { transform: scaleX(0); } }
-@keyframes toast-in { from { opacity: 0; transform: translateY(16px) scale(0.97); } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(16px) rotate(-2deg) scale(0.96); } }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @keyframes digit-in { from { opacity: 0.2; transform: translateY(-35%); } }
-@keyframes live-ring { 0% { box-shadow: 0 0 0 0 rgb(180 83 9 / 0.5); } 100% { box-shadow: 0 0 0 9px rgb(180 83 9 / 0); } }
+@keyframes live-ring { 0% { box-shadow: 0 0 0 0 rgb(236 32 122 / 0.55); } 100% { box-shadow: 0 0 0 9px rgb(236 32 122 / 0); } }
 @keyframes sheen { 0%, 70% { transform: translateX(-120%) skewX(-18deg); } 100% { transform: translateX(260%) skewX(-18deg); } }
+@keyframes ticker { to { transform: translateX(-50%); } }
+@keyframes sway { 0%, 100% { rotate: -1.2deg; } 50% { rotate: 1.2deg; } }
+@keyframes bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -6px; } }
 
 .skeleton {
   border-radius: 0.5rem;
-  background: linear-gradient(90deg, #efe7dc 0%, #f8f3ec 50%, #efe7dc 100%);
+  background: linear-gradient(90deg, #f2e6cf 0%, #fbf4e6 50%, #f2e6cf 100%);
   background-size: 200% 100%;
 }
-.card-hover { transition: transform 200ms ease, box-shadow 200ms ease, border-color 200ms ease; }
-.card-hover:hover { box-shadow: var(--shadow-raised); border-color: var(--color-brand-200); }
+.card-hover { transition: translate 180ms ease, box-shadow 180ms ease, rotate 180ms ease; }
+.card-hover:hover { box-shadow: var(--shadow-raised); }
 .site-header { transition: box-shadow 200ms ease, background-color 200ms ease; }
-.site-header[data-scrolled="true"] { box-shadow: 0 8px 24px -16px rgb(43 33 28 / 0.35); }
+.site-header[data-scrolled="true"] { box-shadow: 0 3px 0 0 var(--color-brand-500), 0 12px 24px -18px rgb(58 20 78 / 0.5); }
 
 @media (prefers-reduced-motion: no-preference) {
   .page-enter { animation: rise 420ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
   .rise { animation: rise 520ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards; animation-delay: calc(var(--i, 0) * 70ms); }
   .stagger > * { animation: rise 520ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
-  .stagger > :nth-child(2) { animation-delay: 60ms; }
-  .stagger > :nth-child(3) { animation-delay: 120ms; }
-  .stagger > :nth-child(4) { animation-delay: 180ms; }
-  .stagger > :nth-child(5) { animation-delay: 240ms; }
-  .stagger > :nth-child(6) { animation-delay: 300ms; }
-  .stagger > :nth-child(n + 7) { animation-delay: 340ms; }
+  .slap-in > * { animation: slap 620ms cubic-bezier(0.2, 0.9, 0.3, 1.2) backwards; }
+  :is(.stagger, .slap-in) > :nth-child(2) { animation-delay: 70ms; }
+  :is(.stagger, .slap-in) > :nth-child(3) { animation-delay: 140ms; }
+  :is(.stagger, .slap-in) > :nth-child(4) { animation-delay: 210ms; }
+  :is(.stagger, .slap-in) > :nth-child(5) { animation-delay: 280ms; }
+  :is(.stagger, .slap-in) > :nth-child(6) { animation-delay: 350ms; }
+  :is(.stagger, .slap-in) > :nth-child(n + 7) { animation-delay: 400ms; }
   .bar-grow { transform-origin: left; animation: grow-x 900ms cubic-bezier(0.2, 0.7, 0.2, 1) 150ms backwards; }
-  .toast { animation: toast-in 380ms cubic-bezier(0.2, 0.9, 0.3, 1.15) backwards; }
+  .toast { animation: toast-in 380ms cubic-bezier(0.2, 0.9, 0.3, 1.25) backwards; }
   .skeleton { animation: shimmer 1.4s linear infinite; }
   .countdown-digit { animation: digit-in 300ms ease-out; }
   .live-dot { animation: live-ring 1.8s ease-out infinite; }
-  .card-hover:hover { transform: translateY(-3px); }
+  .card-hover:hover { translate: 0 -3px; rotate: -0.4deg; }
+  .ticker-track { animation: ticker 32s linear infinite; }
+  .ticker:hover .ticker-track { animation-play-state: paused; }
+  .bunting { transform-origin: top center; animation: sway 6s ease-in-out infinite; }
+  .bob { animation: bob 3.2s ease-in-out infinite; }
   .sheen { position: relative; overflow: hidden; isolation: isolate; }
   .sheen::after {
     content: ""; position: absolute; inset: -20% auto -20% 0; width: 35%; z-index: -1; pointer-events: none;
-    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.13), transparent);
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.16), transparent);
     animation: sheen 7s ease-in-out 1.2s infinite;
   }
 }

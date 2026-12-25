@@ -60,7 +60,7 @@ export default function EventReportPage() {
       {back}
       <header className="mt-2 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Report: {report.event.title}</h1>
+          <h1 className="page-title">Report: {report.event.title}</h1>
           <p className="mt-1 text-sm text-gray-600">
             {formatDhaka(report.event.eventDate)} · {access.plan} plan, {detailed ? 'detailed' : 'summary'} report
           </p>

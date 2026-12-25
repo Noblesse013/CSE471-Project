@@ -37,7 +37,7 @@ export default function PackageEditorPage() {
 
   return page(
     <>
-      <h1 className="mt-2 text-2xl font-semibold text-gray-900">{editing ? `Edit ${pkg.name}` : 'New package'}</h1>
+      <h1 className="page-title mt-2">{editing ? `Edit ${pkg.name}` : 'New package'}</h1>
       {editing && !pkg.isActive && (
         <p className="mt-4 rounded-md bg-gray-100 px-4 py-3 text-sm text-gray-700">This package is inactive, so hosts don&apos;t see it. Switch it on in My packages.</p>
       )}

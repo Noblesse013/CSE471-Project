@@ -41,7 +41,7 @@ export default function ConsolidatedReportPage() {
     return (
       <main className="page">
         {back}
-        <h1 className="mt-2 text-2xl font-semibold text-gray-900">All my events</h1>
+        <h1 className="page-title mt-2">All my events</h1>
         <p role="alert" className="mt-4 text-gray-700">
           {loadError.message}
           {needsUpgrade(loadError) && <> <Link to={UPGRADE_PATH} className="link">See plans</Link></>}
@@ -58,7 +58,7 @@ export default function ConsolidatedReportPage() {
       {back}
       <header className="mt-2 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-gray-900">All my events</h1>
+          <h1 className="page-title">All my events</h1>
           <p className="mt-1 text-sm text-gray-600">{report.events.length} {report.events.length === 1 ? 'event' : 'events'} · {report.access.plan} plan</p>
         </div>
         <button

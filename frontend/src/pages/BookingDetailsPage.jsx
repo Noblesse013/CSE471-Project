@@ -18,7 +18,7 @@ const STYLES = {
   back: 'text-sm font-medium text-emerald-700 hover:underline',
   // UI STYLE: heading row (provider name + status), heading font and grey sub line.
   header: 'mt-4 flex flex-wrap items-start justify-between gap-3',
-  title: 'text-2xl font-semibold text-gray-900',
+  title: 'page-title',
   sub: 'mt-1 text-sm text-gray-600',
   // UI STYLE: loading and error messages.
   status: 'mt-6 text-sm text-gray-500',

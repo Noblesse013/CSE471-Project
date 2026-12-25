@@ -14,7 +14,7 @@ const STYLES = {
   page: 'mx-auto max-w-4xl px-4 py-10',
   // UI STYLE: heading row (title + status filter), heading font and the grey intro line.
   header: 'flex flex-wrap items-center justify-between gap-3',
-  title: 'text-2xl font-semibold text-gray-900',
+  title: 'page-title',
   intro: 'mt-1 text-sm text-gray-600',
   select: 'input w-auto',
   // UI STYLE: loading, empty and error messages.

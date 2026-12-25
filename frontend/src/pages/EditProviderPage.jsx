@@ -36,7 +36,7 @@ export default function EditProviderPage() {
   return (
     <main className="page-form">
       {back}
-      <h1 className="mt-2 text-2xl font-semibold text-gray-900">Edit your profile</h1>
+      <h1 className="page-title mt-2">Edit your profile</h1>
       {notice && <p role="status" className="alert alert-success mt-4">{notice}</p>}
 
       <div className="card mt-6 p-6">

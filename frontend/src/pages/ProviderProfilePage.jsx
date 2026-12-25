@@ -93,7 +93,7 @@ export default function ProviderProfilePage() {
 
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-semibold text-gray-900">{provider.name}</h1>
+          <h1 className="page-title">{provider.name}</h1>
           <p className="mt-1 text-gray-600">{CATEGORY_LABELS[provider.category] || provider.category}</p>
           {user && user.role === 'host' && approved && (
             // UI STYLE: green "Request a quote" button for hosts (#101).

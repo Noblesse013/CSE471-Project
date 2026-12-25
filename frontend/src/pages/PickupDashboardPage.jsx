@@ -211,7 +211,7 @@ function PickupStory({ pickup, units, now }) {
   const described = last && describeActivity(last)
   const latest = described && { at: last.at, text: [described.title, described.detail].filter(Boolean).join(' — ') }
   return (
-    <li className={`rounded-xl border bg-white p-4 ${pickup.late ? 'border-red-200' : 'border-gray-200'}`}>
+    <li className={`card p-4 ${pickup.late ? 'border-red-200' : 'border-gray-200'}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs font-medium text-gray-500">{pickupRef(pickup)}</p>

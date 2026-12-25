@@ -121,7 +121,7 @@ export default function VendorAvailabilityPage() {
   return (
     <main className="page-narrow">
       {back}
-      <h1 className="mt-2 text-2xl font-semibold text-gray-900">Availability</h1>
+      <h1 className="page-title mt-2">Availability</h1>
       <p className="mt-1 text-sm text-gray-600">
         Click a day to block it (busy) or open it again. Hosts see green for free and grey for busy, never your reasons.
       </p>

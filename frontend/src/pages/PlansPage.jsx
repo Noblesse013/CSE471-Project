@@ -12,7 +12,7 @@ const STYLES = {
   page: 'mx-auto max-w-6xl px-4 py-10',
   back: 'text-sm text-emerald-700 hover:underline',
   // UI STYLE: heading font and size, and the grey intro lines.
-  title: 'mt-2 text-2xl font-semibold text-gray-900',
+  title: 'page-title mt-2',
   intro: 'mt-1 max-w-2xl text-sm text-gray-600',
   // UI STYLE: loading, error and the red checkout error.
   status: 'mt-6 text-sm text-gray-500',

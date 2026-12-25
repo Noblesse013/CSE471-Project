@@ -38,7 +38,7 @@ function DecisionForm({ request, decision, onDone, onClose }) {
   }
 
   return (
-    <form onSubmit={(event) => { event.preventDefault(); submit() }} className="mt-3 rounded-lg border border-gray-200 bg-gray-50 p-4">
+    <form onSubmit={(event) => { event.preventDefault(); submit() }} className="mt-3 card-muted p-4">
       <p className="text-sm text-gray-600">
         {approving
           ? 'Approving applies the change to the food record and tells the requester and the donor.'

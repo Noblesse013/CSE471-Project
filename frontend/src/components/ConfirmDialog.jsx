@@ -20,7 +20,7 @@ export default function ConfirmDialog({ open, title, children, confirmLabel, can
         event.preventDefault()
         if (!busy) onCancel()
       }}
-      className="m-auto w-[calc(100%-2rem)] max-w-md rounded-3xl bg-canvas p-0 text-ink shadow-raised backdrop:bg-ink/45 backdrop:backdrop-blur-sm"
+      className="m-auto w-[calc(100%-2rem)] max-w-md rounded-[18px] border-2 border-ink bg-paper p-0 text-ink shadow-raised backdrop:bg-ink/55 backdrop:backdrop-blur-sm"
     >
       <div className="p-6 sm:p-7">
         <h2 id="confirm-dialog-title" className="section-title">{title}</h2>
@@ -38,7 +38,7 @@ export default function ConfirmDialog({ open, title, children, confirmLabel, can
             type="button"
             onClick={onConfirm}
             disabled={busy}
-            className={`btn ${danger ? 'bg-red-600 text-white shadow-sm hover:bg-red-700' : 'btn-primary'}`}
+            className={`btn ${danger ? 'bg-red-700 text-white hover:bg-red-800' : 'btn-primary'}`}
           >
             {busy ? 'Working…' : confirmLabel}
           </button>
