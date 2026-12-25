@@ -5,6 +5,7 @@ import { formatDhaka, formatTaka } from '../lib/events.js'
 import { UPGRADE_PATH, needsUpgrade } from '../lib/plans.js'
 import { CONTRIBUTOR_TYPE_LABELS } from '../lib/reports.js'
 import { Figure, FoodOutcomes, Table } from '../components/ReportParts.jsx'
+import { PageLoading } from '../components/Motion.jsx'
 
 // /events/:id/report (#100): the event's money and food outcomes.
 //   Money: budget, what was spent, contributions that actually arrived (pledges are listed apart
@@ -49,7 +50,7 @@ export default function EventReportPage() {
       </main>
     )
   }
-  if (!report) return <main className="page text-gray-500">Loading the report…</main>
+  if (!report) return <PageLoading />
 
   const { money, food, access } = report
   const detailed = access.level === 'detailed'

@@ -11,6 +11,7 @@ import {
 } from '../lib/events.js'
 import { fieldErrorFrom } from '../lib/fieldErrors.js'
 import { MAX_PHOTO_BYTES, PHOTO_TYPES } from '../lib/providers.js'
+import { PageLoading } from '../components/Motion.jsx'
 
 const FIELDS = ['template', 'palette', 'font', 'message', 'rsvpDeadline', 'coverImage']
 const DEFAULT_MESSAGE = 'Dear {guest},\n\nYou are warmly invited to {title} on {date} at {venue}.\n\nPlease let us know if you can come by {deadline}.'
@@ -62,7 +63,7 @@ export default function InvitationEditorPage() {
       </main>
     )
   }
-  if (!event || !values) return <main className="page text-gray-500">Loading…</main>
+  if (!event || !values) return <PageLoading />
   if (LOCKED_STATUSES.includes(event.status)) {
     return (
       <main className="page">

@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import EventForm from '../components/EventForm.jsx'
 import { api } from '../lib/api.js'
 import { LOCKED_STATUSES, eventFormValues } from '../lib/events.js'
+import { PageLoading } from '../components/Motion.jsx'
 
 export default function EditEventPage() {
   const { id } = useParams()
@@ -37,7 +38,7 @@ export default function EditEventPage() {
       </main>
     )
   }
-  if (!event) return <main className="page-form text-gray-500">Loading…</main>
+  if (!event) return <PageLoading width="page-form" />
 
   if (LOCKED_STATUSES.includes(event.status)) {
     return (

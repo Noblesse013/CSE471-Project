@@ -5,6 +5,7 @@ import CoordinatorContext from '../components/CoordinatorContext.jsx'
 import FoodRequestForm from '../components/FoodRequestForm.jsx'
 import PageHeading from '../components/PageHeading.jsx'
 import { api } from '../lib/api.js'
+import { PageLoading } from '../components/Motion.jsx'
 
 // /food/requests/:id/edit: change a request while it's still waiting for food (#26).
 export default function EditFoodRequestPage() {
@@ -35,7 +36,7 @@ export default function EditFoodRequestPage() {
       </main>
     )
   }
-  if (!request) return <main className="page text-sm text-gray-500">Loading…</main>
+  if (!request) return <PageLoading />
 
   return (
     <main className="page">

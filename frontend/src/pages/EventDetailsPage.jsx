@@ -10,11 +10,14 @@ import { EventAlerts, EventKpis } from '../components/EventInsights.jsx'
 import InvitationPanel from '../components/InvitationPanel.jsx'
 import { DietarySummaryCard, MenuDiets } from '../components/DietarySection.jsx'
 import MenuBudget from '../components/MenuBudget.jsx'
+import { AnimatedNumber, PageLoading } from '../components/Motion.jsx'
+import { Notice } from '../components/Dashboard.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
 import { useDietaryTags } from '../lib/dietaryTags.js'
 import { eventAlerts } from '../lib/eventInsights.js'
 import { EVENT_TYPE_LABELS, LOCKED_STATUSES, formatDhaka, formatTaka } from '../lib/events.js'
+import { useActiveSection } from '../lib/useActiveSection.js'
 import { useNow } from '../lib/useNow.js'
 
 export default function EventDetailsPage() {
@@ -23,7 +26,9 @@ export default function EventDetailsPage() {
   const location = useLocation()
   const [event, setEvent] = useState(null)
   const [loadError, setLoadError] = useState(null)
-  const [notice, setNotice] = useState(location.state && location.state.notice)
+  // `n` counts the messages, so the same words shown twice ("Menu saved.") pop up again.
+  const [notice, setNoticeState] = useState(() => ({ text: location.state && location.state.notice, n: 0 }))
+  const setNotice = (text) => setNoticeState((old) => ({ text, n: old.n + 1 }))
   const [foodPlan, setFoodPlan] = useState(undefined)
   const [budget, setBudget] = useState(null)
   const [budgetLoaded, setBudgetLoaded] = useState(false)
@@ -33,6 +38,7 @@ export default function EventDetailsPage() {
   const [sharePath, setSharePath] = useState(null)
   const diets = useDietaryTags()
   const now = useNow()
+  const activeSection = useActiveSection(PAGE_SECTIONS.map((item) => item.id), Boolean(event))
 
   useEffect(() => {
     let active = true
@@ -99,7 +105,7 @@ export default function EventDetailsPage() {
       </main>
     )
   }
-  if (!event) return <main className="page-narrow text-gray-500">Loading…</main>
+  if (!event) return <PageLoading />
 
   const locked = LOCKED_STATUSES.includes(event.status)
   const rsvp = event.rsvpSummary
@@ -108,7 +114,7 @@ export default function EventDetailsPage() {
     <main className="page">
       <Link to="/dashboard/host" className="link text-sm">← My events</Link>
 
-      {notice && <p role="status" className="alert alert-success mt-4">{notice}</p>}
+      <Notice key={notice.n}>{notice.text}</Notice>
 
       <header className="mt-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
         <div className="min-w-0">
@@ -205,8 +211,8 @@ export default function EventDetailsPage() {
           />
         </div>
 
-        <aside className="order-first lg:order-none" aria-label="Event facts">
-          <div className="space-y-6 pt-8 lg:sticky lg:top-24">
+        <aside className="rise order-first lg:order-none" style={{ '--i': 2 }} aria-label="Event facts">
+          <div className="flex h-full flex-col gap-6 pt-8">
             <dl className="card grid grid-cols-2 gap-x-4 px-5 py-2 lg:grid-cols-1 lg:py-0">
               <Detail label="When (Dhaka time)">{formatDhaka(event.eventDate)}</Detail>
               <Detail label="Where">{event.venue}, {event.division}</Detail>
@@ -216,6 +222,8 @@ export default function EventDetailsPage() {
               <Detail label="Created">{formatDhaka(event.createdAt, { dateStyle: 'medium', timeStyle: 'short' })}</Detail>
             </dl>
 
+            {/* Only the replies and the jump links follow the page; the facts above scroll away. */}
+            <div className="space-y-6 lg:sticky lg:top-24">
             <section className="card p-5" aria-labelledby="rsvp-heading">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h2 id="rsvp-heading" className="section-title">Replies</h2>
@@ -223,12 +231,7 @@ export default function EventDetailsPage() {
                   Guest list ({rsvp.replies}) →
                 </Link>
               </div>
-              <div className="mt-3 grid grid-cols-2 gap-2">
-                <Count label="Coming" value={rsvp.attending} />
-                <Count label="Maybe" value={rsvp.maybe} />
-                <Count label="Not coming" value={rsvp.declined} />
-                <Count label="No reply yet" value={rsvp.awaitingReply} />
-              </div>
+              <RepliesBreakdown rsvp={rsvp} />
               <p className="mt-3 text-xs text-gray-500">Counted in people, including the guests each reply brings.</p>
             </section>
 
@@ -237,11 +240,24 @@ export default function EventDetailsPage() {
               <ul className="mt-2 space-y-0.5 text-sm">
                 {PAGE_SECTIONS.filter((item) => !item.unlocked || !locked).map((item) => (
                   <li key={item.id}>
-                    <a href={`#${item.id}`} className="block rounded-lg px-3 py-1.5 text-gray-700 hover:bg-sand hover:text-ink">{item.label}</a>
+                    <a
+                      href={`#${item.id}`}
+                      aria-current={activeSection === item.id ? 'location' : undefined}
+                      className={`relative block rounded-lg px-3 py-1.5 transition-colors ${
+                        activeSection === item.id ? 'bg-brand-50 font-semibold text-brand-800' : 'text-gray-700 hover:bg-sand hover:text-ink'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-full bg-brand-600 transition-opacity ${activeSection === item.id ? 'opacity-100' : 'opacity-0'}`}
+                      />
+                      {item.label}
+                    </a>
                   </li>
                 ))}
               </ul>
             </nav>
+            </div>
           </div>
         </aside>
       </div>
@@ -268,11 +284,61 @@ function Detail({ label, children }) {
   )
 }
 
-function Count({ label, value }) {
+// Replies as one bar split into coming / maybe / not coming, over a grey track for no reply yet.
+// The four tiles under it are the legend and the numbers; pointing at a tile or a part of the bar
+// lights up the other.
+const REPLY_PARTS = [
+  { key: 'attending', label: 'Coming', colour: '#b45309' },
+  { key: 'maybe', label: 'Maybe', colour: '#e0a100' },
+  { key: 'declined', label: 'Not coming', colour: '#2f6db5' },
+  { key: 'awaitingReply', label: 'No reply yet', colour: null },
+]
+
+function RepliesBreakdown({ rsvp }) {
+  const [active, setActive] = useState(null)
+  const total = REPLY_PARTS.reduce((sum, part) => sum + (rsvp[part.key] || 0), 0)
+  const share = (n) => (total ? Math.round((n / total) * 100) : 0)
+  const replied = REPLY_PARTS.filter((part) => part.colour && rsvp[part.key] > 0)
+
   return (
-    <div className="rounded-xl bg-sand/60 px-3 py-2.5">
-      <p className="font-serif text-2xl font-bold text-ink">{value}</p>
-      <p className="text-xs text-gray-600">{label}</p>
+    <div className="mt-4" onMouseLeave={() => setActive(null)}>
+      <div
+        role="img"
+        aria-label={REPLY_PARTS.map((part) => `${part.label} ${rsvp[part.key] || 0}`).join(', ')}
+        className="flex h-3 gap-[2px] overflow-hidden rounded-[4px] bg-[#ece4da]"
+      >
+        {replied.map((part) => (
+          <span
+            key={part.key}
+            onMouseEnter={() => setActive(part.key)}
+            title={`${part.label}: ${rsvp[part.key]} (${share(rsvp[part.key])}%)`}
+            className={`bar-grow block h-full rounded-[4px] transition-opacity duration-150 ${active && active !== part.key ? 'opacity-35' : ''}`}
+            style={{ width: `${(rsvp[part.key] / (total || 1)) * 100}%`, minWidth: '6px', backgroundColor: part.colour }}
+          />
+        ))}
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        {REPLY_PARTS.map((part) => (
+          <div
+            key={part.key}
+            onMouseEnter={() => setActive(part.key)}
+            className={`rounded-xl px-3 py-2.5 transition-[background-color,box-shadow] duration-150 ${
+              active === part.key ? 'bg-white shadow-card ring-1 ring-brand-200' : 'bg-sand/60'
+            }`}
+          >
+            <p className="font-serif text-2xl font-bold text-ink"><AnimatedNumber value={rsvp[part.key] || 0} /></p>
+            <p className="flex items-center gap-1.5 text-xs text-gray-600">
+              <span
+                aria-hidden="true"
+                className="h-2 w-2 shrink-0 rounded-full"
+                style={part.colour ? { backgroundColor: part.colour } : { backgroundColor: '#ece4da', boxShadow: 'inset 0 0 0 1px #c9bfb4' }}
+              />
+              {part.label}
+              <span className="ml-auto tabular-nums text-gray-500">{share(rsvp[part.key] || 0)}%</span>
+            </p>
+          </div>
+        ))}
+      </div>
     </div>
   )
 }

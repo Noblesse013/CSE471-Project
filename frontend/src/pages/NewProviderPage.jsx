@@ -5,6 +5,7 @@ import ProviderForm from '../components/ProviderForm.jsx'
 import { api } from '../lib/api.js'
 import { useMyProvider } from '../lib/myProvider.js'
 import { providerFormValues } from '../lib/providers.js'
+import { PageLoading } from '../components/Motion.jsx'
 
 // Shown after a vendor's first login, when they have no profile yet. One profile per account,
 // so a vendor who already has one is sent to the edit page.
@@ -20,7 +21,7 @@ export default function NewProviderPage() {
 
   if (provider) return <Navigate to="/vendor/profile/edit" replace />
   if (error) return <main className="page-form"><LoadError error={error} onRetry={reload} what="your profile" /></main>
-  if (!missing) return <main className="page-form text-gray-500">Loading…</main>
+  if (!missing) return <PageLoading width="page-form" />
 
   return (
     <main className="page-form">

@@ -306,7 +306,7 @@ function SearchResults({ response }) {
             {list.length === 0 ? (
               <NoMatch label={label} codes={reasons[category]} />
             ) : (
-              <ol className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <ol className="stagger mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {list.map((provider, index) => (
                   <li key={provider._id}>
                     <ProviderMatchCard

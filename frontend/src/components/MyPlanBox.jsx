@@ -22,8 +22,8 @@ const STYLES = {
   barLabel: 'flex justify-between text-sm text-gray-700',
   barValue: 'font-semibold text-gray-900',
   track: 'mt-1 h-2 rounded-full bg-gray-100',
-  fill: 'h-2 rounded-full bg-emerald-600',
-  fillFull: 'h-2 rounded-full bg-red-500',
+  fill: 'bar-grow h-2 rounded-full bg-gradient-to-r from-brand-500 to-brand-700',
+  fillFull: 'bar-grow h-2 rounded-full bg-red-500',
 }
 
 // "My plan" on the host dashboard (#80): the current plan, when it ends, any plan waiting to

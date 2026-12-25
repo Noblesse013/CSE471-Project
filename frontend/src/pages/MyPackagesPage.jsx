@@ -4,6 +4,7 @@ import LoadError from '../components/LoadError.jsx'
 import { api } from '../lib/api.js'
 import { useMyProvider } from '../lib/myProvider.js'
 import { packageGuestsLabel, packagePriceLabel } from '../lib/providers.js'
+import { PageLoading } from '../components/Motion.jsx'
 
 // /vendor/packages: the vendor's own packages (#17), active and inactive, with a switch for each.
 // Switching one off hides it from hosts but keeps it, so it can be switched back on later.
@@ -39,7 +40,7 @@ export default function MyPackagesPage() {
       </main>
     )
   }
-  if (!provider) return <main className="page-narrow text-gray-500">Loading…</main>
+  if (!provider) return <PageLoading width="page-narrow" />
 
   const approved = provider.credential.status === 'approved'
   // Active first, then by name.

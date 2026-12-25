@@ -9,6 +9,7 @@ import { api } from '../lib/api.js'
 import { CATEGORY_LABELS, CREDENTIAL_STYLES, SHIFT_LABELS, mapUrl, packageGuestsLabel, packagePriceLabel } from '../lib/providers.js'
 import { addMonths, todayInDhaka, useMonthAvailability } from '../lib/availability.js'
 import NotFoundPage from './NotFoundPage.jsx'
+import { PageLoading } from '../components/Motion.jsx'
 //import { CATEGORY_LABELS, CREDENTIAL_STYLES, SHIFT_LABELS, mapUrl } from '../lib/providers.js'
 
 // /providers/:id, the public vendor profile. Anyone can open bookable vendors (#21); any other one
@@ -44,7 +45,7 @@ export default function ProviderProfilePage() {
     reloadAvailability()
   }
 
-  if (result.key !== key) return <main className="page-narrow text-gray-500">Loading…</main>
+  if (result.key !== key) return <PageLoading width="page-narrow" />
   if (result.error) {
     if (['PROVIDER_NOT_FOUND', 'INVALID_ID'].includes(result.error.code)) {
       return <NotFoundPage title="Vendor not found" message="This vendor doesn't exist or can't be booked right now." />

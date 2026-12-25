@@ -144,7 +144,7 @@ function ProfileChecklist({ steps, done }) {
           aria-valuenow={done}
           className="mt-3 h-2 overflow-hidden rounded-full bg-gray-100"
         >
-          <div className="h-full rounded-full bg-emerald-600 transition-all" style={{ width: `${(done / steps.length) * 100}%` }} />
+          <div className="bar-grow h-full rounded-full bg-emerald-600 transition-all" style={{ width: `${(done / steps.length) * 100}%` }} />
         </div>
       </div>
       <ul className="divide-y divide-gray-100">

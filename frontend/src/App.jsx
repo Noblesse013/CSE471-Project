@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import AuthProvider from './auth/AuthProvider.jsx'
 import FoodPosterOnly from './components/FoodPosterOnly.jsx'
 import FoodRequesterOnly from './components/FoodRequesterOnly.jsx'
@@ -61,11 +61,13 @@ import VendorBookingsPage from './pages/VendorBookingsPage.jsx'
 
 // Add each page here. Keep one file per page in src/pages/.
 export default function App() {
+  // A new key on each page change replays the short fade-in (see .page-enter in index.css).
+  const { pathname } = useLocation()
   return (
     <AuthProvider>
       <div className="flex min-h-screen flex-col">
         <Navbar />
-        <div className="flex-1">
+        <div key={pathname} className="page-enter flex-1">
           <Routes>
             <Route path="/" element={<HomePage />} />
             <Route path="/login" element={<LoginPage />} />

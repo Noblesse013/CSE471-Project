@@ -75,8 +75,8 @@
   --color-canvas: #fffdf9;
   --color-sand: #f3ece2;
 
-  --font-sans: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, "Noto Sans Bengali", "Nirmala UI", sans-serif;
-  --font-serif: "Fraunces", "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, "Noto Serif Bengali", "Nirmala UI", serif;
+  --font-sans: "Taka Sign", "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, "Noto Sans Bengali", "Nirmala UI", sans-serif;
+  --font-serif: "Taka Sign", "Fraunces", "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, "Noto Serif Bengali", "Nirmala UI", serif;
 
   --shadow-card: 0 1px 2px rgb(43 33 28 / 0.05), 0 12px 32px -20px rgb(43 33 28 / 0.28);
   --shadow-raised: 0 2px 4px rgb(43 33 28 / 0.06), 0 24px 48px -24px rgb(43 33 28 / 0.4);
@@ -92,6 +92,15 @@ body {
 }
 
 ::selection { background-color: var(--color-brand-200); color: var(--color-ink); }
+
+/* The taka sign (৳) only, from a font that has it, scaled to sit with Latin digits. Without this,
+   serif numbers fall back to a Bengali serif whose ৳ is much larger than the digits beside it. */
+@font-face {
+  font-family: "Taka Sign";
+  src: local("Nirmala UI"), local("Noto Sans Bengali"), local("Segoe UI");
+  unicode-range: U+09F3;
+  size-adjust: 82%;
+}
 
 @layer base {
   /* Page and section titles use the serif, as on the landing page. Smaller headings stay sans. */
@@ -119,7 +128,7 @@ body {
     @apply inline-flex shrink-0 items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm leading-5 font-semibold whitespace-nowrap transition-[background-color,color,box-shadow,transform] duration-150 select-none;
   }
   .btn:disabled, .btn[aria-disabled="true"] { @apply cursor-not-allowed opacity-55; }
-  .btn:not(:disabled):active { transform: translateY(1px); }
+  .btn:not(:disabled):active { transform: translateY(1px) scale(0.98); }
   .btn-primary { @apply bg-brand-700 text-white shadow-sm hover:bg-brand-800; }
   .btn-dark { @apply bg-ink text-canvas shadow-sm hover:bg-black; }
   .btn-secondary { @apply bg-white text-ink shadow-xs ring-1 ring-gray-300 ring-inset hover:bg-gray-50 hover:ring-gray-400; }
@@ -168,5 +177,59 @@ body {
       radial-gradient(circle at 1px 1px, rgb(255 253 249 / 0.14) 1.2px, transparent 1.6px),
       linear-gradient(135deg, var(--color-brand-600) 0%, var(--color-brand-700) 45%, var(--color-brand-900) 100%);
     background-size: 18px 18px, 100% 100%;
+  }
+}
+
+/*
+  Motion. Everything here is small and quick, and only plays for people who have not asked their
+  system for less motion. Elements animate once, when they appear; nothing loops except the
+  loading shimmer, the "live" dot and the slow sheen on the big brand tile.
+
+    <div className="page-enter">        each page fades up a little when you arrive
+    <ul className="stagger">            children rise in one after another
+    <div className="rise" style={{ '--i': 2 }}>   one element, delayed by its position
+    <span className="bar-grow">         a progress bar fills from the left
+    <a className="card card-hover">     a clickable card lifts under the pointer
+    <span className="skeleton">         grey loading shape
+*/
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+@keyframes grow-x { from { transform: scaleX(0); } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(16px) scale(0.97); } }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@keyframes digit-in { from { opacity: 0.2; transform: translateY(-35%); } }
+@keyframes live-ring { 0% { box-shadow: 0 0 0 0 rgb(180 83 9 / 0.5); } 100% { box-shadow: 0 0 0 9px rgb(180 83 9 / 0); } }
+@keyframes sheen { 0%, 70% { transform: translateX(-120%) skewX(-18deg); } 100% { transform: translateX(260%) skewX(-18deg); } }
+
+.skeleton {
+  border-radius: 0.5rem;
+  background: linear-gradient(90deg, #efe7dc 0%, #f8f3ec 50%, #efe7dc 100%);
+  background-size: 200% 100%;
+}
+.card-hover { transition: transform 200ms ease, box-shadow 200ms ease, border-color 200ms ease; }
+.card-hover:hover { box-shadow: var(--shadow-raised); border-color: var(--color-brand-200); }
+.site-header { transition: box-shadow 200ms ease, background-color 200ms ease; }
+.site-header[data-scrolled="true"] { box-shadow: 0 8px 24px -16px rgb(43 33 28 / 0.35); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .page-enter { animation: rise 420ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+  .rise { animation: rise 520ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards; animation-delay: calc(var(--i, 0) * 70ms); }
+  .stagger > * { animation: rise 520ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+  .stagger > :nth-child(2) { animation-delay: 60ms; }
+  .stagger > :nth-child(3) { animation-delay: 120ms; }
+  .stagger > :nth-child(4) { animation-delay: 180ms; }
+  .stagger > :nth-child(5) { animation-delay: 240ms; }
+  .stagger > :nth-child(6) { animation-delay: 300ms; }
+  .stagger > :nth-child(n + 7) { animation-delay: 340ms; }
+  .bar-grow { transform-origin: left; animation: grow-x 900ms cubic-bezier(0.2, 0.7, 0.2, 1) 150ms backwards; }
+  .toast { animation: toast-in 380ms cubic-bezier(0.2, 0.9, 0.3, 1.15) backwards; }
+  .skeleton { animation: shimmer 1.4s linear infinite; }
+  .countdown-digit { animation: digit-in 300ms ease-out; }
+  .live-dot { animation: live-ring 1.8s ease-out infinite; }
+  .card-hover:hover { transform: translateY(-3px); }
+  .sheen { position: relative; overflow: hidden; isolation: isolate; }
+  .sheen::after {
+    content: ""; position: absolute; inset: -20% auto -20% 0; width: 35%; z-index: -1; pointer-events: none;
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.13), transparent);
+    animation: sheen 7s ease-in-out 1.2s infinite;
   }
 }

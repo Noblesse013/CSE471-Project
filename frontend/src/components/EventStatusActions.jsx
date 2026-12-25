@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api } from '../lib/api.js'
+import { celebrate } from '../lib/confetti.js'
 import { formatDhaka } from '../lib/events.js'
 import { useNow } from '../lib/useNow.js'
 import ConfirmDialog from './ConfirmDialog.jsx'
@@ -25,6 +26,7 @@ export default function EventStatusActions({ event, onChanged }) {
     try {
       const { data, message } = await api(`/api/events/${event._id}/status`, { method: 'PATCH', body: { status: action } })
       setAction(null)
+      if (action === 'published') celebrate()
       onChanged(data, message)
     } catch (err) {
       setError(err.code === 'STATUS_CHANGED' ? 'The status was changed somewhere else. Reload the page.' : err.message)

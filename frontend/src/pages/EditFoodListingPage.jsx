@@ -4,6 +4,7 @@ import { useAuth } from '../auth/auth-context.js'
 import { NoteBox } from '../components/ContextCard.jsx'
 import FoodListingForm from '../components/FoodListingForm.jsx'
 import { api } from '../lib/api.js'
+import { PageLoading } from '../components/Motion.jsx'
 
 // /food/:id/edit: change a food post while nobody has reserved any of it (#24).
 // The server checks again (only the donor, only if unreserved, open and not expired).
@@ -39,7 +40,7 @@ export default function EditFoodListingPage() {
       </main>
     )
   }
-  if (!listing) return <main className="page-form text-sm text-gray-500">Loading…</main>
+  if (!listing) return <PageLoading width="page-form" />
 
   const canEdit = String(listing.donor) === String(user._id) && listing.status === 'open' && listing.reservedQuantity === 0
 

@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { api } from '../lib/api.js'
+import { celebrate } from '../lib/confetti.js'
 import { useDietaryTags } from '../lib/dietaryTags.js'
 import DietaryTagPicker from '../components/DietaryTagPicker.jsx'
 import InvitationCard from '../components/InvitationCard.jsx'
+import { PageLoading } from '../components/Motion.jsx'
 import { formatDhaka } from '../lib/events.js'
 import { useNow } from '../lib/useNow.js'
 
@@ -41,6 +43,7 @@ export default function InvitationPage() {
         body: { guestName, contact, response, partySize: Number(partySize), dietaryNeeds: dietary, customDietaryNeeds: custom },
       })
       setSent(true)
+      if (response === 'yes') celebrate()
     } catch (error) {
       setError(error)
     } finally {
@@ -51,7 +54,7 @@ export default function InvitationPage() {
   if (error && !invitation) {
     return <main className="page-form"><h1 className="text-xl font-semibold">Invitation not found</h1></main>
   }
-  if (!invitation) return <main className="page-form text-gray-500">Loading invitation…</main>
+  if (!invitation) return <PageLoading width="page-form" />
 
   return (
     <main className="page-form">

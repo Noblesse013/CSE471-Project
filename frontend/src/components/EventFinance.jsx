@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../lib/api.js'
+import { AnimatedNumber } from './Motion.jsx'
 import { formatDhaka, formatTaka } from '../lib/events.js'
 import {
   EXPENSE_CATEGORIES, EXPENSE_CATEGORY_LABELS, SPLIT_TYPES, SPLIT_TYPE_LABELS,
@@ -150,9 +151,9 @@ function ExpensesPanel({ event, readOnly, onChanged }) {
           <BudgetStat label="Budget" value={budget.budget} />
           <BudgetStat label="Spent" value={budget.spent} />
           <BudgetStat label="Remaining" value={budget.remaining} tone={budget.remaining < 0 ? 'bad' : 'good'} />
-          <div className="rounded-lg border border-gray-200 px-3 py-2">
+          <div className="rounded-xl bg-sand/60 px-3 py-2.5">
             <dt className="text-xs text-gray-500">Used</dt>
-            <dd className="text-lg font-semibold text-gray-900">{budget.usedPercent === null ? '—' : `${budget.usedPercent}%`}</dd>
+            <dd className="font-serif text-xl font-bold text-ink">{budget.usedPercent === null ? '—' : <AnimatedNumber value={`${budget.usedPercent}%`} />}</dd>
           </div>
         </dl>
       )}
@@ -278,10 +279,10 @@ function ExpensesPanel({ event, readOnly, onChanged }) {
 
 function BudgetStat({ label, value, tone }) {
   return (
-    <div className="rounded-lg border border-gray-200 px-3 py-2">
+    <div className="rounded-xl bg-sand/60 px-3 py-2.5">
       <dt className="text-xs text-gray-500">{label}</dt>
-      <dd className={`text-lg font-semibold ${tone === 'bad' ? 'text-red-700' : tone === 'good' ? 'text-emerald-700' : 'text-gray-900'}`}>
-        {formatTaka(value)}
+      <dd className={`font-serif text-xl font-bold ${tone === 'bad' ? 'text-red-700' : tone === 'good' ? 'text-emerald-700' : 'text-ink'}`}>
+        <AnimatedNumber value={formatTaka(value)} />
       </dd>
     </div>
   )

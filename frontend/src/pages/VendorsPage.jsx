@@ -7,6 +7,7 @@ import VendorCard from '../components/VendorCard.jsx'
 import { api } from '../lib/api.js'
 import { PROVIDER_CATEGORIES } from '../lib/providers.js'
 import { BUDGET_BANDS, inBudgetBand, isBudgetBand, readSavedVendors, toggleSavedVendor } from '../lib/vendorBrowse.js'
+import { Skeleton } from '../components/Motion.jsx'
 
 const TYPE_CHIPS = [{ value: '', label: 'All' }, ...PROVIDER_CATEGORIES.map((c) => ({ value: c.value, label: c.label }))]
 
@@ -132,7 +133,17 @@ export default function VendorsPage() {
       </div>
 
       <section className="mt-6" aria-live="polite" aria-busy={loading}>
-        {loading && <p className="text-gray-500">Loading vendors…</p>}
+        {loading && (
+          <div aria-busy="true" className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <p className="sr-only" role="status">Loading vendors…</p>
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="card overflow-hidden">
+                <Skeleton className="aspect-[4/3] rounded-none" />
+                <div className="p-4"><Skeleton className="h-5 w-1/2" /><Skeleton className="mt-2 h-3 w-3/4" /><Skeleton className="mt-4 h-10 rounded-full" /></div>
+              </div>
+            ))}
+          </div>
+        )}
         {!loading && result.error && (
           <LoadError error={result.error} onRetry={() => setVersion((v) => v + 1)} what="vendors" />
         )}
@@ -149,7 +160,7 @@ export default function VendorsPage() {
         {!loading && result.vendors && shown.length > 0 && (
           <>
             <p className="mb-3 text-sm text-gray-600">{shown.length} {shown.length === 1 ? 'vendor' : 'vendors'}</p>
-            <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <ul className="stagger grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {shown.map((vendor) => (
                 <VendorCard
                   key={vendor._id}

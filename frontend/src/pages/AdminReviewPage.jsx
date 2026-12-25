@@ -9,6 +9,7 @@ import { fieldErrorFrom } from '../lib/fieldErrors.js'
 import { CATEGORY_LABELS, CREDENTIAL_STYLES, DOCUMENT_TYPE_LABELS, fileSizeLabel, mapUrl } from '../lib/providers.js'
 import { COORDINATOR_TYPES } from '../lib/roles.js'
 import { MAX_REASON_LENGTH, MIN_REASON_LENGTH, PROOF_TYPE_LABELS } from '../lib/verification.js'
+import { PageLoading } from '../components/Motion.jsx'
 
 const COORDINATOR_LABELS = Object.fromEntries(COORDINATOR_TYPES.map((t) => [t.value, t.label]))
 const when = (date) => (date ? formatDhaka(date, { dateStyle: 'medium', timeStyle: 'short' }) : '—')
@@ -192,7 +193,7 @@ export default function AdminReviewPage() {
       </main>
     )
   }
-  if (!review) return <main className="page text-gray-500">Loading…</main>
+  if (!review) return <PageLoading />
 
   const { kind, user, credential, history } = review
   const badge = CREDENTIAL_STYLES[credential.status] || CREDENTIAL_STYLES.not_submitted

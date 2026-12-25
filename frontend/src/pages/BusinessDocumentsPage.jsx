@@ -6,6 +6,7 @@ import { api } from '../lib/api.js'
 import { formatDhaka } from '../lib/events.js'
 import { useMyProvider } from '../lib/myProvider.js'
 import { CREDENTIAL_STYLES, DOCUMENT_TYPE_LABELS, REQUIRED_DOCUMENTS } from '../lib/providers.js'
+import { PageLoading } from '../components/Motion.jsx'
 
 // /vendor/documents (#19): the vendor uploads their business papers so an admin can check them,
 // sees the review status, and submits for review once every required document is there.
@@ -42,7 +43,7 @@ export default function BusinessDocumentsPage() {
       </main>
     )
   }
-  if (!provider) return <main className="page-form text-gray-500">Loading…</main>
+  if (!provider) return <PageLoading width="page-form" />
 
   const { credential } = provider
   const status = CREDENTIAL_STYLES[credential.status] || CREDENTIAL_STYLES.not_submitted

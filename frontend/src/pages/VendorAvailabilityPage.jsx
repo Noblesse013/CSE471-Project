@@ -6,6 +6,7 @@ import { api } from '../lib/api.js'
 import { addMonths, todayInDhaka, useMonthAvailability } from '../lib/availability.js'
 import { useMyProvider } from '../lib/myProvider.js'
 import { SHIFT_LABELS } from '../lib/providers.js'
+import { PageLoading } from '../components/Motion.jsx'
 
 const toMinutes = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3))
 
@@ -113,7 +114,7 @@ export default function VendorAvailabilityPage() {
       </main>
     )
   }
-  if (!provider) return <main className="page-narrow text-gray-500">Loading…</main>
+  if (!provider) return <PageLoading width="page-narrow" />
 
   const blocked = data ? Object.fromEntries(data.blackoutDates.map((b) => [b.date, b.reason])) : {}
 

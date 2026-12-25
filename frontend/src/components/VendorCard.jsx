@@ -36,12 +36,12 @@ export default function VendorCard({ vendor, saved, onToggleSave, verified = tru
   const facts = [typeLabel, place, capacity.maxGuests > 0 ? `up to ${capacity.maxGuests} guests` : null].filter(Boolean)
 
   return (
-    <Tag className="group flex flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm transition motion-safe:hover:-translate-y-0.5 hover:shadow-md">
-      <div className="relative aspect-[4/3]">
+    <Tag className="card card-hover group flex flex-col overflow-hidden">
+      <div className="relative aspect-[4/3] overflow-hidden">
         {vendor.photo ? (
-          <img src={vendor.photo} alt="" loading="lazy" className="h-full w-full object-cover" />
+          <img src={vendor.photo} alt="" loading="lazy" className="h-full w-full object-cover transition-transform duration-500 motion-safe:group-hover:scale-105" />
         ) : (
-          <div aria-hidden="true" className={`flex h-full w-full items-center justify-center px-6 text-center font-serif text-2xl font-bold ${TILE_BY_CATEGORY[vendor.category] || 'bg-gray-50 text-gray-800'}`}>
+          <div aria-hidden="true" className={`flex h-full w-full items-center justify-center px-6 text-center font-serif text-2xl font-bold transition-transform duration-500 motion-safe:group-hover:scale-105 ${TILE_BY_CATEGORY[vendor.category] || 'bg-gray-50 text-gray-800'}`}>
             {name}
           </div>
         )}

@@ -4,6 +4,7 @@ import PackageForm from '../components/PackageForm.jsx'
 import { api } from '../lib/api.js'
 import { useMyProvider } from '../lib/myProvider.js'
 import { packageFormValues } from '../lib/providers.js'
+import { PageLoading } from '../components/Motion.jsx'
 
 // /vendor/packages/new and /vendor/packages/:packageId/edit: create or edit one of the vendor's packages (#17).
 export default function PackageEditorPage() {
@@ -29,7 +30,7 @@ export default function PackageEditorPage() {
 
   if (missing) return <Navigate to="/vendor/profile/new" replace />
   if (error) return page(<div className="mt-4"><LoadError error={error} onRetry={reload} what="your profile" /></div>)
-  if (!provider) return <main className="page-form text-gray-500">Loading…</main>
+  if (!provider) return <PageLoading width="page-form" />
 
   const pkg = editing ? provider.packages.find((p) => p._id === packageId) : null
   if (editing && !pkg) return page(<p role="alert" className="mt-4 text-red-700">Package not found.</p>)

@@ -5,6 +5,7 @@ import ProviderForm from '../components/ProviderForm.jsx'
 import { api } from '../lib/api.js'
 import { useMyProvider } from '../lib/myProvider.js'
 import { providerFormValues } from '../lib/providers.js'
+import { PageLoading } from '../components/Motion.jsx'
 
 // The vendor edits their own profile (same form as creating it) and manages photos.
 // Saving never changes the approval: only new documents (#19) send it back to review.
@@ -30,7 +31,7 @@ export default function EditProviderPage() {
       </main>
     )
   }
-  if (!provider) return <main className="page-form text-gray-500">Loading…</main>
+  if (!provider) return <PageLoading width="page-form" />
 
   return (
     <main className="page-form">

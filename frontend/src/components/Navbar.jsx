@@ -29,6 +29,15 @@ export default function Navbar() {
   const accountRef = useRef(null)
   const { main, account } = navigationFor(user)
 
+  // A soft shadow under the bar once the page is scrolled, so it reads as floating above it.
+  const [scrolled, setScrolled] = useState(false)
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8)
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+
   // Close both menus after moving to another page.
   const [lastPath, setLastPath] = useState(location.pathname)
   if (lastPath !== location.pathname) {
@@ -70,7 +79,7 @@ export default function Navbar() {
   const roleLabel = user ? ROLE_LABELS[user.role] || user.role : ''
 
   return (
-    <header className="sticky top-0 z-40 border-b border-gray-200/70 bg-canvas/85 backdrop-blur-md">
+    <header data-scrolled={scrolled} className="site-header sticky top-0 z-40 border-b border-gray-200/70 bg-canvas/85 backdrop-blur-md">
       <nav aria-label="Main" className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-6">
           <Link to="/" className="flex shrink-0 items-center gap-2.5" aria-label="Utshob home">

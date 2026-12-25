@@ -11,6 +11,7 @@ import SuggestedFood from '../components/SuggestedFood.jsx'
 import { api } from '../lib/api.js'
 import { formatDhaka } from '../lib/events.js'
 import { REQUEST_STATUS_STYLES, formatQuantity, useFoodUnits } from '../lib/food.js'
+import { PageLoading } from '../components/Motion.jsx'
 
 const SHORT = { dateStyle: 'medium', timeStyle: 'short' }
 
@@ -63,7 +64,7 @@ export default function FoodRequestDetailsPage() {
       </main>
     )
   }
-  if (!request) return <main className="page text-sm text-gray-500">Loading…</main>
+  if (!request) return <PageLoading />
 
   const pending = request.status === 'pending'
   const open = pending || request.status === 'matched'
@@ -109,7 +110,7 @@ export default function FoodRequestDetailsPage() {
                   aria-valuenow={reservedPercent}
                   aria-label="Share of the request reserved"
                 >
-                  <div className="h-full bg-emerald-600" style={{ width: `${reservedPercent}%` }} />
+                  <div className="bar-grow h-full bg-emerald-600" style={{ width: `${reservedPercent}%` }} />
                 </div>
                 <p className="mt-1 text-sm text-gray-700">
                   {formatQuantity(request.reservedQuantity, request.unit, units)} of {amount} reserved

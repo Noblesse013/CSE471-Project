@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { formatTaka } from '../lib/events.js'
 import { eventKpis } from '../lib/eventInsights.js'
+import { AnimatedNumber } from './Motion.jsx'
 
 const ALERT_STYLES = {
   red: 'border-red-300 bg-red-50 text-red-900',
@@ -51,11 +52,11 @@ export function EventKpis({ event, spent = null, spentLoaded = true, foodPlan = 
   return (
     <section aria-labelledby="kpi-heading" className="mt-8">
       <h2 id="kpi-heading" className="text-lg font-semibold text-gray-900">Event at a glance</h2>
-      <dl className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <dl className="stagger mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {tiles.map((tile) => (
           <div key={tile.key} className="card px-5 py-4">
             <dt className="text-sm text-gray-600">{tile.label}</dt>
-            <dd className={`mt-1 font-serif text-3xl font-bold ${tile.tone}`}>{tile.value}</dd>
+            <dd className={`mt-1 font-serif text-3xl font-bold ${tile.tone}`}><AnimatedNumber value={tile.value} /></dd>
             <dd className="text-xs text-gray-500">{tile.hint}</dd>
           </div>
         ))}
@@ -69,7 +70,7 @@ export function EventAlerts({ alerts = [] }) {
   return (
     <section aria-labelledby="alerts-heading" className="mt-6">
       <h2 id="alerts-heading" className="text-lg font-semibold text-gray-900">Alerts</h2>
-      <ul className="mt-3 space-y-3">
+      <ul className="stagger mt-3 space-y-3">
         {alerts.map((alert) => (
           <li
             key={alert.key}

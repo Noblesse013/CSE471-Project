@@ -258,7 +258,7 @@ function PostCard({ post, units, now, deleting, rowError, onDelete }) {
           aria-valuenow={percent}
           aria-label={`Share of ${post.title} reserved`}
         >
-          <span className="block h-full bg-emerald-600" style={{ width: `${percent}%` }} />
+          <span className="bar-grow block h-full bg-emerald-600" style={{ width: `${percent}%` }} />
         </span>
         <p className="mt-1 text-sm text-gray-700">
           <strong>{formatQuantity(post.reservedQuantity, post.unit, units)}</strong> of {formatQuantity(post.quantity, post.unit, units)} reserved

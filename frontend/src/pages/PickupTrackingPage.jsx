@@ -19,6 +19,7 @@ import {
   ACTIVE_STATUSES, FINISHED_STATUSES, NEXT_STATUS, PROBLEM_LABELS, describeActivity, formatDateTime, formatTime,
   formatWindow, isDelayed, pickupRef,
 } from '../lib/pickups.js'
+import { PageLoading } from '../components/Motion.jsx'
 
 // /pickups/:id: Pickup Tracking (#83-#85), laid out like the mockups (Figma): the pickup journey with
 // its actions (Update progress, Report delay, Assign collector, Cancel pickup), then the pickup and
@@ -63,7 +64,7 @@ export default function PickupTrackingPage() {
       </main>
     )
   }
-  if (!pickup) return <main className="page text-sm text-gray-500">Loading…</main>
+  if (!pickup) return <PageLoading />
 
   const amount = formatQuantity(pickup.quantity, pickup.unit, units)
   const finished = FINISHED_STATUSES.includes(pickup.status)

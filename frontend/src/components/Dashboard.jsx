@@ -1,3 +1,5 @@
+import { useCallback, useState } from 'react'
+import { AnimatedNumber, RowsLoading, Skeleton, Toast } from './Motion.jsx'
 import PageHeading from './PageHeading.jsx'
 
 // The parts every dashboard is built from, so they all have the coordinator's layout:
@@ -19,20 +21,25 @@ export function DashboardPage({ eyebrow, title, subtitle, actions, children }) {
   )
 }
 
-// A green "saved" line (e.g. after editing), shown under the heading.
-export function Notice({ children }) {
-  if (!children) return null
-  return <p role="status" className="alert alert-success mt-6">{children}</p>
+// A "saved" message (e.g. after editing), shown as a toast at the bottom of the screen so it is
+// seen wherever the page is scrolled to. Give it a new `key` to show the same words again.
+export function Notice({ children, tone = 'success' }) {
+  const [closed, setClosed] = useState(null)
+  const close = useCallback(() => setClosed(children), [children])
+  if (!children || closed === children) return null
+  return <Toast tone={tone} onClose={close}>{children}</Toast>
 }
 
 // tiles: [{ key, label, value, hint, tone }]. A value of null shows "–" (still loading).
 export function StatTiles({ tiles }) {
   return (
-    <dl className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
+    <dl className="stagger mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
       {tiles.map((tile) => (
         <div key={tile.key} className="card px-5 py-4">
           <dt className="text-sm font-medium text-gray-600">{tile.label}</dt>
-          <dd className={`mt-1 font-serif text-3xl font-bold ${tile.tone || 'text-ink'}`}>{tile.value ?? '–'}</dd>
+          <dd className={`mt-1 font-serif text-3xl font-bold ${tile.tone || 'text-ink'}`}>
+            {tile.value == null ? <Skeleton className="my-1.5 h-7 w-16" /> : <AnimatedNumber value={tile.value} />}
+          </dd>
           {tile.hint && <dd className="text-xs text-gray-500">{tile.hint}</dd>}
         </div>
       ))}
@@ -73,6 +80,7 @@ export function FilterSelect({ value, onChange, options, label = 'Show' }) {
 
 // A small grey line inside the panel: "Loading…", "No requests with this status."
 export function PanelNote({ children }) {
+  if (typeof children === 'string' && children.startsWith('Loading')) return <RowsLoading />
   return <p className="px-5 py-6 text-sm text-gray-500">{children}</p>
 }
 

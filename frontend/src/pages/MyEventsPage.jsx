@@ -7,6 +7,7 @@ import {
 } from '../components/Dashboard.jsx'
 import ActiveEventLimit from '../components/ActiveEventLimit.jsx'
 import { EventAlerts } from '../components/EventInsights.jsx'
+import { Countdown } from '../components/Motion.jsx'
 import MyPlanBox from '../components/MyPlanBox.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
@@ -147,7 +148,7 @@ export default function MyEventsPage() {
         {events && events.length > 0 && shown.length === 0 && <PanelNote>No events here.</PanelNote>}
 
         {shown.length > 0 && (
-          <ul className="divide-y divide-gray-100">
+          <ul className="stagger divide-y divide-gray-100">
             {shown.map((event) => <EventCard key={event._id} event={event} />)}
           </ul>
         )}
@@ -170,9 +171,10 @@ function NextEvent({ bento }) {
       action={{ to: `/events/${event._id}`, label: 'Open event' }}
     >
       <p className="text-3xl font-bold leading-tight">{event.title}</p>
-      <p className="mt-1 text-sm text-emerald-50">
+      <p className="mt-1 text-sm text-brand-50">
         {dayWord(event.eventDate)}, {clock(event.eventDate)} · {event.venue}
       </p>
+      <div className="mt-4"><Countdown to={event.eventDate} light /></div>
       <p className="mt-3 text-sm font-semibold">
         {event.status === 'draft'
           ? 'Draft: add an invitation and publish it so guests can reply.'

@@ -4,6 +4,7 @@ import { API_URL, api } from '../lib/api.js'
 import { formatDhaka } from '../lib/events.js'
 import { CREDENTIAL_STYLES, DOCUMENT_FILE_TYPES, MAX_DOCUMENT_BYTES, fileSizeLabel } from '../lib/providers.js'
 import { PROOF_TYPES, PROOF_TYPE_LABELS } from '../lib/verification.js'
+import { PageLoading } from '../components/Motion.jsx'
 
 // What each status means for the coordinator.
 const STATUS_TEXT = {
@@ -80,7 +81,7 @@ export default function CoordinatorProofPage() {
       </main>
     )
   }
-  if (!credential) return <main className="page-form text-gray-500">Loading…</main>
+  if (!credential) return <PageLoading width="page-form" />
 
   const badge = CREDENTIAL_STYLES[credential.status] || CREDENTIAL_STYLES.not_submitted
   const { document } = credential

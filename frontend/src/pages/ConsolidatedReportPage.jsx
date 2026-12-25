@@ -5,6 +5,7 @@ import { api, apiDownload } from '../lib/api.js'
 import { formatDhaka, formatTaka } from '../lib/events.js'
 import { UPGRADE_PATH, needsUpgrade } from '../lib/plans.js'
 import { quantitiesText } from '../lib/reports.js'
+import { PageLoading } from '../components/Motion.jsx'
 
 // /reports (#100, Enterprise): one report across all the host's events. Money adds up across
 // events; food stays split into orphanage acceptance and street distribution.
@@ -49,7 +50,7 @@ export default function ConsolidatedReportPage() {
       </main>
     )
   }
-  if (!report) return <main className="page text-gray-500">Loading the report…</main>
+  if (!report) return <PageLoading />
 
   const { totals } = report
   return (
