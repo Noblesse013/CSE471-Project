@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { AnimatedNumber, Skeleton } from './Motion.jsx'
+import { Marigold, Sparkle } from './Stickers.jsx'
 
 // The bento box at the top of the coordinator, donor and host dashboards: tiles of different
 // sizes, each with one job. The most important thing gets the big green tile.
@@ -22,8 +23,10 @@ export function BentoGrid({ label, children }) {
 export function BigTile({ title, value, detail, action, children }) {
   return (
     <div className="festive-panel sheen col-span-2 flex min-h-44 flex-col justify-between gap-4 rounded-[18px] border-2 border-ink p-6 text-white shadow-raised md:row-span-2">
-      <p className="eyebrow self-start bg-paper text-brand-700">{title}</p>
-      <div>
+      <Marigold className="spin-slow pointer-events-none absolute -right-12 -bottom-12 w-40 opacity-95" />
+      <Sparkle className="twinkle pointer-events-none absolute top-5 right-6 w-7" />
+      <p className="eyebrow relative self-start bg-paper text-brand-700">{title}</p>
+      <div className="relative">
         {value !== undefined && <p className="font-display text-6xl leading-none [text-shadow:3px_3px_0_var(--color-ink)]"><Value value={value} /></p>}
         {children}
         {detail && <p className="mt-2 text-sm text-brand-50">{detail}</p>}
@@ -40,7 +43,7 @@ export function BigTile({ title, value, detail, action, children }) {
 // warn: turns the tile amber, for something that needs attention (late, ending soon).
 export function Tile({ label, value, hint, warn = false }) {
   return (
-    <div className={`bento-tile card p-5 text-ink ${warn ? 'is-warn' : ''}`}>
+    <div className={`bento-tile card tilt-3d p-5 text-ink ${warn ? 'is-warn' : ''}`}>
       <p className="flex items-start justify-between gap-2 text-sm leading-snug font-bold">
         {label}
         {warn && <span className="shrink-0 rounded-full bg-ink px-2 py-0.5 font-display text-[10px] text-butter">Look</span>}

@@ -10,6 +10,33 @@ export const EVENT_TYPES = [
 ]
 export const EVENT_TYPE_LABELS = Object.fromEntries(EVENT_TYPES.map((t) => [t.value, t.label]))
 
+// "Shapla Convention Hall, Mirpur 1, Dhaka": the division is added only when the venue doesn't
+// already end with it (so it never reads "Dhaka, Dhaka").
+export function placeOf(event) {
+  const venue = String(event.venue || '').trim()
+  const division = String(event.division || '').trim()
+  if (!division || venue.toLowerCase().endsWith(division.toLowerCase())) return venue
+  return venue ? `${venue}, ${division}` : division
+}
+
+// Each kind of event has its own colours, so a host can tell their events apart at a glance:
+// `type` is the strong colour (a ticket's stub, a title's shadow), `soft` the light one behind
+// ink text, and `sticker` names the picture from components/Stickers.jsx.
+export const EVENT_TYPE_THEMES = {
+  wedding: { type: '#ec207a', soft: '#ffc6dd', sticker: 'marigold' },
+  birthday: { type: '#ffa812', soft: '#ffe390', sticker: 'balloons' },
+  corporate: { type: '#00a9a6', soft: '#9be6e0', sticker: 'sparkle' },
+  religious: { type: '#2f9a45', soft: '#c4e8ab', sticker: 'lantern' },
+  community: { type: '#007d7b', soft: '#ffd05a', sticker: 'kite' },
+  other: { type: '#c0105e', soft: '#f8ecd3', sticker: 'sparkle' },
+}
+export const themeFor = (eventType) => EVENT_TYPE_THEMES[eventType] || EVENT_TYPE_THEMES.other
+// The theme as CSS variables, for style={…} on a banner or a ticket.
+export const themeStyle = (eventType) => {
+  const theme = themeFor(eventType)
+  return { '--type': theme.type, '--type-soft': theme.soft }
+}
+
 export const DIVISIONS = ['Dhaka', 'Chattogram', 'Rajshahi', 'Khulna', 'Barishal', 'Sylhet', 'Rangpur', 'Mymensingh']
 
 export const STATUS_STYLES = {

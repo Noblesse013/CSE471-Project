@@ -255,6 +255,33 @@ body {
   .bunting > span:nth-child(5n + 3) { background: var(--color-butter); }
   .bunting > span:nth-child(5n + 4) { background: var(--color-leaf); }
   .bunting > span:nth-child(5n + 5) { background: var(--color-brand-500); }
+
+  /* The event page's header, coloured by the kind of event (--type and --type-soft come from
+     EVENT_TYPE_THEMES in lib/events.js): soft rays and dots, an ink frame, a strip of actions. */
+  .event-banner {
+    @apply relative overflow-hidden rounded-[18px] border-2 border-ink;
+    box-shadow: var(--shadow-raised);
+    background-color: var(--type-soft);
+    background-image:
+      radial-gradient(circle, rgb(58 20 78 / 0.09) 1.1px, transparent 1.6px),
+      repeating-conic-gradient(from 0deg at 92% 118%, var(--type-soft) 0deg 6deg, color-mix(in srgb, var(--type-soft) 50%, white) 6deg 12deg);
+    background-size: 16px 16px, 100% 100%;
+  }
+  .event-banner .page-title { text-shadow: 3px 3px 0 var(--type); }
+  .event-banner .bunting > span:nth-child(5n + 3) { background: var(--color-brand-700); }
+
+  /* A row like a ticket: a coloured stub on the left, torn off along a dashed line. */
+  .ticket-edge { position: relative; }
+  .ticket-edge::before {
+    content: ""; position: absolute; inset: 0 auto 0 0; width: 7px; background: var(--type, var(--color-marigold));
+    border-right: 2px dashed rgb(58 20 78 / 0.35);
+  }
+
+  /* A meter of small segments, one per step ("3 of 6 done"). */
+  .step-meter { @apply flex gap-1; }
+  .step-meter > span { @apply h-2 flex-1 rounded-full border-[1.5px] border-ink bg-paper; }
+  .step-meter > span[data-done="true"] { @apply bg-leaf; }
+  .step-meter > span[data-next="true"] { @apply bg-marigold; }
 }
 
 /*
@@ -285,6 +312,13 @@ body {
 @keyframes ticker { to { transform: translateX(-50%); } }
 @keyframes sway { 0%, 100% { rotate: -1.2deg; } 50% { rotate: 1.2deg; } }
 @keyframes bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -6px; } }
+@keyframes spin { to { rotate: 360deg; } }
+@keyframes float { 0%, 100% { translate: 0 0; rotate: -5deg; } 50% { translate: 0 -12px; rotate: 5deg; } }
+@keyframes swing { 0%, 100% { rotate: -7deg; } 50% { rotate: 7deg; } }
+@keyframes twinkle { 0%, 100% { scale: 1; opacity: 1; } 50% { scale: 0.6; opacity: 0.55; } }
+@keyframes step-ring { 0% { box-shadow: 0 0 0 0 rgb(255 168 18 / 0.75); } 100% { box-shadow: 0 0 0 11px rgb(255 168 18 / 0); } }
+@keyframes reveal { from { opacity: 0; transform: translateY(28px) rotate(-0.8deg) scale(0.98); } }
+@keyframes pop { 0% { scale: 1; } 40% { scale: 1.18; } 100% { scale: 1; } }
 
 .skeleton {
   border-radius: 0.5rem;
@@ -294,6 +328,36 @@ body {
 .card-hover { transition: translate 180ms ease, box-shadow 180ms ease, rotate 180ms ease; }
 .card-hover:hover { box-shadow: var(--shadow-raised); }
 .site-header { transition: box-shadow 200ms ease, background-color 200ms ease; }
+
+/* Cards that lean towards the pointer, with a soft light where it is (lib/tilt3d.js sets
+   --rx, --ry, --mx, --my and .is-tilting; only for a mouse, and not for reduced motion). */
+.tilt-3d { position: relative; transition: transform 260ms cubic-bezier(0.2, 0.7, 0.2, 1), box-shadow 180ms ease, rotate 200ms ease, translate 200ms ease; }
+.tilt-3d::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0;
+  background: radial-gradient(circle at var(--mx, 50%) var(--my, 50%), rgb(255 255 255 / 0.5), transparent 58%);
+  transition: opacity 220ms ease;
+}
+.tilt-3d.is-tilting { transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(-4px); transition: transform 80ms linear, box-shadow 180ms ease, rotate 200ms ease; box-shadow: var(--shadow-raised); }
+.tilt-3d.is-tilting::after { opacity: 1; }
+
+/* The sliding marker under the active navbar link (Navbar.jsx moves it with --x and --w). */
+.nav-marker {
+  position: absolute; top: 50%; left: 0; height: 34px; width: var(--w, 0px); translate: var(--x, 0px) -50%;
+  border: 2px solid var(--color-ink); border-radius: 10px; background: var(--color-marigold);
+  box-shadow: 0 2px 0 var(--color-ink); pointer-events: none; z-index: 0;
+}
+.nav-marker[data-ready="true"] { transition: translate 340ms cubic-bezier(0.3, 1.3, 0.5, 1), width 340ms cubic-bezier(0.3, 1.3, 0.5, 1); }
+
+/* Where "Take me there" landed: a marigold highlight that fades (Journey.jsx). */
+@keyframes flash {
+  0%, 35% { background-color: var(--color-marigold-light); box-shadow: 0 0 0 8px var(--color-marigold-light); }
+  100% { background-color: transparent; box-shadow: 0 0 0 8px transparent; }
+}
+.flash { border-radius: 8px; animation: flash 1.8s ease-out; }
+.flash:focus { outline: none; }
+
+/* The current step of the event journey, beating gently. */
+.step-now { position: relative; }
 .site-header[data-scrolled="true"] { box-shadow: 0 3px 0 0 var(--color-brand-500), 0 12px 24px -18px rgb(58 20 78 / 0.5); }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -322,5 +386,30 @@ body {
     content: ""; position: absolute; inset: -20% auto -20% 0; width: 35%; z-index: -1; pointer-events: none;
     background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.16), transparent);
     animation: sheen 7s ease-in-out 1.2s infinite;
+  }
+
+  /* Stickers: a slow spin, a float, a lantern's swing, a sparkle's twinkle; .pop on hover. */
+  .spin-slow { animation: spin 26s linear infinite; }
+  .float { animation: float 5.5s ease-in-out infinite; }
+  .float-late { animation: float 6.5s ease-in-out -2.5s infinite; }
+  .swing { transform-origin: top center; animation: swing 4.2s ease-in-out infinite; }
+  .twinkle { animation: twinkle 2.4s ease-in-out infinite; }
+  .twinkle-late { animation: twinkle 2.4s ease-in-out -1.2s infinite; }
+  .pop-hover:hover { animation: pop 420ms ease; }
+  .step-now::after { content: ""; position: absolute; inset: -2px; border-radius: 9999px; animation: step-ring 1.6s ease-out infinite; pointer-events: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-marker[data-ready="true"], .tilt-3d { transition: none; }
+}
+
+/* Long pages: sections slide up into place as they scroll into view, where the browser can tie
+   an animation to scrolling (elsewhere they are simply there). */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .reveal, .reveal-children > * {
+      animation: reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 45%;
+    }
   }
 }

@@ -21,7 +21,7 @@ const STYLES = {
   // UI STYLE: four columns of plan cards on wide screens, two on tablets, one on phones.
   grid: 'stagger mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4',
   // UI STYLE: one plan card; the current plan gets a green border.
-  card: 'card card-hover flex flex-col p-5',
+  card: 'card tilt-3d flex flex-col p-5',
   currentCard: 'flex flex-col rounded-2xl border-2 border-brand-500 bg-white p-5 shadow-raised',
   cardHeader: 'flex items-start justify-between gap-2',
   planName: 'text-lg font-semibold text-gray-900',

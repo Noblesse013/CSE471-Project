@@ -7,6 +7,9 @@ import EventFinance from '../components/EventFinance.jsx'
 import EventLeftovers from '../components/EventLeftovers.jsx'
 import EventStatusActions from '../components/EventStatusActions.jsx'
 import { EventAlerts, EventKpis } from '../components/EventInsights.jsx'
+import { Bunting } from '../components/Festive.jsx'
+import { JourneyTracker } from '../components/Journey.jsx'
+import { Burst, TypeSticker } from '../components/Stickers.jsx'
 import InvitationPanel from '../components/InvitationPanel.jsx'
 import { DietarySummaryCard, MenuDiets } from '../components/DietarySection.jsx'
 import MenuBudget from '../components/MenuBudget.jsx'
@@ -16,7 +19,8 @@ import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
 import { useDietaryTags } from '../lib/dietaryTags.js'
 import { eventAlerts } from '../lib/eventInsights.js'
-import { EVENT_TYPE_LABELS, LOCKED_STATUSES, formatDhaka, formatTaka } from '../lib/events.js'
+import { daysAway } from '../lib/dashboards.js'
+import { EVENT_TYPE_LABELS, LOCKED_STATUSES, formatDhaka, formatTaka, placeOf, themeFor, themeStyle } from '../lib/events.js'
 import { useActiveSection } from '../lib/useActiveSection.js'
 import { useNow } from '../lib/useNow.js'
 
@@ -109,6 +113,8 @@ export default function EventDetailsPage() {
 
   const locked = LOCKED_STATUSES.includes(event.status)
   const rsvp = event.rsvpSummary
+  const theme = themeFor(event.eventType)
+  const stamp = countdownWords(event, now)
 
   return (
     <main className="page">
@@ -116,22 +122,32 @@ export default function EventDetailsPage() {
 
       <Notice key={notice.n}>{notice.text}</Notice>
 
-      <header className="mt-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-3">
-            <p className="eyebrow">{EVENT_TYPE_LABELS[event.eventType] || event.eventType}</p>
-            <StatusBadge status={event.status} />
+      {/* The banner takes the colours and sticker of the kind of event (lib/events.js). */}
+      <header className="event-banner page-enter mt-5" style={themeStyle(event.eventType)}>
+        <Bunting count={32} className="border-t-0" />
+        <div className="relative grid gap-6 px-5 pt-3 pb-6 sm:px-8 md:grid-cols-[minmax(0,1fr)_14rem] md:items-center">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="eyebrow">{EVENT_TYPE_LABELS[event.eventType] || event.eventType}</p>
+              <StatusBadge status={event.status} />
+            </div>
+            <h1 className="page-title mt-3">{event.title}</h1>
+            <ul className="mt-4 flex flex-wrap gap-2 text-sm">
+              <li className="chip bg-paper py-1 text-sm">{formatDhaka(event.eventDate)}</li>
+              <li className="chip bg-paper py-1 text-sm">{placeOf(event)}</li>
+              <li className="chip bg-paper py-1 text-sm">{event.guestCount} guests</li>
+              {stamp.text && <li className="chip bg-marigold py-1 text-sm md:hidden">{stamp.text}</li>}
+            </ul>
           </div>
-          <h1 className="page-title mt-2">{event.title}</h1>
-          <p className="mt-2 flex flex-col gap-x-3 gap-y-0.5 text-sm text-gray-600 sm:flex-row sm:flex-wrap sm:text-base">
-            <span>{formatDhaka(event.eventDate)}</span>
-            <span aria-hidden="true" className="hidden text-gray-300 sm:inline">·</span>
-            <span>{event.venue}, {event.division}</span>
-            <span aria-hidden="true" className="hidden text-gray-300 sm:inline">·</span>
-            <span>{event.guestCount} guests</span>
-          </p>
+          <div aria-hidden="true" className="relative hidden h-40 md:block">
+            <TypeSticker name={theme.sticker} className="pop-hover absolute top-0 right-0 w-28" />
+            <Burst className="absolute bottom-0 left-0 h-[7.5rem] w-[7.5rem] -rotate-12" colour="#fffdf7">
+              <span className="block text-2xl">{stamp.big}</span>
+              {stamp.small && <span className="mt-0.5 block text-[9px] tracking-wide">{stamp.small}</span>}
+            </Burst>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+        <div id="event-actions" className="flex flex-wrap items-center gap-2 border-t-2 border-ink bg-paper/90 px-5 py-3 sm:gap-3 sm:px-8">
           <EventStatusActions event={event} onChanged={(updated, message) => { setEvent(updated); setNotice(message) }} />
           {event.status === 'completed' && (
             <Link
@@ -159,12 +175,14 @@ export default function EventDetailsPage() {
         <p className="alert alert-error mt-4">Cancelled: {event.cancellationReason}</p>
       )}
 
+      <JourneyTracker event={event} now={now} />
+
       <EventKpis event={event} spent={budget ? budget.spent : null} spentLoaded={budgetLoaded} foodPlan={foodPlan} />
       <EventAlerts alerts={eventAlerts(event, { spent: budget ? budget.spent : null, now })} />
 
       {/* Two columns on wide screens: the work on the left, the facts and replies beside it. */}
       <div className="mt-2 grid gap-x-10 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="min-w-0">
+        <div className="reveal-children min-w-0">
           {event.status === 'completed' && <EventLeftovers eventId={event._id} />}
 
           <InvitationPanel
@@ -215,7 +233,7 @@ export default function EventDetailsPage() {
           <div className="flex h-full flex-col gap-6 pt-8">
             <dl className="card grid grid-cols-2 gap-x-4 px-5 py-2 lg:grid-cols-1 lg:py-0">
               <Detail label="When (Dhaka time)">{formatDhaka(event.eventDate)}</Detail>
-              <Detail label="Where">{event.venue}, {event.division}</Detail>
+              <Detail label="Where">{placeOf(event)}</Detail>
               <Detail label="Guests expected">{event.guestCount}</Detail>
               <Detail label="Budget">{formatTaka(event.budget)}</Detail>
               <Detail label="Organizers">{event.organizers.join(', ')}</Detail>
@@ -263,6 +281,19 @@ export default function EventDetailsPage() {
       </div>
     </main>
   )
+}
+
+// The words on the banner's stamp: "17 / days to go", "Today", "Held". `text` is the same as one
+// line, for the small screens that show a chip instead.
+function countdownWords(event, now) {
+  if (event.status === 'cancelled') return { big: '✕', small: 'cancelled', text: '' }
+  if (event.status === 'completed') return { big: 'Held', small: '', text: '' }
+  const away = daysAway(event.eventDate, now)
+  if (away === 'today') return { big: 'Today', small: 'it’s the day', text: 'Today!' }
+  if (away === 'tomorrow') return { big: '1', small: 'day to go', text: 'Tomorrow!' }
+  const days = Number((away.match(/\d+/) || [])[0])
+  if (days) return { big: String(days), small: 'days to go', text: `${days} days to go` }
+  return { big: 'Done?', small: 'mark it held', text: '' }
 }
 
 // Jump links in the sidebar; the ids are the headings of the sections above.

@@ -1,12 +1,17 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/auth-context.js'
+import { celebrate } from '../lib/confetti.js'
 import { initials, navigationFor } from '../lib/navigation.js'
 import { ROLE_LABELS } from '../lib/roles.js'
 import NotificationBell from './NotificationBell.jsx'
 
 const linkClass = ({ isActive }) => `rounded-[10px] border-2 px-3 py-1.5 text-sm font-bold transition-colors ${
   isActive ? 'border-ink bg-marigold text-ink shadow-[0_2px_0_var(--color-ink)]' : 'border-transparent text-ink hover:border-ink/20 hover:bg-butter'
+}`
+// The main links on wide screens: the marigold marker behind them shows the active one.
+const deskLinkClass = ({ isActive }) => `relative z-10 rounded-[10px] border-2 border-transparent px-3 py-1.5 text-sm font-bold text-ink transition-colors ${
+  isActive ? '' : 'hover:text-brand-800'
 }`
 const mobileLinkClass = ({ isActive }) => `block rounded-[10px] border-2 px-3.5 py-2.5 text-sm font-bold ${
   isActive ? 'border-ink bg-marigold text-ink' : 'border-transparent text-ink hover:bg-butter'
@@ -37,6 +42,30 @@ export default function Navbar() {
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)
   }, [])
+
+  // The marker slides to the link under the mouse, and back to the active one (or away) after.
+  const linksRef = useRef(null)
+  const markerRef = useRef(null)
+  function moveMarker(link) {
+    const marker = markerRef.current
+    if (!marker) return
+    if (!link) { marker.style.opacity = '0'; return }
+    marker.style.opacity = '1'
+    marker.style.setProperty('--x', `${link.offsetLeft}px`)
+    marker.style.setProperty('--w', `${link.offsetWidth}px`)
+  }
+  const markActive = () => moveMarker(linksRef.current && linksRef.current.querySelector('a[aria-current="page"]'))
+  useLayoutEffect(() => {
+    markActive()
+    // Turn the slide on only after the first placement, so it doesn't fly in from the left.
+    const frame = requestAnimationFrame(() => { if (markerRef.current) markerRef.current.dataset.ready = 'true' })
+    if (document.fonts) document.fonts.ready.then(markActive)
+    window.addEventListener('resize', markActive)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('resize', markActive)
+    }
+  })
 
   // Close both menus after moving to another page.
   const [lastPath, setLastPath] = useState(location.pathname)
@@ -82,16 +111,33 @@ export default function Navbar() {
     <header data-scrolled={scrolled} className="site-header sticky top-0 z-40 border-b-2 border-ink bg-canvas/90 backdrop-blur-md">
       <nav aria-label="Main" className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-6">
-          <Link to="/" className="flex shrink-0 items-center gap-2.5" aria-label="Utshob home">
-            <span aria-hidden="true" className="flex h-10 w-10 -rotate-6 items-center justify-center rounded-[10px] border-2 border-ink bg-marigold text-xl leading-none font-extrabold text-ink shadow-[2px_2px_0_var(--color-ink)] transition-transform hover:rotate-0" lang="bn">উ</span>
+          <Link
+            to="/"
+            className="group flex shrink-0 items-center gap-2.5"
+            aria-label="Utshob home"
+            onClick={(event) => {
+              const box = event.currentTarget.getBoundingClientRect()
+              celebrate({ x: (box.left + 20) / window.innerWidth, y: (box.top + 20) / window.innerHeight, count: 70 })
+            }}
+          >
+            <span aria-hidden="true" className="flex h-10 w-10 -rotate-6 items-center justify-center rounded-[10px] border-2 border-ink bg-marigold text-xl leading-none font-extrabold text-ink shadow-[2px_2px_0_var(--color-ink)] transition-transform duration-300 group-hover:rotate-[354deg] group-hover:bg-marigold-light" lang="bn">উ</span>
             <span className="flex items-baseline gap-2">
               <span className="font-display text-xl text-ink sm:text-2xl">Utshob</span>
               <span className="hidden text-base font-bold text-brand-700 sm:inline" lang="bn">উৎসব</span>
             </span>
           </Link>
           {!loading && (
-            <div className="hidden items-center gap-1 md:flex">
-              {main.map((item) => <NavLink key={item.to} to={item.to} className={linkClass}>{item.label}</NavLink>)}
+            <div
+              ref={linksRef}
+              className="relative hidden items-center gap-1 md:flex"
+              onMouseOver={(event) => {
+                const link = event.target instanceof Element && event.target.closest('a')
+                if (link) moveMarker(link)
+              }}
+              onMouseLeave={markActive}
+            >
+              <span ref={markerRef} aria-hidden="true" className="nav-marker" style={{ opacity: 0 }} />
+              {main.map((item) => <NavLink key={item.to} to={item.to} className={deskLinkClass}>{item.label}</NavLink>)}
             </div>
           )}
         </div>

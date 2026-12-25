@@ -3,7 +3,8 @@ import { prefersReducedMotion } from './motion.js'
 // A short burst of festive paper for a happy moment (an event published, a guest saying yes).
 // Draws on one canvas over the page, ignores clicks, and removes itself after about two seconds.
 // Does nothing for people who asked for less motion.
-const COLOURS = ['#b45309', '#e0a100', '#d88d49', '#2f6db5', '#f0d0a8', '#15803d']
+// The festival colours: pink, marigold, butter, turquoise, leaf and blush.
+const COLOURS = ['#ec207a', '#ffa812', '#ffe390', '#00a9a6', '#2f9a45', '#ffc6dd']
 
 export function celebrate({ x = 0.5, y = 0.35, count = 140 } = {}) {
   if (typeof document === 'undefined' || prefersReducedMotion()) return

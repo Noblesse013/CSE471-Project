@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react'
 import { AnimatedNumber, RowsLoading, Skeleton, Toast } from './Motion.jsx'
 import PageHeading from './PageHeading.jsx'
+import { Kite, Sparkle } from './Stickers.jsx'
 
 // The parts every dashboard is built from, so they all have the coordinator's layout:
 //
@@ -47,7 +48,7 @@ const TILE_COLOURS = ['tile-turquoise', 'tile-marigold', 'tile-leaf', 'tile-blus
 export function CountTile({ label, value, hint, tone = '', index = 0 }) {
   const alert = /red|amber/.test(tone) && value != null && value !== 0 && value !== '0'
   return (
-    <div className={`card px-5 py-4 ${alert ? 'border-red-700' : TILE_COLOURS[index % TILE_COLOURS.length]}`}>
+    <div className={`card tilt-3d px-5 py-4 ${alert ? 'border-red-700' : TILE_COLOURS[index % TILE_COLOURS.length]}`}>
       <dt className="flex items-start justify-between gap-2 text-sm leading-snug font-bold text-ink">
         {label}
         {alert && <span className="shrink-0 rounded-full bg-red-700 px-2 py-0.5 font-display text-[10px] text-white">Check</span>}
@@ -101,6 +102,11 @@ export function PanelNote({ children }) {
 export function PanelEmpty({ title, children }) {
   return (
     <div className="px-5 py-10 text-center">
+      <div aria-hidden="true" className="relative mx-auto mb-3 h-24 w-24">
+        <Kite className="float absolute inset-x-5 top-0 h-24" />
+        <Sparkle className="twinkle absolute top-1 left-0 w-5" />
+        <Sparkle className="twinkle-late absolute right-0 bottom-6 w-4" colour="#00a9a6" />
+      </div>
       <p className="font-serif text-lg font-bold text-ink">{title}</p>
       {children && <p className="mt-1 text-sm text-gray-600">{children}</p>}
     </div>

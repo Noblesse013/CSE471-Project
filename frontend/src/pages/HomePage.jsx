@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/auth-context.js'
 import { Bunting, Ticker } from '../components/Festive.jsx'
+import { Lantern, Sparkle } from '../components/Stickers.jsx'
 import { vendorSearchPath } from '../lib/vendorBrowse.js'
 import './HomePage.css'
 
@@ -326,6 +327,10 @@ function ScrollStory() {
     <section ref={sectionRef} style={{ height: `${STOPS * 70 + 30}vh` }} className="relative" aria-label="Where extra food goes">
       <div className="sticky top-20 flex h-[calc(100vh-6rem)] max-h-[780px] min-h-[520px] flex-col overflow-hidden rounded-[22px] border-2 border-ink bg-paper shadow-raised">
         <Bunting count={34} className="absolute inset-x-0 top-0 z-20" />
+        <Lantern className="swing pointer-events-none absolute top-0 left-[44%] z-20 w-11" />
+        <Lantern className="swing pointer-events-none absolute top-0 left-[49%] z-20 w-8 [animation-delay:-2s]" colour="#ffa812" />
+        <Sparkle className="twinkle pointer-events-none absolute right-8 bottom-16 z-20 w-8" />
+        <Sparkle className="twinkle-late pointer-events-none absolute right-24 bottom-8 z-20 w-5" colour="#00a9a6" />
         {/* The dark curved shape on the right */}
         <svg className="pointer-events-none absolute right-0 top-0 h-full w-[55%]" viewBox="0 0 500 600" preserveAspectRatio="none" aria-hidden="true">
           <path d="M500 0 V600 H70 C20 520 50 440 100 390 C160 330 110 250 140 175 C170 100 250 85 295 55 C335 28 355 0 420 0 Z" fill={INK} />

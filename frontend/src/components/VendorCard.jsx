@@ -36,7 +36,7 @@ export default function VendorCard({ vendor, saved, onToggleSave, verified = tru
   const facts = [typeLabel, place, capacity.maxGuests > 0 ? `up to ${capacity.maxGuests} guests` : null].filter(Boolean)
 
   return (
-    <Tag className="card card-hover group flex flex-col overflow-hidden">
+    <Tag className="card tilt-3d group flex flex-col overflow-hidden">
       <div className="relative aspect-[4/3] overflow-hidden">
         {vendor.photo ? (
           <img src={vendor.photo} alt="" loading="lazy" className="h-full w-full object-cover transition-transform duration-500 motion-safe:group-hover:scale-105" />
