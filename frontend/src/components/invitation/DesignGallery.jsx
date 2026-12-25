@@ -69,8 +69,8 @@ export default function DesignGallery({ value, onChange, event, message }) {
                   <p className="text-xs text-gray-600">{design ? REVEALS[design.reveal] : item.description}</p>
                 </div>
                 {design && (
-                  <button type="button" onClick={() => setPreviewing(design)} className="btn btn-secondary btn-sm shrink-0" aria-label={`Preview the ${item.label} design`}>
-                    ▶
+                  <button type="button" onClick={() => setPreviewing(design)} className="btn btn-secondary btn-sm shrink-0" aria-label={`Preview the ${item.label} design and its opening`}>
+                    ▶ Play
                   </button>
                 )}
               </div>
@@ -98,9 +98,10 @@ export function PreviewDialog({ design, card, message, chosen, onUse, onClose })
   const ref = useRef(null)
   const [round, setRound] = useState(0)
   useEffect(() => {
+    // Not closed on cleanup: in development React runs this twice, and closing it in between fired
+    // onClose and shut the preview at once. Removing the dialog from the page ends it anyway.
     const dialog = ref.current
     if (dialog && !dialog.open) dialog.showModal()
-    return () => { if (dialog && dialog.open) dialog.close() }
   }, [])
 
   return (

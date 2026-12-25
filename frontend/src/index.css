@@ -495,6 +495,26 @@ body {
   }
 }
 
+/* ---------- Gentle motion inside the invitation designs (components/invitation/DesignArt.jsx) ----------
+   Garlands, lanterns and leaves sway from where they hang, balloons and kites bob, sparkles
+   twinkle, candles flicker and mandalas turn slowly. Only with motion allowed. */
+@media (prefers-reduced-motion: no-preference) {
+  .inv-sway { transform-box: fill-box; transform-origin: 50% 0; animation: inv-sway 3.4s ease-in-out infinite alternate; }
+  .inv-sway-root { transform-box: fill-box; transform-origin: 50% 100%; animation: inv-sway-soft 5s ease-in-out infinite alternate; }
+  .inv-bob { animation: inv-bob 3.2s ease-in-out infinite alternate; }
+  .inv-twinkle { transform-box: fill-box; transform-origin: center; animation: inv-twinkle 2.4s ease-in-out infinite; }
+  .inv-spin { transform-box: fill-box; transform-origin: center; animation: inv-spin 80s linear infinite; }
+  .inv-flicker { transform-box: fill-box; transform-origin: 50% 100%; animation: inv-flicker 0.8s ease-in-out infinite alternate; }
+  .inv-drift { animation: inv-drift 7s ease-in-out infinite alternate; }
+}
+@keyframes inv-sway { from { transform: rotate(-3.5deg); } to { transform: rotate(3.5deg); } }
+@keyframes inv-sway-soft { from { transform: rotate(-1.5deg); } to { transform: rotate(1.5deg); } }
+@keyframes inv-bob { from { transform: translateY(-5px); } to { transform: translateY(5px); } }
+@keyframes inv-twinkle { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.55); opacity: 0.45; } }
+@keyframes inv-spin { to { transform: rotate(360deg); } }
+@keyframes inv-flicker { from { transform: scale(1, 1); } to { transform: scale(0.85, 1.15); } }
+@keyframes inv-drift { from { transform: translateY(-6px); } to { transform: translateY(6px); } }
+
 /* ---------- Invitation openings (components/invitation/Reveal.jsx) ----------
    The card waits under a cover until the guest taps it. Only the opening moves; with reduced
    motion Reveal skips straight to the open card. */

@@ -44,7 +44,7 @@ function Garland({ colours, swags = 3, sag = 46, width = 400, strand = 5 }) {
         )
       })}
       {range(swags + 1).map((s) => (
-        <g key={`h${s}`}>
+        <g key={`h${s}`} className="inv-sway" style={{ animationDelay: `${-s * 0.7}s` }}>
           {range(strand).map((i) => <Flower key={i} x={s * step} y={10 + i * 13} r={6.5} petal={i % 2 ? colours.accent2 : colours.accent} middle={colours.bg} />)}
           <path d={`M${s * step - 4},${12 + strand * 13} l4,14 l4,-14z`} fill={colours.accent} />
         </g>
@@ -57,7 +57,7 @@ function Garland({ colours, swags = 3, sag = 46, width = 400, strand = 5 }) {
 export function Mandala({ cx, cy, r, colour, opacity = 1 }) {
   const rings = [[16, 0.95, 0.16], [12, 0.7, 0.14], [8, 0.45, 0.13]]
   return (
-    <g opacity={opacity} fill="none" stroke={colour} strokeWidth="1.6">
+    <g opacity={opacity} fill="none" stroke={colour} strokeWidth="1.6" className="inv-spin">
       {rings.map(([n, at, size]) => range(n).map((i) => (
         <ellipse key={`${at}-${i}`} cx={cx} cy={cy - r * at + r * size} rx={r * size * 0.55} ry={r * size} transform={`rotate(${(i / n) * 360} ${cx} ${cy})`} />
       )))}
@@ -86,7 +86,7 @@ function Paisley({ x, y, scale = 1, rotate = 0, colour, fill = 'none' }) {
 // An alpona ring: lotus petals, rings and dots, as painted on a floor in rice paste.
 function AlponaRing({ cx, cy, r, colour, accent, opacity = 1 }) {
   return (
-    <g opacity={opacity} fill="none" stroke={colour} strokeWidth="2">
+    <g opacity={opacity} fill="none" stroke={colour} strokeWidth="2" className="inv-spin">
       <circle cx={cx} cy={cy} r={r} />
       <circle cx={cx} cy={cy} r={r * 0.72} />
       <circle cx={cx} cy={cy} r={r * 0.2} fill={accent} />
@@ -126,7 +126,7 @@ function AlponaBand({ y, colour, accent, flip = false }) {
 // A hanging lantern on a cord, with a soft glow.
 function HangingLantern({ x, length, colour, glow, outline, scale = 1 }) {
   return (
-    <g>
+    <g className="inv-sway" style={{ animationDelay: `${-(x % 7) * 0.5}s` }}>
       <line x1={x} y1="0" x2={x} y2={length} stroke={outline} strokeOpacity="0.7" strokeWidth="1.2" />
       <g transform={`translate(${x} ${length}) scale(${scale})`}>
         <circle cx="0" cy="22" r="26" fill={glow} opacity="0.22" />
@@ -142,12 +142,12 @@ function HangingLantern({ x, length, colour, glow, outline, scale = 1 }) {
 }
 
 export function Sparkle({ x, y, r, colour, opacity = 1 }) {
-  return <path transform={`translate(${x} ${y})`} opacity={opacity} fill={colour} d={`M0,${-r} Q${r * 0.18},${-r * 0.18} ${r},0 Q${r * 0.18},${r * 0.18} 0,${r} Q${-r * 0.18},${r * 0.18} ${-r},0 Q${-r * 0.18},${-r * 0.18} 0,${-r}Z`} />
+  return <g transform={`translate(${x} ${y})`}><path className="inv-twinkle" style={{ animationDelay: `${-((x + y) % 11) * 0.2}s` }} opacity={opacity} fill={colour} d={`M0,${-r} Q${r * 0.18},${-r * 0.18} ${r},0 Q${r * 0.18},${r * 0.18} 0,${r} Q${-r * 0.18},${r * 0.18} ${-r},0 Q${-r * 0.18},${-r * 0.18} 0,${-r}Z`} /></g>
 }
 
 function Balloon({ x, y, r, colour, outline, string = 70 }) {
   return (
-    <g>
+    <g className="inv-bob" style={{ animationDelay: `${-(x % 5) * 0.6}s` }}>
       <path d={`M${x},${y + r * 1.25} q-8,${string / 3} 4,${string / 1.6} t-2,${string / 2.4}`} fill="none" stroke={outline} strokeOpacity="0.55" strokeWidth="1.3" />
       <ellipse cx={x} cy={y} rx={r} ry={r * 1.22} fill={colour} stroke={outline} strokeWidth="2" />
       <path d={`M${x - 4},${y + r * 1.3} h8 l-4,-6z`} fill={colour} stroke={outline} strokeWidth="1.5" />
@@ -175,7 +175,7 @@ function Bunting({ y, colours, outline, sag = 34, flags = 12 }) {
 // Confetti scattered in a fixed pattern (so the card looks the same every time).
 function Confetti({ colours, count = 36, height = 500, opacity = 0.8 }) {
   return (
-    <g opacity={opacity}>
+    <g opacity={opacity} className="inv-drift">
       {range(count).map((i) => {
         const x = (i * 97) % 400
         const y = (i * 53 + (i % 7) * 31) % height
@@ -200,7 +200,7 @@ function Cake({ x, y, colours, outline }) {
       {[45, 75, 105].map((cx, i) => (
         <g key={cx}>
           <rect x={cx - 4} y="20" width="8" height="30" rx="2" fill={i === 1 ? colours.accent : '#ffd36b'} />
-          <path d={`M${cx},6 C${cx - 7},14 ${cx - 3},20 ${cx},20 C${cx + 3},20 ${cx + 7},14 ${cx},6Z`} fill="#ffa812" strokeWidth="1.5" />
+          <path className="inv-flicker" style={{ animationDelay: `${-i * 0.3}s` }} d={`M${cx},6 C${cx - 7},14 ${cx - 3},20 ${cx},20 C${cx + 3},20 ${cx + 7},14 ${cx},6Z`} fill="#ffa812" strokeWidth="1.5" />
         </g>
       ))}
       {range(8).map((i) => <circle key={i} cx={22 + i * 15} cy={120 + (i % 2) * 6} r="2.6" fill={i % 2 ? colours.accent : '#ffd36b'} strokeWidth="1" />)}
@@ -222,13 +222,13 @@ function Rose({ x, y, r, colour, leaf, outline }) {
 function Kite({ x, y, size, colour, colour2, outline, rotate = 0 }) {
   const s = size
   return (
-    <g transform={`translate(${x} ${y}) rotate(${rotate})`} stroke={outline} strokeWidth="1.8" strokeLinejoin="round">
+    <g className="inv-bob" style={{ animationDelay: `${-(x % 3)}s` }}><g transform={`translate(${x} ${y}) rotate(${rotate})`} stroke={outline} strokeWidth="1.8" strokeLinejoin="round">
       <path d={`M0,${-s} L${s * 0.75},0 L0,${s * 1.1} L${-s * 0.75},0Z`} fill={colour} />
       <path d={`M0,${-s} L0,${s * 1.1} M${-s * 0.75},0 L${s * 0.75},0`} fill="none" strokeOpacity="0.6" />
       <path d={`M0,${-s} L${s * 0.75},0 L0,0Z`} fill={colour2} />
       <path d={`M0,${s * 1.1} q-10,18 4,30 t-4,30`} fill="none" strokeOpacity="0.6" />
       {[18, 36, 52].map((d, i) => <path key={d} d={`M${i % 2 ? 2 : -4},${s * 1.1 + d} l-6,-4 l0,8z`} fill={i % 2 ? colour : colour2} strokeWidth="1" />)}
-    </g>
+    </g></g>
   )
 }
 
@@ -262,7 +262,7 @@ function MangoLeaves({ y, colour, outline }) {
       <path d={`M0,${y} Q200,${y + 18} 400,${y}`} fill="none" stroke={outline} strokeWidth="1.4" />
       {range(15).map((i) => {
         const [x, yy] = onCurve((i + 0.5) / 15, 0, y, 200, y + 18, 400, y)
-        return <path key={i} d={`M${x},${yy} C${x - 8},${yy + 10} ${x - 6},${yy + 26} ${x},${yy + 34} C${x + 6},${yy + 26} ${x + 8},${yy + 10} ${x},${yy}Z M${x},${yy + 2} V${yy + 30}`} fill={colour} stroke={outline} strokeWidth="1.2" />
+        return <path key={i} className="inv-sway" style={{ animationDelay: `${-i * 0.35}s` }} d={`M${x},${yy} C${x - 8},${yy + 10} ${x - 6},${yy + 26} ${x},${yy + 34} C${x + 6},${yy + 26} ${x + 8},${yy + 10} ${x},${yy}Z M${x},${yy + 2} V${yy + 30}`} fill={colour} stroke={outline} strokeWidth="1.2" />
       })}
     </g>
   )
@@ -289,7 +289,7 @@ function MustardField({ y, colours, outline }) {
 // A date palm with a clay pot tied under its crown to collect the winter sap.
 function DatePalm({ x, y, height, outline, flip = false }) {
   return (
-    <g transform={`translate(${x} ${y}) scale(${flip ? -1 : 1} 1)`}>
+    <g transform={`translate(${x} ${y}) scale(${flip ? -1 : 1} 1)`}><g className="inv-sway-root">
       <path d={`M0,0 C6,${-height * 0.4} 2,${-height * 0.75} 10,${-height}`} fill="none" stroke="#7a4a1d" strokeWidth="9" strokeLinecap="round" />
       {range(7).map((i) => <path key={i} d={`M0,${-i * (height / 8)} l5,-6`} stroke="#5b3410" strokeWidth="2" />)}
       {[-150, -120, -80, -40, -10, 25, 55].map((a) => (
@@ -299,7 +299,7 @@ function DatePalm({ x, y, height, outline, flip = false }) {
         <line x1="0" y1="-6" x2="0" y2="2" stroke={outline} strokeWidth="1.2" />
         <path d="M-9,2 h18 c4,6 4,16 -2,20 h-14 c-6,-4 -6,-14 -2,-20z" fill="#b8572a" stroke={outline} strokeWidth="1.5" />
       </g>
-    </g>
+    </g></g>
   )
 }
 
@@ -349,7 +349,7 @@ const MOTIFS = {
         <rect x="0" y="0" width="400" height="7" fill={c.accent} />
         {range(11).map((i) => {
           const length = [6, 4, 7, 5, 8, 4, 8, 5, 7, 4, 6][i]
-          return <g key={i}>{range(length).map((k) => <Flower key={k} x={10 + i * 38} y={14 + k * 12} r={6.5} petal={k % 2 ? '#e85d04' : '#f08a00'} middle="#ffe390" outline={c.ink} />)}</g>
+          return <g key={i} className="inv-sway" style={{ animationDelay: `${-i * 0.45}s` }}>{range(length).map((k) => <Flower key={k} x={10 + i * 38} y={14 + k * 12} r={6.5} petal={k % 2 ? '#e85d04' : '#f08a00'} middle="#ffe390" outline={c.ink} />)}</g>
         })}
       </>
     ),
@@ -421,7 +421,7 @@ const MOTIFS = {
         <path d="M0,10 Q200,60 400,10" fill="none" stroke={OUTLINE} strokeOpacity="0.4" strokeWidth="1.2" />
         {range(13).map((i) => {
           const [x, y] = onCurve((i + 0.5) / 13, 0, 10, 200, 60, 400, 10)
-          return <g key={i}><circle cx={x} cy={y + 6} r="5" fill={['#ffd36b', '#ec207a', '#00a9a6'][i % 3]} stroke={OUTLINE} strokeWidth="1.2" /><circle cx={x} cy={y + 6} r="9" fill="#ffd36b" opacity="0.25" /></g>
+          return <g key={i}><circle cx={x} cy={y + 6} r="5" fill={['#ffd36b', '#ec207a', '#00a9a6'][i % 3]} stroke={OUTLINE} strokeWidth="1.2" /><circle className="inv-twinkle" style={{ animationDelay: `${-i * 0.25}s` }} cx={x} cy={y + 6} r="9" fill="#ffd36b" opacity="0.25" /></g>
         })}
         <Sparkle x={36} y={70} r={10} colour="#ec207a" />
         <Sparkle x={364} y={70} r={10} colour="#00a9a6" />
