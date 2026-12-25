@@ -76,13 +76,13 @@ export default function VendorsPage() {
     .filter((vendor) => !savedOnly || saved.includes(vendor._id))
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-10">
+    <main className="page">
       <p className="text-sm text-gray-500">Vendors</p>
       <h1 className="text-3xl font-bold tracking-tight text-gray-900">Find vendors for your event</h1>
       <p className="mt-1 text-sm text-gray-600">Venues, restaurants, caterers and planners. Every vendor here was checked by an admin.</p>
       {user && user.role === 'host' && (
         <p className="mt-2 text-sm">
-          <Link to="/vendors/search" className="font-medium text-emerald-700 hover:underline">
+          <Link to="/vendors/search" className="link">
             Search by your event's location, date, guests and budget →
           </Link>
         </p>
@@ -106,7 +106,7 @@ export default function VendorsPage() {
             error={areaError}
             onChange={(e) => { setAreaText(e.target.value); setAreaError('') }}
           />
-          <button type="submit" className="rounded-lg bg-emerald-700 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-800">
+          <button type="submit" className="btn btn-primary">
             Search
           </button>
         </form>

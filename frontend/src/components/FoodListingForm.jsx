@@ -173,7 +173,7 @@ export default function FoodListingForm({
     <form onSubmit={submit} noValidate>
       <fieldset disabled={saving} className="space-y-5">
         {message && (
-          <div role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{message.text}</div>
+          <div role="alert" className="alert alert-error">{message.text}</div>
         )}
 
         <FormField
@@ -226,7 +226,7 @@ export default function FoodListingForm({
         {requiresEvent && (
           <div>
             {hostEventsError ? (
-              <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+              <p role="alert" className="alert alert-error">
                 Couldn&apos;t load your completed events: {hostEventsError}
               </p>
             ) : hostEvents === null ? (
@@ -239,7 +239,7 @@ export default function FoodListingForm({
               />
             )}
             {hostEvents && hostEvents.length === 0 && (
-              <p className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              <p className="alert alert-warn mt-2">
                 None of your events are completed yet. You can share leftovers after an event is marked completed.
               </p>
             )}
@@ -257,7 +257,7 @@ export default function FoodListingForm({
           <button
             type="submit"
             disabled={saving}
-            className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
+            className="btn btn-primary"
           >
             {saving ? savingLabel : submitLabel}
           </button>

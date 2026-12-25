@@ -99,7 +99,7 @@ export default function ProviderForm({ initialValues, editing = false, submitLab
     <form onSubmit={submit} noValidate>
       {/* Locked while saving: no double "Create", and errors always match what is on screen. */}
       <fieldset disabled={saving} className="space-y-5">
-        {message && <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{message}</p>}
+        {message && <p role="alert" className="alert alert-error">{message}</p>}
 
         <FormField label="Business name" name="name" value={values.name} onChange={update} error={errors.name} />
 
@@ -166,7 +166,7 @@ export default function ProviderForm({ initialValues, editing = false, submitLab
           </button>
           <button
             type="submit"
-            className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
+            className="btn btn-primary"
           >
             {saving ? savingLabel : submitLabel}
           </button>

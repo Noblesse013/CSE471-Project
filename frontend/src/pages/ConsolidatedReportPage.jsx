@@ -35,25 +35,25 @@ export default function ConsolidatedReportPage() {
     }
   }
 
-  const back = <Link to="/dashboard/host" className="text-sm text-emerald-700 hover:underline">← My events</Link>
+  const back = <Link to="/dashboard/host" className="link text-sm">← My events</Link>
   if (loadError) {
     return (
-      <main className="mx-auto max-w-5xl px-4 py-10">
+      <main className="page">
         {back}
         <h1 className="mt-2 text-2xl font-semibold text-gray-900">All my events</h1>
         <p role="alert" className="mt-4 text-gray-700">
           {loadError.message}
-          {needsUpgrade(loadError) && <> <Link to={UPGRADE_PATH} className="font-medium text-emerald-700 underline">See plans</Link></>}
+          {needsUpgrade(loadError) && <> <Link to={UPGRADE_PATH} className="link">See plans</Link></>}
         </p>
         <p className="mt-2 text-sm text-gray-600">Each event still has its own report on its page.</p>
       </main>
     )
   }
-  if (!report) return <main className="mx-auto max-w-5xl px-4 py-10 text-gray-500">Loading the report…</main>
+  if (!report) return <main className="page text-gray-500">Loading the report…</main>
 
   const { totals } = report
   return (
-    <main className="mx-auto max-w-5xl px-4 py-10">
+    <main className="page">
       {back}
       <header className="mt-2 flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -62,12 +62,12 @@ export default function ConsolidatedReportPage() {
         </div>
         <button
           type="button" onClick={download} disabled={downloading}
-          className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
+          className="btn btn-primary"
         >
           {downloading ? 'Preparing…' : 'Download (CSV)'}
         </button>
       </header>
-      {downloadError && <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{downloadError.message}</p>}
+      {downloadError && <p role="alert" className="alert alert-error mt-3">{downloadError.message}</p>}
 
       <section aria-labelledby="totals-heading" className="mt-8">
         <h2 id="totals-heading" className="text-lg font-semibold text-gray-900">Money, all events</h2>
@@ -80,7 +80,7 @@ export default function ConsolidatedReportPage() {
         <Table
           head={['Event', 'Date', 'Spent', 'Received', 'Net cost', 'To settle', 'Orphanage accepted', 'Street distributed']}
           rows={report.events.map((e) => [
-            <Link key="t" to={`/events/${e._id}/report`} className="text-emerald-700 hover:underline">{e.title}</Link>,
+            <Link key="t" to={`/events/${e._id}/report`} className="link">{e.title}</Link>,
             formatDhaka(e.eventDate, { dateStyle: 'medium' }),
             formatTaka(e.spent), formatTaka(e.confirmedContributions), formatTaka(e.netCost), formatTaka(e.outstanding),
             quantitiesText(e.orphanageAccepted), quantitiesText(e.streetDistributed),

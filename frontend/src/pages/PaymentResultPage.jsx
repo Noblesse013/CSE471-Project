@@ -56,19 +56,19 @@ export default function PaymentResultPage({ result }) {
   if (loading) return null
   if (!user) {
     return (
-      <main className="mx-auto max-w-xl px-4 py-12">
+      <main className="page-form">
         <h1 className="text-2xl font-semibold text-gray-900">Payment</h1>
         <p className="mt-3 text-gray-700">
-          <Link to="/login" className="font-medium text-emerald-700 underline">Log in</Link> to see how your payment went.
+          <Link to="/login" className="link">Log in</Link> to see how your payment went.
         </p>
       </main>
     )
   }
-  if (!loaded) return <main className="mx-auto max-w-xl px-4 py-12 text-gray-500">Checking your payment…</main>
+  if (!loaded) return <main className="page-form text-gray-500">Checking your payment…</main>
 
   const stillWaiting = outcome.waiting && polls >= MAX_POLLS
   return (
-    <main className="mx-auto max-w-xl px-4 py-12">
+    <main className="page-form">
       <section role="status" aria-live="polite" className={`rounded-xl border p-6 ${TONES[outcome.tone]}`}>
         <h1 className="text-2xl font-semibold">{outcome.title}</h1>
         <p className="mt-2">
@@ -84,7 +84,7 @@ export default function PaymentResultPage({ result }) {
         <p className="mt-4 text-xs opacity-75">SSLCOMMERZ sandbox: no real money is charged.</p>
       </section>
       <p className="mt-6">
-        <Link to={(payment && payment.returnPath) || `/dashboard/${user.role}`} className="font-medium text-emerald-700 hover:underline">
+        <Link to={(payment && payment.returnPath) || `/dashboard/${user.role}`} className="link">
           ← Back
         </Link>
       </p>

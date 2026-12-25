@@ -27,13 +27,13 @@ export default function DashboardPage() {
       actions={user.role === 'coordinator' && <Link to="/coordinator/proof" className={SECONDARY_BUTTON}>Verification documents</Link>}
     >
       {user.status === 'pending' && (
-        <p className="mt-8 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-800">
+        <p className="alert alert-warn mt-8">
           Your account is <strong>pending verification</strong>. An admin will check your documents soon.
           {user.role === 'coordinator' && ' You can request food once your account is approved.'}
         </p>
       )}
       {user.status === 'rejected' && (
-        <p role="alert" className="mt-8 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">
+        <p role="alert" className="alert alert-error mt-8">
           Your account wasn&apos;t approved. Please contact an admin.
         </p>
       )}

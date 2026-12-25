@@ -12,7 +12,7 @@ import RecordDistributionForm from './RecordDistributionForm.jsx'
 import RecordLostFoodForm from './RecordLostFoodForm.jsx'
 import RequestOutcomeChangeForm from './RequestOutcomeChangeForm.jsx'
 
-const CARD = 'rounded-xl border border-gray-200 bg-white p-5 shadow-sm'
+const CARD = 'card p-5'
 
 // A part of the card under a thin line, with a small grey title.
 function Section({ title, children }) {

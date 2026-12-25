@@ -16,13 +16,13 @@ const STYLES = {
   title: 'text-2xl font-semibold text-gray-900',
   intro: 'mt-1 text-sm text-gray-600',
   // UI STYLE: green success notice and red action error.
-  notice: 'mt-4 rounded-md bg-emerald-50 px-4 py-3 text-sm text-emerald-800',
-  error: 'mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700',
+  notice: 'alert alert-success mt-4',
+  error: 'alert alert-error mt-3',
   // UI STYLE: the filter row (event and kind pickers).
   filters: 'mt-6 flex flex-wrap gap-3',
   filterLabel: 'text-sm text-gray-700',
   filterText: 'mr-2',
-  select: 'rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-emerald-600 focus:outline-none',
+  select: 'input w-auto',
   // UI STYLE: loading, empty and error messages under the filters.
   status: 'mt-6 text-sm text-gray-500',
   empty: 'mt-6 text-sm text-gray-600',
@@ -30,7 +30,7 @@ const STYLES = {
   // UI STYLE: the grid of quotation cards (two columns on wider screens).
   grid: 'mt-6 grid gap-4 md:grid-cols-2',
   // UI STYLE: one quotation card; the cheapest open quote gets a green border and tag.
-  card: 'rounded-xl border border-gray-200 bg-white p-5 shadow-sm',
+  card: 'card p-5',
   cheapestCard: 'rounded-xl border-2 border-emerald-500 bg-white p-5 shadow-sm',
   cheapestTag: 'rounded-full bg-emerald-600 px-2 py-0.5 text-xs font-medium text-white',
   cardHeader: 'flex flex-wrap items-start justify-between gap-2',
@@ -47,13 +47,13 @@ const STYLES = {
   chip: 'rounded-full bg-gray-100 px-2.5 py-0.5 text-xs text-gray-700',
   // UI STYLE: the row of action buttons and their colours (green = approve, white = other, red = reject/withdraw).
   actions: 'mt-4 flex flex-wrap gap-2',
-  primary: 'rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60',
-  secondary: 'rounded-md border border-gray-300 bg-white px-4 py-2 text-sm text-gray-800 hover:bg-gray-50 disabled:opacity-60',
-  danger: 'rounded-md border border-red-200 bg-white px-4 py-2 text-sm text-red-700 hover:bg-red-50 disabled:opacity-60',
+  primary: 'btn btn-primary',
+  secondary: 'btn btn-secondary',
+  danger: 'btn btn-danger',
   // UI STYLE: the note form under a card (revision request, rejection, withdrawal).
   noteForm: 'mt-4',
   label: 'block text-sm font-medium text-gray-800',
-  textarea: 'mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-emerald-600 focus:outline-none',
+  textarea: 'input mt-1',
   formButtons: 'mt-2 flex gap-2',
   // UI STYLE: green text links, and the "Show versions and history" toggle.
   link: 'text-sm font-medium text-emerald-700 hover:underline',

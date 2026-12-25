@@ -64,7 +64,7 @@ export default function InvitationPanel({ event, sharePath, locked, onLinkChange
           No invitation yet. Create one to get a link for your guests. You need it before you can publish.
         </p>
       ) : (
-        <div className="mt-3 space-y-3 rounded-xl border border-gray-200 bg-white p-4">
+        <div className="card mt-3 space-y-3 p-4">
           <p className="text-sm text-gray-700">
             <strong>{TEMPLATE_LABELS[invitation.template] || invitation.template}</strong> design · Replies until{' '}
             <strong>{formatDhaka(invitation.rsvpDeadline, { dateStyle: 'medium', timeStyle: 'short' })}</strong>
@@ -77,15 +77,15 @@ export default function InvitationPanel({ event, sharePath, locked, onLinkChange
                 <label htmlFor="share-link" className="sr-only">Invitation link</label>
                 <input
                   id="share-link" readOnly value={url} onFocus={(e) => e.target.select()}
-                  className="min-w-0 flex-1 rounded-md border border-gray-300 bg-gray-50 px-3 py-2 text-sm text-gray-800"
+                  className="input min-w-0 flex-1 w-auto"
                 />
-                <button type="button" onClick={copy} className="rounded-md bg-emerald-700 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-800">
+                <button type="button" onClick={copy} className="btn btn-primary">
                   {copied ? 'Copied ✓' : 'Copy link'}
                 </button>
               </div>
               <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                <a href={whatsapp} target="_blank" rel="noopener noreferrer" className="font-medium text-emerald-700 hover:underline">Share on WhatsApp</a>
-                <a href={sharePath} target="_blank" rel="noopener noreferrer" className="text-emerald-700 hover:underline">Open as a guest</a>
+                <a href={whatsapp} target="_blank" rel="noopener noreferrer" className="link">Share on WhatsApp</a>
+                <a href={sharePath} target="_blank" rel="noopener noreferrer" className="link">Open as a guest</a>
                 {!locked && (
                   <button type="button" onClick={() => { setError(''); setConfirmingNewLink(true) }} className="text-gray-600 hover:underline">
                     Make a new link

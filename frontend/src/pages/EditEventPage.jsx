@@ -25,23 +25,23 @@ export default function EditEventPage() {
     navigate(`/events/${id}`, { replace: true, state: { notice: 'Changes saved.' } })
   }
 
-  const back = <Link to={`/events/${id}`} className="text-sm text-emerald-700 hover:underline">← Back to the event</Link>
+  const back = <Link to={`/events/${id}`} className="link text-sm">← Back to the event</Link>
 
   if (loadError) {
     return (
-      <main className="mx-auto max-w-2xl px-4 py-10">
-        <Link to="/dashboard/host" className="text-sm text-emerald-700 hover:underline">← My events</Link>
+      <main className="page-form">
+        <Link to="/dashboard/host" className="link text-sm">← My events</Link>
         <p role="alert" className="mt-4 text-gray-700">
           {loadError.code === 'EVENT_NOT_FOUND' || loadError.code === 'INVALID_ID' ? 'Event not found.' : loadError.message}
         </p>
       </main>
     )
   }
-  if (!event) return <main className="mx-auto max-w-2xl px-4 py-10 text-gray-500">Loading…</main>
+  if (!event) return <main className="page-form text-gray-500">Loading…</main>
 
   if (LOCKED_STATUSES.includes(event.status)) {
     return (
-      <main className="mx-auto max-w-2xl px-4 py-10">
+      <main className="page-form">
         {back}
         <p className="mt-4 text-gray-700">This event is {event.status} and can no longer be edited.</p>
       </main>
@@ -49,10 +49,10 @@ export default function EditEventPage() {
   }
 
   return (
-    <main className="mx-auto max-w-2xl px-4 py-10">
+    <main className="page-form">
       {back}
       <h1 className="mt-2 text-2xl font-semibold text-gray-900">Edit event</h1>
-      <div className="mt-6 rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+      <div className="card mt-6 p-6">
         <EventForm
           initialValues={eventFormValues(event)}
           editing

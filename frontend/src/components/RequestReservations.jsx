@@ -133,13 +133,13 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
   const eligibleCollectors = (collectors || []).filter((collector) => collector.isActive && collector.availability === 'available')
 
   return (
-    <section className="rounded-xl border border-gray-200 bg-white shadow-sm">
+    <section className="card">
       <div className="border-b border-gray-200 px-5 py-4">
         <h2 className="text-lg font-semibold text-gray-900">Reserved for this request</h2>
         <p className="mt-0.5 text-sm text-gray-600">This food is held for you. Cancel it if you can&apos;t collect it, so others can.</p>
       </div>
       {notice && (
-        <p role="status" className="mx-5 mt-4 rounded-md bg-emerald-50 px-4 py-2 text-sm text-emerald-800">{notice}</p>
+        <p role="status" className="alert alert-success mx-5 mt-4">{notice}</p>
       )}
       <ul className="divide-y divide-gray-100">
         {reservations.map((reservation) => {
@@ -168,7 +168,7 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
                       {' · '}
                       <a
                         href={`mailto:${reservation.donor.email}?subject=${encodeURIComponent(`Pickup: ${post ? post.title : 'your food post'}`)}`}
-                        className="text-emerald-700 hover:underline"
+                        className="link"
                       >
                         {reservation.donor.email}
                       </a>
@@ -198,7 +198,7 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
                         <p className="mt-1 text-xs text-gray-600">Cancellation reason: {pickup.cancellationReason}</p>
                       )}
                       <PickupTimeline activity={pickup.activity} />
-                      <Link to={`/pickups/${pickup._id}`} className="mt-2 inline-block text-sm font-medium text-emerald-700 hover:underline">
+                      <Link to={`/pickups/${pickup._id}`} className="link text-sm mt-2 inline-block">
                         Track pickup →
                       </Link>
                     </>
@@ -235,7 +235,7 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
                         setAssigningId(reservation._id)
                         setPickupErrors((current) => ({ ...current, [reservation._id]: undefined }))
                       }}
-                      className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800"
+                      className="btn btn-primary"
                     >
                       {canArrange ? 'Arrange pickup' : pickup.status === 'assigned' ? 'Reassign collector' : 'Assign collector'}
                     </button>
@@ -247,7 +247,7 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
                           value={selectedCollectors[reservation._id] || ''}
                           onChange={(event) => setSelectedCollectors((current) => ({ ...current, [reservation._id]: event.target.value }))}
                           disabled={!collectors || eligibleCollectors.length === 0}
-                          className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm"
+                          className="input mt-1"
                         >
                           <option value="">Choose a collector</option>
                           {eligibleCollectors.map((collector) => (
@@ -264,7 +264,7 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
                             maxLength={1000}
                             rows={2}
                             placeholder="Where exactly to go and who to ask for"
-                            className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm"
+                            className="input mt-1"
                           />
                           <span className="mt-0.5 block font-normal text-gray-500">The collector sees this on their pickup card. You know the donor from this reservation; the collector doesn&apos;t.</span>
                         </label>
@@ -273,7 +273,7 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
                         type="button"
                         onClick={() => arrangePickup(reservation)}
                         disabled={pickupBusyId === reservation._id || !collectors || eligibleCollectors.length === 0}
-                        className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="btn btn-primary"
                       >
                         {pickupBusyId === reservation._id ? 'Saving…' : canArrange ? 'Arrange pickup' : 'Save assignment'}
                       </button>
@@ -336,7 +336,7 @@ export default function RequestReservations({ requestId, refreshKey = 0, onCance
                 onChange={(event) => setPickupCancelReason(event.target.value)}
                 rows={3}
                 maxLength={300}
-                className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
+                className="input mt-1"
               />
             </label>
             {pickupCancelError && <p role="alert" className="text-sm text-red-600">{pickupCancelError}</p>}

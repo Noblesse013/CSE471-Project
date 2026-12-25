@@ -124,7 +124,7 @@ export default function MyEventsPage() {
           {lastCompleted ? (
             <span className="flex flex-wrap items-center justify-between gap-2">
               <span>Food left over from <span className="font-semibold">{lastCompleted.title}</span>? Share it with an orphanage nearby.</span>
-              <Link to={`/events/${lastCompleted._id}`} className="font-semibold text-emerald-700 hover:underline">Share leftovers →</Link>
+              <Link to={`/events/${lastCompleted._id}`} className="link">Share leftovers →</Link>
             </span>
           ) : 'After an event is completed, you can share its leftover food with orphanages from the event page.'}
         </Strip>
@@ -141,7 +141,7 @@ export default function MyEventsPage() {
         {!events && !loadError && <PanelNote>Loading your events…</PanelNote>}
         {events && events.length === 0 && (
           <PanelEmpty title="No events yet">
-            <Link to="/events/new" className="font-medium text-emerald-700 underline">Create your first event</Link>.
+            <Link to="/events/new" className="link">Create your first event</Link>.
           </PanelEmpty>
         )}
         {events && events.length > 0 && shown.length === 0 && <PanelNote>No events here.</PanelNote>}
@@ -187,7 +187,7 @@ function EventCard({ event }) {
   const rsvp = event.rsvpSummary || {}
   const showReplies = event.when === 'upcoming' && event.status === 'published'
   return (
-    <li className="flex gap-4 rounded-xl border border-gray-200 bg-white p-4">
+    <li className="card flex gap-4 p-4">
       <div aria-hidden="true" className="flex h-16 w-14 shrink-0 flex-col items-center justify-center rounded-lg bg-emerald-50 text-emerald-900">
         <span className="text-xs font-semibold uppercase">{formatDhaka(event.eventDate, { month: 'short' })}</span>
         <span className="text-2xl font-bold leading-none">{formatDhaka(event.eventDate, { day: 'numeric' })}</span>
@@ -207,9 +207,9 @@ function EventCard({ event }) {
             : <>{event.guestCount} guests</>}
         </p>
         <div className="mt-2 flex flex-wrap gap-4 text-sm">
-          <Link to={`/events/${event._id}`} className="font-medium text-emerald-700 hover:underline">Open event →</Link>
-          <Link to={`/events/${event._id}/guests`} className="text-emerald-700 hover:underline">Guest list</Link>
-          <Link to={`/events/${event._id}/report`} className="text-emerald-700 hover:underline">Report</Link>
+          <Link to={`/events/${event._id}`} className="link">Open event →</Link>
+          <Link to={`/events/${event._id}/guests`} className="link">Guest list</Link>
+          <Link to={`/events/${event._id}/report`} className="link">Report</Link>
         </div>
       </div>
     </li>

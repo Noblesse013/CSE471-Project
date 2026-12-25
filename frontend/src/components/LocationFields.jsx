@@ -113,7 +113,7 @@ export default function LocationFields({
       {message && <p role="status" className="text-sm text-gray-700">{message}</p>}
 
       {hasPoint && !coordinateError && (
-        <p role="status" className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+        <p role="status" className="alert alert-success">
           <span aria-hidden="true">📍 </span>
           <span className="font-semibold">Location set</span>
           {source ? <> from {source}</> : null}

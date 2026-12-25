@@ -31,18 +31,18 @@ export default function BusinessDocumentsPage() {
     }
   }
 
-  const back = <Link to="/dashboard/vendor" className="text-sm text-emerald-700 hover:underline">← Dashboard</Link>
+  const back = <Link to="/dashboard/vendor" className="link text-sm">← Dashboard</Link>
 
   if (missing) return <Navigate to="/vendor/profile/new" replace />
   if (error) {
     return (
-      <main className="mx-auto max-w-2xl px-4 py-10">
+      <main className="page-form">
         {back}
         <div className="mt-4"><LoadError error={error} onRetry={reload} what="your profile" /></div>
       </main>
     )
   }
-  if (!provider) return <main className="mx-auto max-w-2xl px-4 py-10 text-gray-500">Loading…</main>
+  if (!provider) return <main className="page-form text-gray-500">Loading…</main>
 
   const { credential } = provider
   const status = CREDENTIAL_STYLES[credential.status] || CREDENTIAL_STYLES.not_submitted
@@ -51,7 +51,7 @@ export default function BusinessDocumentsPage() {
   const canSubmit = credential.missingDocuments.length === 0 && ['not_submitted', 'rejected'].includes(credential.status)
 
   return (
-    <main className="mx-auto max-w-2xl px-4 py-10">
+    <main className="page-form">
       {back}
       <div className="mt-2 flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-semibold text-gray-900">Business documents</h1>
@@ -65,17 +65,17 @@ export default function BusinessDocumentsPage() {
         <p className="mt-4 rounded-md bg-gray-50 px-4 py-3 text-sm text-gray-700">Upload all three documents, then press <strong>Submit for review</strong>.</p>
       )}
       {credential.status === 'pending' && (
-        <p className="mt-4 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-800">
+        <p className="alert alert-warn mt-4">
           Submitted{credential.submittedAt && ` on ${formatDhaka(credential.submittedAt, { dateStyle: 'medium', timeStyle: 'short' })}`}. An admin is checking your documents.
         </p>
       )}
       {credential.status === 'approved' && (
-        <p className="mt-4 rounded-md bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+        <p className="alert alert-success mt-4">
           Your documents are approved. Changing one sends them back to review.
         </p>
       )}
       {credential.status === 'rejected' && (
-        <div role="alert" className="mt-4 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div role="alert" className="alert alert-error mt-4">
           <p className="font-medium">Your documents were not approved.</p>
           {credential.rejectionReason && <p className="mt-1">Reason from the admin: {credential.rejectionReason}</p>}
           <p className="mt-1">Replace the documents that need fixing, then submit them again.</p>
@@ -136,7 +136,7 @@ export default function BusinessDocumentsPage() {
             type="button"
             onClick={submit}
             disabled={!canSubmit || submitting}
-            className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
+            className="btn btn-primary"
           >
             {submitting ? 'Submitting…' : 'Submit for review'}
           </button>

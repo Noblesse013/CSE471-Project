@@ -53,7 +53,7 @@ export default function ExchangeRateBox() {
   }
 
   return (
-    <section className="mt-8 rounded-xl border border-gray-200 bg-white p-5 shadow-sm" aria-labelledby="exchange-rate-title">
+    <section className="card mt-8 p-5" aria-labelledby="exchange-rate-title">
       <h2 id="exchange-rate-title" className="text-lg font-semibold text-gray-900">Exchange rate</h2>
       <p className="mt-1 text-sm text-gray-500">Plans are priced in USD and paid in BDT at this rate.</p>
 
@@ -83,7 +83,7 @@ export default function ExchangeRateBox() {
                 onChange={(e) => { setInput(e.target.value); setFieldError(null) }}
                 aria-invalid={fieldError ? 'true' : undefined}
                 aria-describedby="exchange-rate-hint"
-                className="w-40 rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
+                className="input w-40"
               />
               <button type="submit" disabled={saving} className={`${PRIMARY_BUTTON} disabled:opacity-60`}>
                 {saving ? 'Saving…' : 'Save rate'}

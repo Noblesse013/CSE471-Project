@@ -16,7 +16,7 @@ const STYLES = {
   // UI STYLE: amber note for a scheduled (downgrade) plan.
   scheduled: 'mt-2 inline-block rounded-md bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-900',
   // UI STYLE: the green "See plans" button.
-  link: 'rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800',
+  link: 'btn btn-primary',
   // UI STYLE: the usage bars: two columns on wider screens, label row, grey track and green fill (red when full).
   bars: 'mt-5 grid gap-4 sm:grid-cols-2',
   barLabel: 'flex justify-between text-sm text-gray-700',

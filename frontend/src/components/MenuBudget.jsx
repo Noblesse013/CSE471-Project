@@ -162,7 +162,7 @@ export default function MenuBudget({ event, locked, onSaved }) {
       {!rows && (event.menu.length === 0 ? (
         <p className="mt-3 text-sm text-gray-600">No dishes yet. Add the menu to see its cost against your budget.</p>
       ) : (
-        <div className="mt-3 overflow-x-auto rounded-xl border border-gray-200 bg-white">
+        <div className="card mt-3 overflow-x-auto">
           <table className="w-full min-w-[36rem] text-left text-sm">
             <thead className="border-b border-gray-200 bg-gray-50 text-gray-600">
               <tr>
@@ -199,7 +199,7 @@ export default function MenuBudget({ event, locked, onSaved }) {
             const p = preview(row)
             const id = (field) => `${row.key}-${field}`
             return (
-              <div key={row.key} className="rounded-xl border border-gray-200 bg-white p-4" aria-label={`Dish ${index + 1}`} role="group">
+              <div key={row.key} className="card p-4" aria-label={`Dish ${index + 1}`} role="group">
                 <div className="grid gap-3 sm:grid-cols-6">
                   <Field id={id('name')} label="Dish" error={e.name} className="sm:col-span-3">
                     <input
@@ -254,14 +254,14 @@ export default function MenuBudget({ event, locked, onSaved }) {
           })}
           {rows.length === 0 && <p className="text-sm text-gray-600">All dishes removed. Saving will clear the menu.</p>}
           {rows.length < MAX_MENU_ITEMS && (
-            <button type="button" onClick={() => setRows((current) => [...current, emptyRow()])} className="text-sm font-medium text-emerald-700 hover:underline">
+            <button type="button" onClick={() => setRows((current) => [...current, emptyRow()])} className="link text-sm">
               + Add dish
             </button>
           )}
         </fieldset>
       )}
 
-      <div className="mt-4 rounded-xl border border-gray-200 bg-white px-4 py-3">
+      <div className="card mt-4 px-4 py-3">
         <dl className="grid grid-cols-2 gap-y-1 text-sm">
           <dt className="text-gray-600">{rows ? 'Total (while editing)' : 'Total food cost'}</dt>
           <dd className="text-right font-semibold text-gray-900" aria-live="polite">{formatTaka(total)}</dd>
@@ -269,7 +269,7 @@ export default function MenuBudget({ event, locked, onSaved }) {
           <dd className="text-right text-gray-900">{formatTaka(event.budget)}</dd>
         </dl>
         {overBy > 0 ? (
-          <p role="alert" className="mt-2 rounded-md bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
+          <p role="alert" className="alert alert-error mt-2">
             Over budget by {formatTaka(overBy)}
           </p>
         ) : event.budget > 0 && total > 0 ? (
@@ -281,7 +281,7 @@ export default function MenuBudget({ event, locked, onSaved }) {
       {rows && (
         <div className="mt-3 space-y-2">
           {message && (
-            <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+            <p role="alert" className="alert alert-error">
               {message.text}
               {message.reload && (
                 <button type="button" onClick={() => window.location.reload()} className="ml-2 font-medium underline">Reload</button>
@@ -291,7 +291,7 @@ export default function MenuBudget({ event, locked, onSaved }) {
           <div className="flex gap-2">
             <button
               type="button" onClick={save} disabled={saving || !units}
-              className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
+              className="btn btn-primary"
             >
               {saving ? 'Saving…' : 'Save menu'}
             </button>

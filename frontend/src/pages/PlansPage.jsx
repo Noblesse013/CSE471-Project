@@ -17,11 +17,11 @@ const STYLES = {
   // UI STYLE: loading, error and the red checkout error.
   status: 'mt-6 text-sm text-gray-500',
   errorWrap: 'mt-6',
-  error: 'mt-4 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700',
+  error: 'alert alert-error mt-4',
   // UI STYLE: four columns of plan cards on wide screens, two on tablets, one on phones.
   grid: 'mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4',
   // UI STYLE: one plan card; the current plan gets a green border.
-  card: 'flex flex-col rounded-xl border border-gray-200 bg-white p-5 shadow-sm',
+  card: 'card flex flex-col p-5',
   currentCard: 'flex flex-col rounded-xl border-2 border-emerald-500 bg-white p-5 shadow-sm',
   cardHeader: 'flex items-start justify-between gap-2',
   planName: 'text-lg font-semibold text-gray-900',
@@ -37,7 +37,7 @@ const STYLES = {
   note: 'mt-3 text-xs text-gray-500',
   // UI STYLE: the button row pinned to the card's bottom, and the green buy button.
   footer: 'mt-auto pt-5',
-  button: 'w-full rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60',
+  button: 'btn btn-primary btn-block',
 }
 
 // "3 active events" style words for a plan's limits.

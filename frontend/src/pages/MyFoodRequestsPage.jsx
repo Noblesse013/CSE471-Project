@@ -112,7 +112,7 @@ export default function MyFoodRequestsPage() {
                 </span>
                 <Link
                   to={todo.to}
-                  className="w-full shrink-0 rounded-md bg-emerald-700 px-4 py-2 text-center text-sm font-medium text-white hover:bg-emerald-800 sm:w-auto"
+                  className="btn btn-primary shrink-0 text-center sm:w-auto btn-block"
                 >
                   {todo.action}
                 </Link>
@@ -122,7 +122,7 @@ export default function MyFoodRequestsPage() {
         )}
         {todos.length > TODO_LIMIT && (
           <div className="border-t border-gray-100 px-5 py-3">
-            <button type="button" onClick={() => setShowAllTodos((all) => !all)} className="text-sm font-medium text-emerald-700 hover:underline">
+            <button type="button" onClick={() => setShowAllTodos((all) => !all)} className="link text-sm">
               {showAllTodos ? 'Show fewer' : `Show all ${todos.length}`}
             </button>
           </div>
@@ -173,12 +173,12 @@ export default function MyFoodRequestsPage() {
                 <span><StatusBadge status={request.status} styles={REQUEST_STATUS_STYLES} /></span>
                 <RowActions>
                   {request.suggestions && request.suggestions.count > 0 ? (
-                    <Link to={suggestedLink(request)} className="font-medium text-emerald-700 hover:underline">Reserve food →</Link>
+                    <Link to={suggestedLink(request)} className="link">Reserve food →</Link>
                   ) : (
-                    <Link to={`/food/requests/${request._id}`} className="font-medium text-emerald-700 hover:underline">View details →</Link>
+                    <Link to={`/food/requests/${request._id}`} className="link">View details →</Link>
                   )}
                   {request.status === 'pending' && (
-                    <Link to={`/food/requests/${request._id}/edit`} className="text-emerald-700 hover:underline">Edit</Link>
+                    <Link to={`/food/requests/${request._id}/edit`} className="link">Edit</Link>
                   )}
                 </RowActions>
               </Row>

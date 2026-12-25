@@ -35,7 +35,7 @@ export default function SuggestedFood({ requestId, renderAction, refreshKey = 0 
   }, [requestId, refreshKey])
 
   return (
-    <section id="suggested-food" ref={sectionRef} className="scroll-mt-20 rounded-xl border border-gray-200 bg-white shadow-sm">
+    <section id="suggested-food" ref={sectionRef} className="card scroll-mt-20">
       <div className="border-b border-gray-200 px-5 py-4">
         <h2 className="text-lg font-semibold text-gray-900">Suggested food</h2>
         <p className="mt-0.5 text-sm text-gray-600">

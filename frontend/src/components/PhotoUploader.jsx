@@ -77,11 +77,11 @@ export default function PhotoUploader({ providerId, photos, onChange }) {
     <section aria-labelledby="photos-heading">
       <h2 id="photos-heading" className="text-lg font-semibold text-gray-900">Photos</h2>
       <p className="text-sm text-gray-600">Up to {MAX_PHOTOS} photos. JPG, PNG or WebP, at most 2 MB each.</p>
-      {message && <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{message}</p>}
+      {message && <p role="alert" className="alert alert-error mt-3">{message}</p>}
 
       <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
         {photos.map((photo, index) => (
-          <li key={photo._id} className="overflow-hidden rounded-lg border border-gray-200 bg-white">
+          <li key={photo._id} className="card overflow-hidden">
             <img src={photo.url} alt={`Photo ${index + 1}`} className="aspect-[4/3] w-full object-cover" />
             <button
               type="button"
@@ -127,7 +127,7 @@ export default function PhotoUploader({ providerId, photos, onChange }) {
             type="button"
             onClick={uploadAll}
             disabled={uploading}
-            className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
+            className="btn btn-primary"
           >
             {uploading ? 'Uploading…' : `Upload ${ready} photo${ready === 1 ? '' : 's'}`}
           </button>

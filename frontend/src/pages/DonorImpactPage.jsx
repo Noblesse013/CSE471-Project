@@ -43,7 +43,7 @@ export default function DonorImpactPage() {
       subtitle="What your shared food has done, counted from your delivered pickups."
     >
       {error && (
-        <div className="mt-8 rounded-xl border border-gray-200 bg-white shadow-sm">
+        <div className="card mt-8">
           <PanelError what="your impact" error={error} onRetry={() => { setError(''); setAttempt((n) => n + 1) }} />
         </div>
       )}
@@ -51,7 +51,7 @@ export default function DonorImpactPage() {
       <StatTiles tiles={impactTiles(impact, amount)} />
 
       {nothingYet && (
-        <section className="mt-8 rounded-xl border border-gray-200 bg-white shadow-sm">
+        <section className="card mt-8">
           <PanelEmpty title="No delivered food yet">
             Your impact appears here once a pickup of your food is delivered.
           </PanelEmpty>
@@ -91,7 +91,7 @@ export default function DonorImpactPage() {
                 <li key={row._id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
                   <div>
                     {outcomePath(row.pickup) ? (
-                      <Link to={outcomePath(row.pickup)} className="text-sm font-medium text-emerald-700 hover:underline">{row.foodName}</Link>
+                      <Link to={outcomePath(row.pickup)} className="link text-sm">{row.foodName}</Link>
                     ) : (
                       <p className="text-sm font-medium text-gray-900">{row.foodName}</p>
                     )}
@@ -109,7 +109,7 @@ export default function DonorImpactPage() {
               ))}
             </ul>
             <div className="border-t border-gray-200 px-5 py-3 text-sm">
-              <Link to="/history" className="font-medium text-emerald-700 hover:underline">See all in History →</Link>
+              <Link to="/history" className="link">See all in History →</Link>
             </div>
           </ListPanel>
         </>

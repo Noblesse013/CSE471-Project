@@ -53,7 +53,7 @@ export function EventKpis({ event, spent = null, spentLoaded = true, foodPlan = 
       <h2 id="kpi-heading" className="text-lg font-semibold text-gray-900">Event at a glance</h2>
       <dl className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {tiles.map((tile) => (
-          <div key={tile.key} className="rounded-xl border border-gray-200 bg-white px-4 py-3">
+          <div key={tile.key} className="card px-4 py-3">
             <dt className="text-sm text-gray-600">{tile.label}</dt>
             <dd className={`mt-0.5 text-2xl font-semibold ${tile.tone}`}>{tile.value}</dd>
             <dd className="text-xs text-gray-500">{tile.hint}</dd>

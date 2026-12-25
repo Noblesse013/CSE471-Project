@@ -10,7 +10,7 @@ export default function LoadError({ error, onRetry, what = 'this page' }) {
   if (error.status === 401) return <SessionEnded />
   const forbidden = error.status === 403
   return (
-    <div role="alert" className="rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">
+    <div role="alert" className="alert alert-error">
       <p>{forbidden ? `You don't have access to ${what}. ${error.message}` : `Couldn't load ${what}: ${error.message}`}</p>
       {!forbidden && onRetry && (
         <button
@@ -39,7 +39,7 @@ function SessionEnded() {
 
   if (!loading && !user) return <Navigate to="/login" replace />
   return (
-    <p role="status" className="rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-800">
+    <p role="status" className="alert alert-warn">
       {loading ? 'Your login has ended. Checking…' : 'Your login has ended. Please log out and log in again.'}
     </p>
   )

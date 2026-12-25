@@ -211,7 +211,7 @@ export default function MyFoodListingsPage() {
         )}
         {shown.length > PAGE_SIZE && (
           <div className="border-t border-gray-100 px-5 py-3">
-            <button type="button" onClick={() => setShowAll((all) => !all)} className="text-sm font-medium text-emerald-700 hover:underline">
+            <button type="button" onClick={() => setShowAll((all) => !all)} className="link text-sm">
               {showAll ? 'Show fewer' : `Show all ${shown.length} posts`}
             </button>
           </div>
@@ -220,7 +220,7 @@ export default function MyFoodListingsPage() {
 
       <p className="mt-3 text-xs text-gray-500">
         {updatedAt && <>Updated {updatedAt.toLocaleTimeString('en-GB', { timeZone: 'Asia/Dhaka' })}, refreshes every {REFRESH_MS / 1000} seconds. </>}
-        <button type="button" onClick={loadListings} className="font-medium text-emerald-700 hover:underline">Refresh now</button>
+        <button type="button" onClick={loadListings} className="link">Refresh now</button>
       </p>
     </DashboardPage>
   )
@@ -274,7 +274,7 @@ function PostCard({ post, units, now, deleting, rowError, onDelete }) {
             <span className="font-semibold text-gray-900">{r.coordinator.name}</span>
             {' · '}{formatQuantity(r.quantity, r.unit, units)}
             {r.status === 'completed' && ' · picked up'}
-            {' · '}<a href={`mailto:${r.coordinator.email}?subject=${encodeURIComponent(`Pickup: ${post.title}`)}`} className="text-emerald-700 hover:underline">Email</a>
+            {' · '}<a href={`mailto:${r.coordinator.email}?subject=${encodeURIComponent(`Pickup: ${post.title}`)}`} className="link">Email</a>
             {/* The donor sees delays and cancellations straight away. */}
             {r.pickup?.revisedArrivalTime && r.pickup.active && (
               <span className="ml-2 inline-block whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
@@ -294,7 +294,7 @@ function PostCard({ post, units, now, deleting, rowError, onDelete }) {
             <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-gray-600">
               <PickupStatusBadge status={r.pickup.status} />
               {r.pickup.collector && <span>Collector: <span className="font-medium text-gray-800">{r.pickup.collector.name}</span></span>}
-              {LIVE_STATUSES.includes(r.pickup.status) && <a href="#happening-now" className="font-medium text-emerald-700 hover:underline">Follow it ↑</a>}
+              {LIVE_STATUSES.includes(r.pickup.status) && <a href="#happening-now" className="link">Follow it ↑</a>}
             </p>
           )}
           {r.pickup && r.pickup.status === 'pending' && <p className="mt-1 text-xs text-gray-600">The coordinator is choosing a collector.</p>}
@@ -304,7 +304,7 @@ function PostCard({ post, units, now, deleting, rowError, onDelete }) {
 
       <div className="mt-3 flex flex-wrap items-center gap-4 text-sm">
         {post.status === 'open' && (
-          <Link to={`/food/${post._id}/edit`} className="font-medium text-emerald-700 hover:underline">Edit</Link>
+          <Link to={`/food/${post._id}/edit`} className="link">Edit</Link>
         )}
         {post.canDelete && (
           <button type="button" onClick={onDelete} disabled={deleting} className="text-red-700 hover:underline disabled:opacity-50">

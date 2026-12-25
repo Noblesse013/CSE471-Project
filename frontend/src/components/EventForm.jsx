@@ -109,7 +109,7 @@ export default function EventForm({ initialValues, editing = false, submitLabel,
       {/* Locked while saving: no double "Create", and errors always match what is on screen. */}
       <fieldset disabled={saving} className="space-y-5">
         {message && (
-          <div role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+          <div role="alert" className="alert alert-error">
             {message.text}
             {message.reload && (
               <button type="button" onClick={() => window.location.reload()} className="ml-2 font-medium underline">
@@ -165,7 +165,7 @@ export default function EventForm({ initialValues, editing = false, submitLabel,
                   value={name}
                   onChange={(event) => setOrganizer(index, event.target.value)}
                   aria-invalid={Boolean(errors.organizers)}
-                  className="block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900 shadow-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 disabled:bg-gray-100"
+                  className="input"
                 />
                 {values.organizers.length > 1 && (
                   <button
@@ -184,7 +184,7 @@ export default function EventForm({ initialValues, editing = false, submitLabel,
             <button
               type="button"
               onClick={() => set('organizers', [...values.organizers, ''])}
-              className="mt-2 text-sm font-medium text-emerald-700 hover:underline"
+              className="link text-sm mt-2"
             >
               + Add organizer
             </button>
@@ -214,7 +214,7 @@ export default function EventForm({ initialValues, editing = false, submitLabel,
           </button>
           <button
             type="submit"
-            className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
+            className="btn btn-primary"
           >
             {saving ? savingLabel : submitLabel}
           </button>

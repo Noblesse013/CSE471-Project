@@ -70,23 +70,23 @@ export default function CoordinatorProofPage() {
     }
   }
 
-  const back = <Link to="/dashboard/coordinator" className="text-sm text-emerald-700 hover:underline">← Dashboard</Link>
+  const back = <Link to="/dashboard/coordinator" className="link text-sm">← Dashboard</Link>
 
   if (loadError) {
     return (
-      <main className="mx-auto max-w-2xl px-4 py-10">
+      <main className="page-form">
         {back}
         <p role="alert" className="mt-4 text-red-700">{loadError.message}</p>
       </main>
     )
   }
-  if (!credential) return <main className="mx-auto max-w-2xl px-4 py-10 text-gray-500">Loading…</main>
+  if (!credential) return <main className="page-form text-gray-500">Loading…</main>
 
   const badge = CREDENTIAL_STYLES[credential.status] || CREDENTIAL_STYLES.not_submitted
   const { document } = credential
 
   return (
-    <main className="mx-auto max-w-2xl px-4 py-10">
+    <main className="page-form">
       {back}
       <div className="mt-2 flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-semibold text-gray-900">Verification</h1>
@@ -95,14 +95,14 @@ export default function CoordinatorProofPage() {
       <p className="mt-1 text-sm text-gray-600">{STATUS_TEXT[credential.status]}</p>
 
       {credential.status === 'rejected' && credential.rejectionReason && (
-        <p role="alert" className="mt-4 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">
+        <p role="alert" className="alert alert-error mt-4">
           <strong>Reason:</strong> {credential.rejectionReason}
         </p>
       )}
-      {notice && <p role="status" className="mt-4 rounded-md bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
+      {notice && <p role="status" className="alert alert-success mt-4">{notice}</p>}
 
       {document && (
-        <section className="mt-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+        <section className="card mt-6 p-5">
           <h2 className="font-semibold text-gray-900">Your proof</h2>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md bg-gray-50 px-3 py-2 text-sm">
             <span className="min-w-0 text-gray-800">
@@ -111,12 +111,12 @@ export default function CoordinatorProofPage() {
                 Uploaded {formatDhaka(document.uploadedAt, { dateStyle: 'medium', timeStyle: 'short' })} · {fileSizeLabel(document.bytes)}
               </span>
             </span>
-            <a href={`${API_URL}${document.fileUrl}`} target="_blank" rel="noopener noreferrer" className="font-medium text-emerald-700 hover:underline">View</a>
+            <a href={`${API_URL}${document.fileUrl}`} target="_blank" rel="noopener noreferrer" className="link">View</a>
           </div>
         </section>
       )}
 
-      <form onSubmit={upload} noValidate className="mt-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+      <form onSubmit={upload} noValidate className="card mt-6 p-5">
         <fieldset disabled={uploading} className="space-y-4">
           <legend className="font-semibold text-gray-900">{document ? 'Upload a new proof' : 'Upload your proof'}</legend>
           {document && credential.status === 'approved' && (
@@ -147,7 +147,7 @@ export default function CoordinatorProofPage() {
           <p className="text-xs text-gray-500">PDF, JPG or PNG, at most 4 MB. Only you and our admins can open it.</p>
           {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
 
-          <button type="submit" className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60">
+          <button type="submit" className="btn btn-primary">
             {uploading ? 'Uploading…' : 'Upload and send for review'}
           </button>
         </fieldset>

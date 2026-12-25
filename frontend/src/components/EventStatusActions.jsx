@@ -40,7 +40,7 @@ export default function EventStatusActions({ event, onChanged }) {
         <button
           type="button" onClick={() => open('published')} disabled={!canPublish}
           title={canPublish ? undefined : 'Create the invitation first'}
-          className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+          className="btn btn-primary"
         >
           Publish
         </button>
@@ -49,7 +49,7 @@ export default function EventStatusActions({ event, onChanged }) {
         <button
           type="button" onClick={() => open('completed')} disabled={!canComplete}
           title={canComplete ? undefined : `Available once the event starts (${formatDhaka(event.eventDate, { dateStyle: 'medium', timeStyle: 'short' })})`}
-          className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+          className="btn btn-primary"
         >
           Mark completed
         </button>

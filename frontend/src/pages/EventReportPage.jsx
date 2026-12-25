@@ -40,22 +40,22 @@ export default function EventReportPage() {
     }
   }
 
-  const back = <Link to={`/events/${id}`} className="text-sm text-emerald-700 hover:underline">← Back to the event</Link>
+  const back = <Link to={`/events/${id}`} className="link text-sm">← Back to the event</Link>
   if (loadError) {
     return (
-      <main className="mx-auto max-w-5xl px-4 py-10">
+      <main className="page">
         {back}
         <p role="alert" className="mt-4 text-gray-700">{loadError.code === 'EVENT_NOT_FOUND' ? 'Event not found.' : loadError.message}</p>
       </main>
     )
   }
-  if (!report) return <main className="mx-auto max-w-5xl px-4 py-10 text-gray-500">Loading the report…</main>
+  if (!report) return <main className="page text-gray-500">Loading the report…</main>
 
   const { money, food, access } = report
   const detailed = access.level === 'detailed'
 
   return (
-    <main className="mx-auto max-w-5xl px-4 py-10">
+    <main className="page">
       {back}
       <header className="mt-2 flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -71,19 +71,19 @@ export default function EventReportPage() {
           {access.canDownload ? (
             <button
               type="button" onClick={download} disabled={downloading}
-              className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
+              className="btn btn-primary"
             >
               {downloading ? 'Preparing…' : 'Download (CSV)'}
             </button>
           ) : (
             <p className="text-sm text-gray-600">
-              Downloads come with Plus. <Link to={UPGRADE_PATH} className="font-medium text-emerald-700 underline">See plans</Link>
+              Downloads come with Plus. <Link to={UPGRADE_PATH} className="link">See plans</Link>
             </p>
           )}
         </div>
       </header>
       {downloadError && (
-        <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p role="alert" className="alert alert-error mt-3">
           {downloadError.message}
           {needsUpgrade(downloadError) && <> <Link to={UPGRADE_PATH} className="font-medium underline">See plans</Link></>}
         </p>
@@ -162,7 +162,7 @@ export default function EventReportPage() {
 
       {!detailed && (
         <p className="mt-8 rounded-md bg-gray-50 px-4 py-3 text-sm text-gray-700">
-          Every expense, contribution and delivery line comes with the Pro plan. <Link to={UPGRADE_PATH} className="font-medium text-emerald-700 underline">See plans</Link>
+          Every expense, contribution and delivery line comes with the Pro plan. <Link to={UPGRADE_PATH} className="link">See plans</Link>
         </p>
       )}
     </main>

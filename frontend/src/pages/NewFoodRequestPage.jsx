@@ -14,7 +14,7 @@ export default function NewFoodRequestPage() {
   }
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-10">
+    <main className="page">
       <PageHeading
         eyebrow="Surplus food · Food requests"
         title="Request food"

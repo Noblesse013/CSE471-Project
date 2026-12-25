@@ -19,14 +19,14 @@ export default function NewProviderPage() {
   }
 
   if (provider) return <Navigate to="/vendor/profile/edit" replace />
-  if (error) return <main className="mx-auto max-w-2xl px-4 py-10"><LoadError error={error} onRetry={reload} what="your profile" /></main>
-  if (!missing) return <main className="mx-auto max-w-2xl px-4 py-10 text-gray-500">Loading…</main>
+  if (error) return <main className="page-form"><LoadError error={error} onRetry={reload} what="your profile" /></main>
+  if (!missing) return <main className="page-form text-gray-500">Loading…</main>
 
   return (
-    <main className="mx-auto max-w-2xl px-4 py-10">
+    <main className="page-form">
       <h1 className="text-2xl font-semibold text-gray-900">Create your business profile</h1>
       <p className="mt-1 text-sm text-gray-600">Hosts see this when they look for vendors. You can change it any time.</p>
-      <div className="mt-6 rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+      <div className="card mt-6 p-6">
         <ProviderForm
           initialValues={providerFormValues(null, { email: user.email })}
           submitLabel="Create profile"

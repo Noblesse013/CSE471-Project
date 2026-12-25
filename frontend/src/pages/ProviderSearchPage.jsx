@@ -93,7 +93,7 @@ export default function ProviderSearchPage() {
   }
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-10">
+    <main className="page">
       <PageHeading
         eyebrow="Find providers"
         title="Search providers for your event"
@@ -109,7 +109,7 @@ export default function ProviderSearchPage() {
         onSubmit={search}
         noValidate
         aria-describedby="search-form-help"
-        className="mt-6 rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6"
+        className="card mt-6 p-4 sm:p-6"
       >
         <p id="search-form-help" className="text-sm text-gray-600">Fields marked * are required.</p>
         <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -230,7 +230,7 @@ export default function ProviderSearchPage() {
         </div>
 
         {failure && failure.status !== 401 && failure.status !== 403 && (
-          <p role="alert" className="mt-4 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">{searchErrorMessage(failure)}</p>
+          <p role="alert" className="alert alert-error mt-4">{searchErrorMessage(failure)}</p>
         )}
         {failure && (failure.status === 401 || failure.status === 403) && (
           <div className="mt-4"><LoadError error={failure} what="provider search" /></div>
@@ -267,7 +267,7 @@ function SearchResults({ response }) {
 
   return (
     <div>
-      <div className="rounded-xl border border-gray-200 bg-white p-4 text-sm shadow-sm">
+      <div className="card p-4 text-sm">
         {response.location ? (
           <p className="text-gray-900">
             <span className="text-gray-500">Near </span>

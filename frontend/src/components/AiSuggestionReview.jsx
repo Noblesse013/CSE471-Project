@@ -182,7 +182,7 @@ export default function AiSuggestionReview({ suggestion, onApplied, onDiscarded,
             type="button"
             onClick={() => decide('apply')}
             disabled={busy !== null}
-            className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
+            className="btn btn-primary"
           >
             {busy === 'apply' ? 'Applying…' : 'Apply'}
           </button>
@@ -190,7 +190,7 @@ export default function AiSuggestionReview({ suggestion, onApplied, onDiscarded,
             type="button"
             onClick={() => decide('discard')}
             disabled={busy !== null}
-            className="rounded-md border border-gray-300 bg-white px-4 py-2 text-sm text-gray-800 hover:bg-gray-50 disabled:opacity-50"
+            className="btn btn-secondary"
           >
             {busy === 'discard' ? 'Discarding…' : 'Discard'}
           </button>

@@ -49,12 +49,12 @@ export default function InvitationPage() {
   }
 
   if (error && !invitation) {
-    return <main className="mx-auto max-w-xl px-4 py-12"><h1 className="text-xl font-semibold">Invitation not found</h1></main>
+    return <main className="page-form"><h1 className="text-xl font-semibold">Invitation not found</h1></main>
   }
-  if (!invitation) return <main className="mx-auto max-w-xl px-4 py-12 text-gray-500">Loading invitation…</main>
+  if (!invitation) return <main className="page-form text-gray-500">Loading invitation…</main>
 
   return (
-    <main className="mx-auto max-w-xl px-4 py-10">
+    <main className="page-form">
       {/* The same card as the host's preview, in the chosen design (#12). */}
       <InvitationCard
         template={invitation.template}
@@ -84,19 +84,19 @@ export default function InvitationPage() {
           Thank you! You can change your answer until {formatDhaka(invitation.rsvpDeadline)}.
         </p>
       ) : (
-        <form onSubmit={submit} className="mt-6 space-y-4 rounded-xl border border-gray-200 bg-white p-6">
+        <form onSubmit={submit} className="card mt-6 space-y-4 p-6">
           <h2 className="text-lg font-semibold">Reply</h2>
           <p className="text-sm text-gray-600">
             Please reply by <strong>{formatDhaka(invitation.rsvpDeadline)}</strong>. Already replied? Send it again with the
             same email or phone number to change your answer.
           </p>
-          <label className="block text-sm font-medium">Name<input required value={guestName} onChange={(e) => setGuestName(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2" /></label>
-          <label className="block text-sm font-medium">Email or phone<input required value={contact} onChange={(e) => setContact(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2" /></label>
-          <label className="block text-sm font-medium">Response<select value={response} onChange={(e) => setResponse(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2"><option value="yes">Yes</option><option value="maybe">Maybe</option><option value="no">No</option></select></label>
-          <label className="block text-sm font-medium">People (including you)<input type="number" min="1" max="10" value={partySize} onChange={(e) => setPartySize(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2" /></label>
+          <label className="block text-sm font-medium">Name<input required value={guestName} onChange={(e) => setGuestName(e.target.value)} className="input mt-1" /></label>
+          <label className="block text-sm font-medium">Email or phone<input required value={contact} onChange={(e) => setContact(e.target.value)} className="input mt-1" /></label>
+          <label className="block text-sm font-medium">Response<select value={response} onChange={(e) => setResponse(e.target.value)} className="input mt-1"><option value="yes">Yes</option><option value="maybe">Maybe</option><option value="no">No</option></select></label>
+          <label className="block text-sm font-medium">People (including you)<input type="number" min="1" max="10" value={partySize} onChange={(e) => setPartySize(e.target.value)} className="input mt-1" /></label>
           <DietaryTagPicker legend="Dietary needs" tags={diets.tags} loadError={diets.error} selected={dietary} onSelectedChange={setDietary} custom={custom} onCustomChange={setCustom} />
           {error && <p role="alert" className="text-sm text-red-700">{error.message}</p>}
-          <button disabled={saving} className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-60">{saving ? 'Sending…' : 'Send RSVP'}</button>
+          <button disabled={saving} className="btn btn-primary">{saving ? 'Sending…' : 'Send RSVP'}</button>
         </form>
       )}
     </main>

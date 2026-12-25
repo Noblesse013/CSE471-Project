@@ -20,18 +20,18 @@ const STYLES = {
   title: 'mt-2 text-2xl font-semibold text-gray-900',
   intro: 'mt-1 text-sm text-gray-600',
   // UI STYLE: the white form card.
-  card: 'mt-6 space-y-4 rounded-xl border border-gray-200 bg-white p-6 shadow-sm',
+  card: 'card mt-6 space-y-4 p-6',
   // UI STYLE: date, shift and guests side by side on wider screens.
   row: 'grid gap-4 sm:grid-cols-3',
   // UI STYLE: label, textarea and error text of the notes field (matches FormField).
   label: 'block text-sm font-medium text-gray-800',
-  textarea: 'mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900 shadow-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100',
+  textarea: 'input mt-1',
   fieldError: 'mt-1 text-sm text-red-600',
   // UI STYLE: red box for a failed request, and spacing above a load error.
-  error: 'rounded-md bg-red-50 px-4 py-3 text-sm text-red-700',
+  error: 'alert alert-error',
   errorWrap: 'mt-4',
   // UI STYLE: the green "Request quotation" button.
-  submit: 'rounded-md bg-emerald-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60',
+  submit: 'btn btn-primary',
   // UI STYLE: the "create an event first" message and its link.
   empty: 'mt-6 text-sm text-gray-700',
   link: 'font-medium text-emerald-700 hover:underline',

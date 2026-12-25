@@ -29,16 +29,16 @@ export default function EditFoodRequestPage() {
 
   if (error) {
     return (
-      <main className="mx-auto max-w-3xl px-4 py-10">
+      <main className="page-narrow">
         <NoteBox tone="red" title="Couldn't load this request">{error}</NoteBox>
-        <Link to="/dashboard/coordinator" className="mt-4 inline-block text-sm text-emerald-700 hover:underline">← My requests</Link>
+        <Link to="/dashboard/coordinator" className="link text-sm mt-4 inline-block">← My requests</Link>
       </main>
     )
   }
-  if (!request) return <main className="mx-auto max-w-6xl px-4 py-10 text-sm text-gray-500">Loading…</main>
+  if (!request) return <main className="page text-sm text-gray-500">Loading…</main>
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-10">
+    <main className="page">
       <PageHeading eyebrow="Surplus food · Food requests" title="Edit request" subtitle="All times are Dhaka time (BST)." />
       <div className="mt-6">
         {request.status === 'pending' ? (
@@ -55,7 +55,7 @@ export default function EditFoodRequestPage() {
             <NoteBox tone="amber" title="This request can't be edited any more">
               Only requests that are still waiting for food can be changed.
             </NoteBox>
-            <Link to={`/food/requests/${id}`} className="mt-4 inline-block text-sm text-emerald-700 hover:underline">← Back to the request</Link>
+            <Link to={`/food/requests/${id}`} className="link text-sm mt-4 inline-block">← Back to the request</Link>
           </div>
         )}
       </div>

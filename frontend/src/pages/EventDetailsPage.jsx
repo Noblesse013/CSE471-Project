@@ -92,23 +92,23 @@ export default function EventDetailsPage() {
   if (loadError) {
     const notFound = loadError.code === 'EVENT_NOT_FOUND' || loadError.code === 'INVALID_ID'
     return (
-      <main className="mx-auto max-w-3xl px-4 py-10">
-        <Link to="/dashboard/host" className="text-sm text-emerald-700 hover:underline">← My events</Link>
+      <main className="page-narrow">
+        <Link to="/dashboard/host" className="link text-sm">← My events</Link>
         <h1 className="mt-4 text-xl font-semibold text-gray-900">{notFound ? 'Event not found' : 'Couldn’t load the event'}</h1>
         <p className="mt-2 text-gray-600">{notFound ? 'It may have been deleted, or it belongs to another host.' : loadError.message}</p>
       </main>
     )
   }
-  if (!event) return <main className="mx-auto max-w-3xl px-4 py-10 text-gray-500">Loading…</main>
+  if (!event) return <main className="page-narrow text-gray-500">Loading…</main>
 
   const locked = LOCKED_STATUSES.includes(event.status)
   const rsvp = event.rsvpSummary
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-10">
-      <Link to="/dashboard/host" className="text-sm text-emerald-700 hover:underline">← My events</Link>
+    <main className="page-narrow">
+      <Link to="/dashboard/host" className="link text-sm">← My events</Link>
 
-      {notice && <p role="status" className="mt-4 rounded-md bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
+      {notice && <p role="status" className="alert alert-success mt-4">{notice}</p>}
 
       <header className="mt-4 flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -123,7 +123,7 @@ export default function EventDetailsPage() {
           {event.status === 'completed' && (
             <Link
               to={`/food/new?eventId=${id}`}
-              className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800"
+              className="btn btn-primary"
             >
               Share leftover food
             </Link>
@@ -143,13 +143,13 @@ export default function EventDetailsPage() {
       </header>
 
       {event.status === 'cancelled' && event.cancellationReason && (
-        <p className="mt-4 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">Cancelled: {event.cancellationReason}</p>
+        <p className="alert alert-error mt-4">Cancelled: {event.cancellationReason}</p>
       )}
 
       <EventKpis event={event} spent={budget ? budget.spent : null} spentLoaded={budgetLoaded} foodPlan={foodPlan} />
       <EventAlerts alerts={eventAlerts(event, { spent: budget ? budget.spent : null, now })} />
 
-      <dl className="mt-8 grid gap-x-6 gap-y-4 rounded-xl border border-gray-200 bg-white p-6 sm:grid-cols-2">
+      <dl className="card mt-8 grid gap-x-6 gap-y-4 p-6 sm:grid-cols-2">
         <Detail label="When (Dhaka time)">{formatDhaka(event.eventDate)}</Detail>
         <Detail label="Where">{event.venue}, {event.division}</Detail>
         <Detail label="Guests expected">{event.guestCount}</Detail>
@@ -170,7 +170,7 @@ export default function EventDetailsPage() {
       <section className="mt-8" aria-labelledby="rsvp-heading">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id="rsvp-heading" className="text-lg font-semibold text-gray-900">Replies</h2>
-          <Link to={`/events/${id}/guests`} className="text-sm font-medium text-emerald-700 hover:underline">
+          <Link to={`/events/${id}/guests`} className="link text-sm">
             Guest list ({rsvp.replies}) →
           </Link>
         </div>
@@ -191,7 +191,7 @@ export default function EventDetailsPage() {
             Estimated cost: {formatTaka(foodPlan.totalEstimatedCost)}.
           </p>
           <div className="mt-3 flex gap-2">
-            <button type="button" onClick={() => decideFoodPlan('accept')} className="rounded-md bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white">Accept</button>
+            <button type="button" onClick={() => decideFoodPlan('accept')} className="btn btn-primary">Accept</button>
             <button type="button" onClick={() => decideFoodPlan('reject')} className="rounded-md border border-amber-400 px-3 py-1.5 text-sm text-amber-900">Reject</button>
           </div>
         </section>
@@ -233,7 +233,7 @@ function Detail({ label, children }) {
 
 function Count({ label, value }) {
   return (
-    <div className="rounded-lg border border-gray-200 bg-white px-4 py-3">
+    <div className="card px-4 py-3">
       <p className="text-2xl font-semibold text-gray-900">{value}</p>
       <p className="text-sm text-gray-600">{label}</p>
     </div>
@@ -275,7 +275,7 @@ function DeleteButton({ event, onCancelled, navigate }) {
       <button
         type="button"
         onClick={() => { setError(''); setOpen(true) }}
-        className="rounded-md border border-red-300 px-4 py-2 text-sm text-red-700 hover:bg-red-50"
+        className="btn btn-danger"
       >
         Delete
       </button>
@@ -308,7 +308,7 @@ function DeleteButton({ event, onCancelled, navigate }) {
                 onChange={(e) => setReason(e.target.value)}
                 maxLength={300}
                 disabled={busy}
-                className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                className="input mt-1"
               />
             </label>
           </>

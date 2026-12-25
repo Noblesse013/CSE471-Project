@@ -17,7 +17,7 @@ export default function ProviderMatchCard({ provider, rank, date, guestCount, pr
     <article
       aria-labelledby={headingId}
       data-provider-id={provider._id}
-      className="flex h-full flex-col rounded-xl border border-gray-200 bg-white p-5 shadow-sm"
+      className="card flex h-full flex-col p-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">

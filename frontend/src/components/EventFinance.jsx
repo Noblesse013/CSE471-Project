@@ -22,9 +22,9 @@ const CONTRIBUTION_STATUS_STYLES = {
   cancelled: 'bg-gray-200 text-gray-600',
 }
 
-const inputClass = 'mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 disabled:bg-gray-100'
+const inputClass = 'input mt-1'
 const labelClass = 'block text-sm font-medium text-gray-800'
-const primaryButton = 'rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60'
+const primaryButton = 'btn btn-primary'
 const smallButton = 'rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-800 hover:bg-gray-50 disabled:opacity-60'
 
 function Money({ amount }) {
@@ -142,7 +142,7 @@ function ExpensesPanel({ event, readOnly, onChanged }) {
   }
 
   return (
-    <div className="rounded-xl border border-gray-200 bg-white p-6">
+    <div className="card p-6">
       <h3 className="font-semibold text-gray-900">Expenses &amp; budget</h3>
 
       {budget && (
@@ -157,7 +157,7 @@ function ExpensesPanel({ event, readOnly, onChanged }) {
         </dl>
       )}
       {budget && budget.overBudget && (
-        <p role="alert" className="mt-3 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">
+        <p role="alert" className="alert alert-error mt-3">
           The event is over budget by <strong>{formatTaka(-budget.remaining)}</strong>.
         </p>
       )}
@@ -303,7 +303,7 @@ function BalancesPanel({ event, refreshKey }) {
   }, [event._id, refreshKey])
 
   return (
-    <div className="rounded-xl border border-gray-200 bg-white p-6">
+    <div className="card p-6">
       <h3 className="font-semibold text-gray-900">Balances &amp; settlements</h3>
       {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
       {!data && !error && <p className="mt-3 text-sm text-gray-500">Loading balances…</p>}
@@ -492,7 +492,7 @@ function ContributionsPanel({ event, readOnly, onChanged }) {
   const moneyKinds = isMoneyKind(form.kind)
 
   return (
-    <div className="rounded-xl border border-gray-200 bg-white p-6">
+    <div className="card p-6">
       <h3 className="font-semibold text-gray-900">Contributions</h3>
 
       {summary && (
@@ -607,7 +607,7 @@ function ContributionsPanel({ event, readOnly, onChanged }) {
                     </p>
                   )}
                   {paying && paying.id === contribution._id && paying.state === 'error' && (
-                    <p role="alert" className="mt-2 rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">{paying.message}</p>
+                    <p role="alert" className="alert alert-error mt-2">{paying.message}</p>
                   )}
 
                   {action && action.id === contribution._id && (

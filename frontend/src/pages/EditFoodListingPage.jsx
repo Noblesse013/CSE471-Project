@@ -15,7 +15,7 @@ export default function EditFoodListingPage() {
   const [error, setError] = useState('')
   // A donor's posts are on their dashboard; a host's are at /food/mine.
   const backTo = user.role === 'donor' ? '/dashboard/donor' : '/food/mine'
-  const back = <Link to={backTo} className="text-sm text-emerald-700 hover:underline">← My food posts</Link>
+  const back = <Link to={backTo} className="link text-sm">← My food posts</Link>
 
   useEffect(() => {
     let active = true
@@ -33,23 +33,23 @@ export default function EditFoodListingPage() {
 
   if (error) {
     return (
-      <main className="mx-auto max-w-2xl px-4 py-10">
+      <main className="page-form">
         <NoteBox tone="red" title="Couldn't load this food post">{error}</NoteBox>
         <div className="mt-4">{back}</div>
       </main>
     )
   }
-  if (!listing) return <main className="mx-auto max-w-2xl px-4 py-10 text-sm text-gray-500">Loading…</main>
+  if (!listing) return <main className="page-form text-sm text-gray-500">Loading…</main>
 
   const canEdit = String(listing.donor) === String(user._id) && listing.status === 'open' && listing.reservedQuantity === 0
 
   return (
-    <main className="mx-auto max-w-2xl px-4 py-10">
+    <main className="page-form">
       {back}
       <h1 className="mt-2 text-2xl font-semibold text-gray-900">Edit food post</h1>
       <p className="mt-1 text-sm text-gray-600">All times are Dhaka time (BST).</p>
       {canEdit ? (
-        <div className="mt-6 rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+        <div className="card mt-6 p-6">
           <FoodListingForm
             listing={listing}
             submitLabel="Save changes"

@@ -38,7 +38,7 @@ export function DietarySummaryCard({ summary, hasMenu }) {
             {coming.length ? coming.map((t) => `${t.label}: ${t.attending}`).join(' · ') : 'No guest who is coming has a dietary need yet.'}
           </p>
 
-          <ul className="mt-3 divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white">
+          <ul className="card mt-3 divide-y divide-gray-100">
             {tags.map((t) => (
               <li key={t.tag} className="flex flex-wrap items-start justify-between gap-2 px-4 py-3">
                 <div>
@@ -66,7 +66,7 @@ export function DietarySummaryCard({ summary, hasMenu }) {
           </ul>
 
           {uncovered.length > 0 && (hasMenu ? (
-            <p role="alert" className="mt-3 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">
+            <p role="alert" className="alert alert-error mt-3">
               No dish suits: {uncoveredText}. Tag a dish below, or add one.
             </p>
           ) : (
@@ -124,7 +124,7 @@ export function MenuDiets({ event, tags, locked, onSaved }) {
       {event.menu.length === 0 ? (
         <p className="mt-2 text-sm text-gray-600">Add dishes in “Menu and budget” above, then tag the diets each one suits.</p>
       ) : (
-        <ul className="mt-3 divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white">
+        <ul className="card mt-3 divide-y divide-gray-100">
           {event.menu.map((dish, index) => (
             <li key={dish._id || dish.name} className="px-4 py-3">
               <div className="flex flex-wrap items-start justify-between gap-2">
@@ -157,7 +157,7 @@ export function MenuDiets({ event, tags, locked, onSaved }) {
                     <button
                       type="button"
                       onClick={() => save(index)}
-                      className="rounded-md bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
+                      className="btn btn-primary"
                     >
                       {saving ? 'Saving…' : 'Save diets'}
                     </button>

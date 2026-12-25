@@ -8,16 +8,16 @@ import { formatTaka } from '../lib/events.js'
 const STYLES = {
   // UI STYLE: the row of buttons (green = confirm/complete, red = decline/cancel, white = close).
   actions: 'mt-4 flex flex-wrap gap-2',
-  primary: 'rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60',
-  secondary: 'rounded-md border border-gray-300 bg-white px-4 py-2 text-sm text-gray-800 hover:bg-gray-50 disabled:opacity-60',
-  danger: 'rounded-md border border-red-200 bg-white px-4 py-2 text-sm text-red-700 hover:bg-red-50 disabled:opacity-60',
+  primary: 'btn btn-primary',
+  secondary: 'btn btn-secondary',
+  danger: 'btn btn-danger',
   // UI STYLE: the reason form under the buttons, its label, box and field error.
   form: 'mt-4',
   label: 'block text-sm font-medium text-gray-800',
-  textarea: 'mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-emerald-600 focus:outline-none',
+  textarea: 'input mt-1',
   formButtons: 'mt-2 flex gap-2',
   // UI STYLE: red message when the server refuses the action.
-  error: 'mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700',
+  error: 'alert alert-error mt-3',
 }
 
 const REASON_LABELS = { decline: 'Why are you declining?', cancel: 'Why are you cancelling?' }

@@ -50,22 +50,22 @@ export default function InvitationEditorPage() {
     return () => { active = false }
   }, [id])
 
-  const backLink = <Link to={`/events/${id}`} className="text-sm text-emerald-700 hover:underline">← Back to the event</Link>
+  const backLink = <Link to={`/events/${id}`} className="link text-sm">← Back to the event</Link>
 
   if (loadError) {
     return (
-      <main className="mx-auto max-w-5xl px-4 py-10">
-        <Link to="/dashboard/host" className="text-sm text-emerald-700 hover:underline">← My events</Link>
+      <main className="page">
+        <Link to="/dashboard/host" className="link text-sm">← My events</Link>
         <p role="alert" className="mt-4 text-gray-700">
           {loadError.code === 'EVENT_NOT_FOUND' || loadError.code === 'INVALID_ID' ? 'Event not found.' : loadError.message}
         </p>
       </main>
     )
   }
-  if (!event || !values) return <main className="mx-auto max-w-5xl px-4 py-10 text-gray-500">Loading…</main>
+  if (!event || !values) return <main className="page text-gray-500">Loading…</main>
   if (LOCKED_STATUSES.includes(event.status)) {
     return (
-      <main className="mx-auto max-w-5xl px-4 py-10">
+      <main className="page">
         {backLink}
         <p className="mt-4 text-gray-700">This event is {event.status}, so its invitation can no longer be changed.</p>
       </main>
@@ -167,15 +167,15 @@ export default function InvitationEditorPage() {
   })
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-10">
+    <main className="page">
       {backLink}
       <h1 className="mt-2 text-2xl font-semibold text-gray-900">{event.invitation ? 'Edit the invitation' : 'Create the invitation'}</h1>
       <p className="mt-1 text-sm text-gray-600">Guests open it from a link you share. They can reply without an account until the deadline.</p>
 
       <div className="mt-6 grid gap-8 lg:grid-cols-2">
-        <form onSubmit={save} noValidate className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+        <form onSubmit={save} noValidate className="card p-6">
           <fieldset disabled={saving} className="space-y-5">
-            {message && <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{message}</p>}
+            {message && <p role="alert" className="alert alert-error">{message}</p>}
 
             <fieldset>
               <legend className="text-sm font-medium text-gray-800">Design</legend>
@@ -222,7 +222,7 @@ export default function InvitationEditorPage() {
               <label htmlFor="font" className="block text-sm font-medium text-gray-800">Font</label>
               <select
                 id="font" value={values.font} onChange={(e) => set('font', e.target.value)}
-                className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900 shadow-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                className="input mt-1"
               >
                 <option value="">The template's own font</option>
                 {INVITATION_FONTS.map((f) => <option key={f.value} value={f.value} style={{ fontFamily: f.family }}>{f.label}</option>)}
@@ -295,7 +295,7 @@ export default function InvitationEditorPage() {
               <button type="button" onClick={() => navigate(`/events/${id}`)} className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-800 hover:bg-gray-50">
                 Cancel
               </button>
-              <button type="submit" disabled={uploading} className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60">
+              <button type="submit" disabled={uploading} className="btn btn-primary">
                 {saving ? 'Saving…' : 'Save invitation'}
               </button>
             </div>

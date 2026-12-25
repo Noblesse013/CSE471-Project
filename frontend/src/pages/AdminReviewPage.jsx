@@ -32,11 +32,11 @@ function DocumentViewer({ doc }) {
     <div>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm">
         <span className="font-medium text-gray-900">{doc.label}: {doc.fileName}</span>
-        <a href={src} target="_blank" rel="noopener noreferrer" className="text-emerald-700 hover:underline">Open in a new tab ↗</a>
+        <a href={src} target="_blank" rel="noopener noreferrer" className="link">Open in a new tab ↗</a>
       </div>
       {doc.mimeType === 'application/pdf'
-        ? <iframe title={`${doc.label} (PDF)`} src={src} className="h-[32rem] w-full rounded-lg border border-gray-200 bg-white" />
-        : <img src={src} alt={doc.label} className="max-h-[32rem] w-full rounded-lg border border-gray-200 bg-white object-contain" />}
+        ? <iframe title={`${doc.label} (PDF)`} src={src} className="card h-[32rem] w-full" />
+        : <img src={src} alt={doc.label} className="card max-h-[32rem] w-full object-contain" />}
     </div>
   )
 }
@@ -182,17 +182,17 @@ export default function AdminReviewPage() {
     }
   }
 
-  const back = <Link to="/dashboard/admin" className="text-sm text-emerald-700 hover:underline">← Verification queue</Link>
+  const back = <Link to="/dashboard/admin" className="link text-sm">← Verification queue</Link>
 
   if (loadError) {
     return (
-      <main className="mx-auto max-w-5xl px-4 py-10">
+      <main className="page">
         {back}
         <div className="mt-4"><LoadError error={loadError} onRetry={reload} what="this account" /></div>
       </main>
     )
   }
-  if (!review) return <main className="mx-auto max-w-5xl px-4 py-10 text-gray-500">Loading…</main>
+  if (!review) return <main className="page text-gray-500">Loading…</main>
 
   const { kind, user, credential, history } = review
   const badge = CREDENTIAL_STYLES[credential.status] || CREDENTIAL_STYLES.not_submitted
@@ -203,7 +203,7 @@ export default function AdminReviewPage() {
   const revocable = kind === 'vendor' && credential.status === 'approved'
 
   return (
-    <main className="mx-auto max-w-5xl px-4 py-10">
+    <main className="page">
       {back}
       <header className="mt-2 flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -219,14 +219,14 @@ export default function AdminReviewPage() {
       </header>
 
       {notice && (
-        <p ref={noticeRef} tabIndex={-1} role="status" className="mt-6 rounded-md bg-emerald-50 px-4 py-3 text-sm text-emerald-800 focus:outline-none">
+        <p ref={noticeRef} tabIndex={-1} role="status" className="alert alert-success mt-6 focus:outline-none">
           {notice}
         </p>
       )}
 
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
-          <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+          <section className="card p-5">
             <h2 className="text-lg font-semibold text-gray-900">Documents</h2>
             {documents.length === 0 ? (
               <p className="mt-2 text-sm text-gray-600">No documents uploaded.</p>
@@ -262,19 +262,19 @@ export default function AdminReviewPage() {
           </section>
 
           {pending ? (
-            <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+            <section className="card p-5">
               <h2 className="text-lg font-semibold text-gray-900">Decision</h2>
-              {actionError && <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{actionError}</p>}
+              {actionError && <p role="alert" className="alert alert-error mt-3">{actionError}</p>}
               <div className="mt-4 grid gap-6 md:grid-cols-2">
                 <div>
                   <label htmlFor="note" className="block text-sm font-medium text-gray-800">Note (optional)</label>
                   <textarea
                     id="note" rows={3} maxLength={MAX_REASON_LENGTH} value={note} onChange={(e) => setNote(e.target.value)}
-                    className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900 shadow-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                    className="input mt-1"
                   />
                   <button
                     type="button" onClick={() => setConfirming('approve')}
-                    className="mt-3 rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800"
+                    className="btn btn-primary mt-3"
                   >
                     Approve
                   </button>
@@ -293,26 +293,26 @@ export default function AdminReviewPage() {
                   {reasonError
                     ? <p id="reason-error" className="mt-1 text-sm text-red-600">{reasonError}</p>
                     : <p id="reason-hint" className="mt-1 text-xs text-gray-500">Shown to the person. {reason.trim().length}/{MAX_REASON_LENGTH}</p>}
-                  <button type="submit" className="mt-3 rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700">
+                  <button type="submit" className="btn btn-primary bg-red-700 hover:bg-red-800 mt-3">
                     Reject
                   </button>
                 </form>
               </div>
             </section>
           ) : revocable ? (
-            <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+            <section className="card p-5">
               <h2 className="text-lg font-semibold text-gray-900">Approval</h2>
               <p className="mt-2 text-sm text-gray-700">
                 This vendor is approved, so hosts can find and book them. If they no longer meet the rules, revoke the approval:
                 they are hidden from hosts at once and must send their documents again before they can be approved.
               </p>
-              {actionError && <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{actionError}</p>}
+              {actionError && <p role="alert" className="alert alert-error mt-3">{actionError}</p>}
               <button
                 ref={revokeButtonRef}
                 type="button"
                 onClick={askRevoke}
                 disabled={busy}
-                className="mt-4 rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-60"
+                className="btn btn-primary bg-red-700 hover:bg-red-800 mt-4"
               >
                 Revoke approval
               </button>
@@ -327,7 +327,7 @@ export default function AdminReviewPage() {
         </div>
 
         <aside className="space-y-6">
-          <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+          <section className="card p-5">
             <h2 className="font-semibold text-gray-900">Profile</h2>
             <dl className="mt-3 space-y-2 text-sm">
               {user && <div><dt className="text-gray-500">Account</dt><dd className="text-gray-900">{user.name} · {user.email}</dd></div>}
@@ -340,7 +340,7 @@ export default function AdminReviewPage() {
                     <dd className="text-gray-900">
                       {review.provider.location.address || 'Not set'}
                       {review.provider.location.lat !== null && review.provider.location.lon !== null && (
-                        <> · <a href={mapUrl(review.provider.location)} target="_blank" rel="noreferrer" className="text-emerald-700 hover:underline">map ↗</a></>
+                        <> · <a href={mapUrl(review.provider.location)} target="_blank" rel="noreferrer" className="link">map ↗</a></>
                       )}
                     </dd>
                   </div>
@@ -350,7 +350,7 @@ export default function AdminReviewPage() {
             </dl>
           </section>
 
-          <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+          <section className="card p-5">
             <h2 className="font-semibold text-gray-900">Earlier decisions</h2>
             {history.length === 0 ? (
               <p className="mt-2 text-sm text-gray-600">None yet.</p>
