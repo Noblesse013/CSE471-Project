@@ -45,6 +45,7 @@ export default function EventStatusActions({ event, onChanged }) {
           Publish
         </button>
       )}
+      {event.status === 'draft' && !canPublish && <span className="order-last basis-full text-xs text-gray-500 sm:order-none sm:basis-auto">Create the invitation to publish</span>}
       {event.status === 'published' && (
         <button
           type="button" onClick={() => open('completed')} disabled={!canComplete}
@@ -53,6 +54,9 @@ export default function EventStatusActions({ event, onChanged }) {
         >
           Mark completed
         </button>
+      )}
+      {event.status === 'published' && !canComplete && (
+        <span className="order-last basis-full text-xs text-gray-500 sm:order-none sm:basis-auto">You can mark it completed once it starts</span>
       )}
 
       <ConfirmDialog

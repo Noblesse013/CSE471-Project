@@ -147,7 +147,7 @@ export default function MyEventsPage() {
         {events && events.length > 0 && shown.length === 0 && <PanelNote>No events here.</PanelNote>}
 
         {shown.length > 0 && (
-          <ul className="space-y-3 p-4">
+          <ul className="divide-y divide-gray-100">
             {shown.map((event) => <EventCard key={event._id} event={event} />)}
           </ul>
         )}
@@ -187,26 +187,29 @@ function EventCard({ event }) {
   const rsvp = event.rsvpSummary || {}
   const showReplies = event.when === 'upcoming' && event.status === 'published'
   return (
-    <li className="card flex gap-4 p-4">
-      <div aria-hidden="true" className="flex h-16 w-14 shrink-0 flex-col items-center justify-center rounded-lg bg-emerald-50 text-emerald-900">
-        <span className="text-xs font-semibold uppercase">{formatDhaka(event.eventDate, { month: 'short' })}</span>
-        <span className="text-2xl font-bold leading-none">{formatDhaka(event.eventDate, { day: 'numeric' })}</span>
+    <li className="flex gap-4 px-5 py-5 transition-colors hover:bg-sand/40 sm:px-6">
+      <div aria-hidden="true" className="flex h-16 w-14 shrink-0 flex-col items-center justify-center rounded-2xl bg-brand-50 text-brand-900 ring-1 ring-brand-100">
+        <span className="text-[11px] font-semibold tracking-wide uppercase">{formatDhaka(event.eventDate, { month: 'short' })}</span>
+        <span className="font-serif text-2xl leading-none font-bold">{formatDhaka(event.eventDate, { day: 'numeric' })}</span>
       </div>
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <h3 className="text-lg font-semibold text-gray-900">{event.title}</h3>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h3 className="text-base font-semibold text-ink sm:text-lg">
+            <Link to={`/events/${event._id}`} className="hover:text-brand-800">{event.title}</Link>
+          </h3>
           <StatusBadge status={event.status} />
         </div>
-        <p className="text-sm text-gray-600">
+        <p className="mt-0.5 text-sm text-gray-600">
           {EVENT_TYPE_LABELS[event.eventType] || event.eventType} · {dayWord(event.eventDate)}, {clock(event.eventDate)}
+          <span className="hidden sm:inline"> · </span>
+          <span className="block truncate sm:inline" title={placeOf(event)}>{placeOf(event)}</span>
         </p>
-        <p className="truncate text-sm text-gray-600" title={placeOf(event)}>{placeOf(event)}</p>
         <p className="mt-1 text-sm text-gray-800">
           {showReplies
             ? <><span className="font-semibold">{rsvp.attending || 0} coming</span> of {event.guestCount} invited · {rsvp.awaitingReply || 0} not replied</>
             : <>{event.guestCount} guests</>}
         </p>
-        <div className="mt-2 flex flex-wrap gap-4 text-sm">
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
           <Link to={`/events/${event._id}`} className="link">Open event →</Link>
           <Link to={`/events/${event._id}/guests`} className="link">Guest list</Link>
           <Link to={`/events/${event._id}/report`} className="link">Report</Link>

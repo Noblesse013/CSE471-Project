@@ -20,17 +20,17 @@ export default function ConfirmDialog({ open, title, children, confirmLabel, can
         event.preventDefault()
         if (!busy) onCancel()
       }}
-      className="m-auto w-full max-w-md rounded-xl p-0 shadow-xl backdrop:bg-black/40"
+      className="m-auto w-[calc(100%-2rem)] max-w-md rounded-3xl bg-canvas p-0 text-ink shadow-raised backdrop:bg-ink/45 backdrop:backdrop-blur-sm"
     >
-      <div className="p-6">
-        <h2 id="confirm-dialog-title" className="text-lg font-semibold text-gray-900">{title}</h2>
+      <div className="p-6 sm:p-7">
+        <h2 id="confirm-dialog-title" className="section-title">{title}</h2>
         <div className="mt-3 space-y-3 text-sm text-gray-700">{children}</div>
         <div className="mt-6 flex justify-end gap-3">
           <button
             type="button"
             onClick={onCancel}
             disabled={busy}
-            className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-800 hover:bg-gray-50 disabled:opacity-60"
+            className="btn btn-secondary"
           >
             {cancelLabel}
           </button>
@@ -38,9 +38,7 @@ export default function ConfirmDialog({ open, title, children, confirmLabel, can
             type="button"
             onClick={onConfirm}
             disabled={busy}
-            className={`rounded-md px-4 py-2 text-sm font-medium text-white disabled:opacity-60 ${
-              danger ? 'bg-red-600 hover:bg-red-700' : 'bg-emerald-700 hover:bg-emerald-800'
-            }`}
+            className={`btn ${danger ? 'bg-red-600 text-white shadow-sm hover:bg-red-700' : 'btn-primary'}`}
           >
             {busy ? 'Working…' : confirmLabel}
           </button>

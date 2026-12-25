@@ -103,7 +103,7 @@ export default function ProviderMatchCard({ provider, rank, date, guestCount, pr
       <div className="mt-auto pt-4">
         <Link
           to={`/providers/${provider._id}`}
-          className="inline-block rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-800 hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+          className="btn btn-secondary"
         >
           View profile<span className="sr-only">: {provider.name}</span>
         </Link>

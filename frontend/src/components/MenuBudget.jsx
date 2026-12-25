@@ -148,7 +148,7 @@ export default function MenuBudget({ event, locked, onSaved }) {
           <button
             type="button"
             onClick={startEditing}
-            className="rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-800 hover:bg-gray-50"
+            className="btn btn-secondary btn-sm"
           >
             {event.menu.length ? 'Edit menu' : 'Add dishes'}
           </button>
@@ -297,7 +297,7 @@ export default function MenuBudget({ event, locked, onSaved }) {
             </button>
             <button
               type="button" onClick={() => setRows(null)} disabled={saving}
-              className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-800 hover:bg-gray-50 disabled:opacity-60"
+              className="btn btn-secondary disabled:opacity-60"
             >
               Cancel
             </button>

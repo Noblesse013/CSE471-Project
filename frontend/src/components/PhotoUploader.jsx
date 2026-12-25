@@ -116,7 +116,7 @@ export default function PhotoUploader({ providerId, photos, onChange }) {
             <input type="file" accept={PHOTO_TYPES.join(',')} multiple onChange={choose} className="sr-only" id="photo-input" />
             <label
               htmlFor="photo-input"
-              className="cursor-pointer rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-800 hover:bg-gray-50"
+              className="cursor-pointer btn btn-secondary"
             >
               Choose photos
             </label>

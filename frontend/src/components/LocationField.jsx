@@ -54,7 +54,7 @@ export default function LocationField({ value, onChange, errors = {} }) {
           type="button"
           onClick={search}
           disabled={searching}
-          className={`rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-800 hover:bg-gray-50 disabled:opacity-60 ${errors.address ? 'mb-6' : ''}`}
+          className={`btn btn-secondary btn-sm disabled:opacity-60 ${errors.address ? 'mb-6' : ''}`}
         >
           {searching ? 'Finding…' : 'Find'}
         </button>

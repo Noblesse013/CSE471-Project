@@ -99,6 +99,10 @@ body {
   /* One visible focus ring for every link, button and field reached with the keyboard. */
   :focus-visible { outline: 2px solid var(--color-brand-600); outline-offset: 2px; }
   input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; }
+  /* In-page links land below the sticky navbar. */
+  html { scroll-behavior: smooth; }
+  [id] { scroll-margin-top: 6rem; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 }
 
 /*
@@ -120,12 +124,17 @@ body {
   .btn-dark { @apply bg-ink text-canvas shadow-sm hover:bg-black; }
   .btn-secondary { @apply bg-white text-ink shadow-xs ring-1 ring-gray-300 ring-inset hover:bg-gray-50 hover:ring-gray-400; }
   .btn-ghost { @apply text-brand-800 hover:bg-brand-50; }
+  /* AI actions: dark ink with a soft amber glow, so they read as "ask the assistant", not as the main save button. */
+  .btn-ai { @apply bg-ink text-canvas shadow-sm ring-1 ring-brand-900/40 ring-inset hover:bg-brand-950; }
+  .btn-ai::before { content: "\2726"; @apply text-xs text-brand-300; }
   .btn-danger { @apply bg-white text-red-700 ring-1 ring-red-200 ring-inset hover:bg-red-50; }
   .btn-sm { @apply px-3.5 py-1.5 text-xs; }
   .btn-lg { @apply px-7 py-3.5 text-base; }
   .btn-block { @apply flex w-full; }
 
   .card { @apply rounded-2xl border border-gray-200/80 bg-white shadow-card; }
+  /* A panel holding something the AI wrote, for the host to check. */
+  .ai-surface { @apply rounded-2xl border border-brand-200/70 bg-sand/50; }
   .card-muted { @apply rounded-2xl border border-gray-200/70 bg-gray-50; }
 
   .input {

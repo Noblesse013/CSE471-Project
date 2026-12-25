@@ -172,7 +172,7 @@ export default function EventForm({ initialValues, editing = false, submitLabel,
                     type="button"
                     onClick={() => set('organizers', values.organizers.filter((_, i) => i !== index))}
                     aria-label={`Remove organizer ${index + 1}`}
-                    className="rounded-md border border-gray-300 px-3 text-sm text-gray-700 hover:bg-gray-50"
+                    className="btn btn-secondary"
                   >
                     Remove
                   </button>
@@ -208,7 +208,7 @@ export default function EventForm({ initialValues, editing = false, submitLabel,
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-800 hover:bg-gray-50"
+            className="btn btn-secondary"
           >
             Cancel
           </button>

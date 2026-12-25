@@ -92,7 +92,7 @@ export default function LocationFields({
           type="button"
           onClick={locateMe}
           disabled={locating}
-          className="rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50 disabled:opacity-60"
+          className="btn btn-secondary btn-sm disabled:opacity-60"
         >
           {locating ? 'Finding your location…' : 'Use my location'}
         </button>

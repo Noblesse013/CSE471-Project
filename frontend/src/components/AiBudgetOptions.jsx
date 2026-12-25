@@ -72,9 +72,9 @@ export default function AiBudgetOptions({ event, onApplied }) {
         </div>
         <button
           type="button" onClick={compare} disabled={asking || applying !== null}
-          className="rounded-md bg-violet-700 px-4 py-2 text-sm font-medium text-white hover:bg-violet-800 disabled:opacity-60"
+          className="btn btn-ai"
         >
-          {asking ? 'Asking AI…' : options.length ? 'Ask again' : '✨ Compare budgets'}
+          {asking ? 'Asking AI…' : options.length ? 'Ask again' : 'Compare budgets'}
         </button>
       </div>
       <div className="mt-1"><AiUsage refreshKey={aiRuns} /></div>
@@ -111,7 +111,7 @@ function BudgetOption({ option, currentBudget, busy, disabled, onApply }) {
   const difference = roundMoney(total - currentBudget)
   const chosen = option.status === 'applied'
   return (
-    <li className={`flex flex-col rounded-xl border bg-white p-4 ${chosen ? 'border-emerald-500 ring-1 ring-emerald-500' : 'border-violet-200'}`}>
+    <li className={`flex flex-col rounded-xl border bg-white p-4 ${chosen ? 'border-emerald-500 ring-1 ring-emerald-500' : 'border-brand-200/70'}`}>
       <h3 className="font-semibold text-gray-900">{label}</h3>
       <p className="mt-1 text-2xl font-semibold text-gray-900">{formatTaka(total)}</p>
       <p className={`text-xs ${difference > 0 ? 'text-amber-700' : difference < 0 ? 'text-emerald-700' : 'text-gray-500'}`}>

@@ -161,7 +161,7 @@ export default function ProviderForm({ initialValues, editing = false, submitLab
         <LocationField value={values.location} onChange={(location) => set('location', location)} errors={errors.location} />
 
         <div className="flex justify-end gap-3 pt-2">
-          <button type="button" onClick={onCancel} className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-800 hover:bg-gray-50">
+          <button type="button" onClick={onCancel} className="btn btn-secondary">
             Cancel
           </button>
           <button

@@ -53,7 +53,7 @@ export default function InvitationPanel({ event, sharePath, locked, onLinkChange
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="invitation-heading" className="text-lg font-semibold text-gray-900">Invitation</h2>
         {!locked && (
-          <Link to={`/events/${event._id}/invitation`} className="rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-800 hover:bg-gray-50">
+          <Link to={`/events/${event._id}/invitation`} className="btn btn-secondary btn-sm">
             {invitation ? 'Edit invitation' : 'Create invitation'}
           </Link>
         )}

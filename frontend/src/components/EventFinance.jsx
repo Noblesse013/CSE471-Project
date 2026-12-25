@@ -25,7 +25,7 @@ const CONTRIBUTION_STATUS_STYLES = {
 const inputClass = 'input mt-1'
 const labelClass = 'block text-sm font-medium text-gray-800'
 const primaryButton = 'btn btn-primary'
-const smallButton = 'rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-800 hover:bg-gray-50 disabled:opacity-60'
+const smallButton = 'btn btn-secondary btn-sm disabled:opacity-60'
 
 function Money({ amount }) {
   return <>{formatTaka(amount)}</>

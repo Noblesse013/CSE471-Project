@@ -61,7 +61,7 @@ function FoodPlanChanges({ plan }) {
             <tr>
               <th scope="col" className="px-3 py-2 font-medium">Dish</th>
               <th scope="col" className="px-3 py-2 text-right font-medium">Now</th>
-              <th scope="col" className="px-3 py-2 text-right font-medium text-violet-700">AI suggests</th>
+              <th scope="col" className="px-3 py-2 text-right font-medium text-brand-700">AI suggests</th>
               <th scope="col" className="px-3 py-2 font-medium">Why</th>
             </tr>
           </thead>
@@ -146,7 +146,7 @@ export default function AiSuggestionReview({ suggestion, onApplied, onDiscarded,
   const fields = Object.keys(suggestion.changes)
   const open = status === 'pending'
   return (
-    <section aria-label={KIND_TITLES[suggestion.kind] || 'AI suggestion'} className="mt-4 rounded-xl border border-violet-200 bg-violet-50/40 p-4">
+    <section aria-label={KIND_TITLES[suggestion.kind] || 'AI suggestion'} className="ai-surface mt-4 p-4">
       <h3 className="font-semibold text-gray-900">✨ {KIND_TITLES[suggestion.kind] || 'AI suggestion'}</h3>
       {suggestion.note && <p className="mt-1 text-sm text-gray-700">{suggestion.note}</p>}
 
@@ -164,8 +164,8 @@ export default function AiSuggestionReview({ suggestion, onApplied, onDiscarded,
                 <p className="mb-1 text-xs text-gray-500">Now</p>
                 <Value field={field} value={suggestion.before[field]} />
               </div>
-              <div className="rounded-md border border-violet-300 bg-white p-3">
-                <p className="mb-1 text-xs text-violet-700">AI suggests</p>
+              <div className="rounded-xl border border-brand-200 bg-white p-3">
+                <p className="mb-1 text-xs font-medium text-brand-700">AI suggests</p>
                 <Value field={field} value={suggestion.changes[field]} />
               </div>
             </div>

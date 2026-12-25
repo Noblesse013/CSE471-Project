@@ -139,7 +139,7 @@ export default function CoordinatorProofPage() {
 
           <div className="flex flex-wrap items-center gap-3">
             <input id="proof-file" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" onChange={choose} className="sr-only" />
-            <label htmlFor="proof-file" className={`cursor-pointer rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-800 hover:bg-gray-50 ${uploading ? 'pointer-events-none opacity-60' : ''}`}>
+            <label htmlFor="proof-file" className={`cursor-pointer btn btn-secondary btn-sm ${uploading ? 'pointer-events-none opacity-60' : ''}`}>
               {file ? 'Choose another file' : 'Choose file'}
             </label>
             {file && <span className="min-w-0 truncate text-sm text-gray-700">{file.name} ({fileSizeLabel(file.size)})</span>}

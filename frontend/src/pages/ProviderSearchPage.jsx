@@ -99,7 +99,7 @@ export default function ProviderSearchPage() {
         title="Search providers for your event"
         subtitle="Tell us where, when and how big. We'll show up to 10 approved providers in each category that fit."
       >
-        <Link to="/vendors" className={`rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-800 hover:bg-gray-50 ${focusRing}`}>
+        <Link to="/vendors" className={`btn btn-secondary ${focusRing}`}>
           Browse all vendors
         </Link>
       </PageHeading>

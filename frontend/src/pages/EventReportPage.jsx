@@ -66,7 +66,7 @@ export default function EventReportPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {access.canConsolidate && (
-            <Link to="/reports" className="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-800 hover:bg-gray-50">All my events</Link>
+            <Link to="/reports" className="btn btn-secondary btn-sm">All my events</Link>
           )}
           {access.canDownload ? (
             <button

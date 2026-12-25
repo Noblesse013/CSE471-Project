@@ -53,9 +53,9 @@ export default function AiFoodPlan({ event, onApplied }) {
         </div>
         <button
           type="button" onClick={ask} disabled={asking || noMenu}
-          className="rounded-md bg-violet-700 px-4 py-2 text-sm font-medium text-white hover:bg-violet-800 disabled:opacity-60"
+          className="btn btn-ai"
         >
-          {asking ? 'Asking AI…' : suggestion ? 'Ask again' : '✨ Improve food plan'}
+          {asking ? 'Asking AI…' : suggestion ? 'Ask again' : 'Improve food plan'}
         </button>
       </div>
       <div className="mt-1"><AiUsage refreshKey={aiRuns} /></div>

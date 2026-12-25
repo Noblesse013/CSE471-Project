@@ -105,7 +105,7 @@ function InclusionsField({ value, onChange, error }) {
           placeholder="Add an item and press Enter"
           className="input"
         />
-        <button type="button" onClick={add} className="rounded-md border border-gray-300 px-3 text-sm text-gray-700 hover:bg-gray-50">
+        <button type="button" onClick={add} className="btn btn-secondary">
           Add
         </button>
       </div>
@@ -227,7 +227,7 @@ export default function PackageForm({ initialValues, capacity = null, editing = 
         <InclusionsField value={values.inclusions} onChange={(inclusions) => set('inclusions', inclusions)} error={errors.inclusions} />
 
         <div className="flex justify-end gap-3 pt-2">
-          <button type="button" onClick={onCancel} className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-800 hover:bg-gray-50">
+          <button type="button" onClick={onCancel} className="btn btn-secondary">
             Cancel
           </button>
           <button

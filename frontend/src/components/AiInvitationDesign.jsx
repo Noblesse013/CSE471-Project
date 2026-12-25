@@ -44,7 +44,7 @@ export default function AiInvitationDesign({ event, onApplied }) {
   }
 
   return (
-    <section aria-labelledby="ai-design-heading" className="rounded-xl border border-violet-200 bg-white p-5 shadow-sm">
+    <section aria-labelledby="ai-design-heading" className="card p-5 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 id="ai-design-heading" className="font-semibold text-gray-900">✨ Suggest a design with AI</h2>
@@ -53,7 +53,7 @@ export default function AiInvitationDesign({ event, onApplied }) {
         {saved && (
           <button
             type="button" onClick={ask} disabled={asking}
-            className="rounded-md bg-violet-700 px-4 py-2 text-sm font-medium text-white hover:bg-violet-800 disabled:opacity-60"
+            className="btn btn-ai"
           >
             {asking ? 'Asking AI…' : suggestion ? 'Ask again' : 'Suggest a design'}
           </button>
@@ -114,7 +114,7 @@ function DesignComparison({ event, suggestion }) {
         {card(now)}
       </figure>
       <figure>
-        <figcaption className="mb-1 text-xs text-violet-700">AI suggests: {designName(next)}</figcaption>
+        <figcaption className="mb-1 text-xs font-medium text-brand-700">AI suggests: {designName(next)}</figcaption>
         {card(next)}
       </figure>
     </div>

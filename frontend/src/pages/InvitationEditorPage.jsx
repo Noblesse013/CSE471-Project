@@ -280,7 +280,7 @@ export default function InvitationEditorPage() {
               <input type="file" id="cover-input" accept={PHOTO_TYPES.join(',')} onChange={uploadCover} className="sr-only" disabled={uploading} />
               <label
                 htmlFor="cover-input"
-                className={`rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-800 hover:bg-gray-50 has-[:focus-visible]:ring-2 ${uploading ? 'cursor-wait opacity-60' : 'cursor-pointer'}`}
+                className={`btn btn-secondary btn-sm has-[:focus-visible]:ring-2 ${uploading ? 'cursor-wait opacity-60' : 'cursor-pointer'}`}
               >
                 {uploading ? 'Uploading…' : 'Upload a picture'}
               </label>
@@ -292,7 +292,7 @@ export default function InvitationEditorPage() {
             </div>
 
             <div className="flex justify-end gap-3 pt-2">
-              <button type="button" onClick={() => navigate(`/events/${id}`)} className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-800 hover:bg-gray-50">
+              <button type="button" onClick={() => navigate(`/events/${id}`)} className="btn btn-secondary">
                 Cancel
               </button>
               <button type="submit" disabled={uploading} className="btn btn-primary">

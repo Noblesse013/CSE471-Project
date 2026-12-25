@@ -137,7 +137,7 @@ export function MenuDiets({ event, tags, locked, onSaved }) {
                     type="button"
                     onClick={() => startEditing(index)}
                     disabled={editing !== null}
-                    className="rounded-md border border-gray-300 px-3 py-1 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                    className="btn btn-secondary btn-sm disabled:opacity-50"
                   >
                     Edit diets
                   </button>
@@ -164,7 +164,7 @@ export function MenuDiets({ event, tags, locked, onSaved }) {
                     <button
                       type="button"
                       onClick={() => setEditing(null)}
-                      className="rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-white"
+                      className="btn btn-secondary btn-sm"
                     >
                       Cancel
                     </button>

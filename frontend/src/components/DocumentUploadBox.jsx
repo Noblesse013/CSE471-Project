@@ -79,7 +79,7 @@ export default function DocumentUploadBox({ providerId, docType, label, descript
 
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <input id={inputId} type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" onChange={choose} disabled={uploading} className="sr-only" />
-        <label htmlFor={inputId} className={`cursor-pointer rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-800 hover:bg-gray-50 ${uploading ? 'pointer-events-none opacity-60' : ''}`}>
+        <label htmlFor={inputId} className={`cursor-pointer btn btn-secondary btn-sm ${uploading ? 'pointer-events-none opacity-60' : ''}`}>
           {file ? 'Choose another file' : document ? 'Replace file' : 'Choose file'}
         </label>
         {file && (

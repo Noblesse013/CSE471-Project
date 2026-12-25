@@ -105,20 +105,27 @@ export default function EventDetailsPage() {
   const rsvp = event.rsvpSummary
 
   return (
-    <main className="page-narrow">
+    <main className="page">
       <Link to="/dashboard/host" className="link text-sm">← My events</Link>
 
       {notice && <p role="status" className="alert alert-success mt-4">{notice}</p>}
 
-      <header className="mt-4 flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-semibold text-gray-900">{event.title}</h1>
+      <header className="mt-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="eyebrow">{EVENT_TYPE_LABELS[event.eventType] || event.eventType}</p>
             <StatusBadge status={event.status} />
           </div>
-          <p className="mt-1 text-gray-600">{EVENT_TYPE_LABELS[event.eventType] || event.eventType}</p>
+          <h1 className="page-title mt-2">{event.title}</h1>
+          <p className="mt-2 flex flex-col gap-x-3 gap-y-0.5 text-sm text-gray-600 sm:flex-row sm:flex-wrap sm:text-base">
+            <span>{formatDhaka(event.eventDate)}</span>
+            <span aria-hidden="true" className="hidden text-gray-300 sm:inline">·</span>
+            <span>{event.venue}, {event.division}</span>
+            <span aria-hidden="true" className="hidden text-gray-300 sm:inline">·</span>
+            <span>{event.guestCount} guests</span>
+          </p>
         </div>
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <EventStatusActions event={event} onChanged={(updated, message) => { setEvent(updated); setNotice(message) }} />
           {event.status === 'completed' && (
             <Link
@@ -128,12 +135,12 @@ export default function EventDetailsPage() {
               Share leftover food
             </Link>
           )}
-          <Link to={`/events/${id}/report`} className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-800 hover:bg-gray-50">
+          <Link to={`/events/${id}/report`} className="btn btn-secondary">
             Report
           </Link>
           {!locked && (
             <>
-              <Link to={`/events/${id}/edit`} className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-800 hover:bg-gray-50">
+              <Link to={`/events/${id}/edit`} className="btn btn-secondary">
                 Edit
               </Link>
               <DeleteButton event={event} onCancelled={(updated, message) => { setEvent(updated); setNotice(message) }} navigate={navigate} />
@@ -149,93 +156,123 @@ export default function EventDetailsPage() {
       <EventKpis event={event} spent={budget ? budget.spent : null} spentLoaded={budgetLoaded} foodPlan={foodPlan} />
       <EventAlerts alerts={eventAlerts(event, { spent: budget ? budget.spent : null, now })} />
 
-      <dl className="card mt-8 grid gap-x-6 gap-y-4 p-6 sm:grid-cols-2">
-        <Detail label="When (Dhaka time)">{formatDhaka(event.eventDate)}</Detail>
-        <Detail label="Where">{event.venue}, {event.division}</Detail>
-        <Detail label="Guests expected">{event.guestCount}</Detail>
-        <Detail label="Budget">{formatTaka(event.budget)}</Detail>
-        <Detail label="Organizers">{event.organizers.join(', ')}</Detail>
-        <Detail label="Created">{formatDhaka(event.createdAt, { dateStyle: 'medium', timeStyle: 'short' })}</Detail>
-      </dl>
+      {/* Two columns on wide screens: the work on the left, the facts and replies beside it. */}
+      <div className="mt-2 grid gap-x-10 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="min-w-0">
+          {event.status === 'completed' && <EventLeftovers eventId={event._id} />}
 
-      {event.status === 'completed' && <EventLeftovers eventId={event._id} />}
+          <InvitationPanel
+            event={event}
+            sharePath={sharePath}
+            locked={locked}
+            onLinkChanged={(path, message) => { setSharePath(path); setNotice(message) }}
+          />
 
-      <InvitationPanel
-        event={event}
-        sharePath={sharePath}
-        locked={locked}
-        onLinkChanged={(path, message) => { setSharePath(path); setNotice(message) }}
-      />
+          {foodPlan && foodPlan.needsUpdate && !locked && (
+            <section role="alert" className="alert alert-warn mt-8 p-5">
+              <h2 className="font-semibold text-amber-950">Guest count changed</h2>
+              <p className="mt-1 text-sm text-amber-900">
+                The confirmed/replied attendance suggests a plan for {foodPlan.headcount} guests.
+                Estimated cost: {formatTaka(foodPlan.totalEstimatedCost)}.
+              </p>
+              <div className="mt-3 flex gap-2">
+                <button type="button" onClick={() => decideFoodPlan('accept')} className="btn btn-primary btn-sm">Accept</button>
+                <button type="button" onClick={() => decideFoodPlan('reject')} className="btn btn-secondary btn-sm">Reject</button>
+              </div>
+            </section>
+          )}
 
-      <section className="mt-8" aria-labelledby="rsvp-heading">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="rsvp-heading" className="text-lg font-semibold text-gray-900">Replies</h2>
-          <Link to={`/events/${id}/guests`} className="link text-sm">
-            Guest list ({rsvp.replies}) →
-          </Link>
+          <MenuBudget
+            event={event}
+            locked={locked}
+            onSaved={(updated, message) => { setEvent(updated); setNotice(message) }}
+          />
+
+          {!locked && (
+            <>
+              <AiFoodPlan event={event} onApplied={(updated, message) => { setEvent(updated); setNotice(message) }} />
+              <AiBudgetOptions event={event} onApplied={(updated, message) => { setEvent(updated); setNotice(message) }} />
+            </>
+          )}
+          <EventFinance event={event} onFinancesChanged={() => setFinancesKey((key) => key + 1)} />
+
+          <DietarySummaryCard summary={event.dietarySummary} hasMenu={event.menu.length > 0} />
+          <MenuDiets
+            event={event}
+            tags={diets.tags}
+            locked={locked}
+            onSaved={(updated, message) => { setEvent(updated); setNotice(message) }}
+          />
         </div>
-        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Count label="Coming" value={rsvp.attending} />
-          <Count label="Maybe" value={rsvp.maybe} />
-          <Count label="Not coming" value={rsvp.declined} />
-          <Count label="No reply yet" value={rsvp.awaitingReply} />
-        </div>
-        <p className="mt-2 text-xs text-gray-500">Counted in people, including the guests each reply brings.</p>
-      </section>
 
-      {foodPlan && foodPlan.needsUpdate && !locked && (
-        <section role="alert" className="mt-6 rounded-xl border border-amber-300 bg-amber-50 p-4">
-          <h2 className="font-semibold text-amber-950">Guest count changed</h2>
-          <p className="mt-1 text-sm text-amber-900">
-            The confirmed/replied attendance suggests a plan for {foodPlan.headcount} guests.
-            Estimated cost: {formatTaka(foodPlan.totalEstimatedCost)}.
-          </p>
-          <div className="mt-3 flex gap-2">
-            <button type="button" onClick={() => decideFoodPlan('accept')} className="btn btn-primary">Accept</button>
-            <button type="button" onClick={() => decideFoodPlan('reject')} className="rounded-md border border-amber-400 px-3 py-1.5 text-sm text-amber-900">Reject</button>
+        <aside className="order-first lg:order-none" aria-label="Event facts">
+          <div className="space-y-6 pt-8 lg:sticky lg:top-24">
+            <dl className="card grid grid-cols-2 gap-x-4 px-5 py-2 lg:grid-cols-1 lg:py-0">
+              <Detail label="When (Dhaka time)">{formatDhaka(event.eventDate)}</Detail>
+              <Detail label="Where">{event.venue}, {event.division}</Detail>
+              <Detail label="Guests expected">{event.guestCount}</Detail>
+              <Detail label="Budget">{formatTaka(event.budget)}</Detail>
+              <Detail label="Organizers">{event.organizers.join(', ')}</Detail>
+              <Detail label="Created">{formatDhaka(event.createdAt, { dateStyle: 'medium', timeStyle: 'short' })}</Detail>
+            </dl>
+
+            <section className="card p-5" aria-labelledby="rsvp-heading">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 id="rsvp-heading" className="section-title">Replies</h2>
+                <Link to={`/events/${id}/guests`} className="link text-sm">
+                  Guest list ({rsvp.replies}) →
+                </Link>
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <Count label="Coming" value={rsvp.attending} />
+                <Count label="Maybe" value={rsvp.maybe} />
+                <Count label="Not coming" value={rsvp.declined} />
+                <Count label="No reply yet" value={rsvp.awaitingReply} />
+              </div>
+              <p className="mt-3 text-xs text-gray-500">Counted in people, including the guests each reply brings.</p>
+            </section>
+
+            <nav aria-label="On this page" className="hidden lg:block">
+              <p className="px-3 text-xs font-semibold tracking-wide text-gray-500 uppercase">On this page</p>
+              <ul className="mt-2 space-y-0.5 text-sm">
+                {PAGE_SECTIONS.filter((item) => !item.unlocked || !locked).map((item) => (
+                  <li key={item.id}>
+                    <a href={`#${item.id}`} className="block rounded-lg px-3 py-1.5 text-gray-700 hover:bg-sand hover:text-ink">{item.label}</a>
+                  </li>
+                ))}
+              </ul>
+            </nav>
           </div>
-        </section>
-      )}
-
-      <MenuBudget
-        event={event}
-        locked={locked}
-        onSaved={(updated, message) => { setEvent(updated); setNotice(message) }}
-      />
-
-      {!locked && (
-        <>
-          <AiFoodPlan event={event} onApplied={(updated, message) => { setEvent(updated); setNotice(message) }} />
-          <AiBudgetOptions event={event} onApplied={(updated, message) => { setEvent(updated); setNotice(message) }} />
-        </>
-      )}
-      <EventFinance event={event} onFinancesChanged={() => setFinancesKey((key) => key + 1)} />
-
-      <DietarySummaryCard summary={event.dietarySummary} hasMenu={event.menu.length > 0} />
-      <MenuDiets
-        event={event}
-        tags={diets.tags}
-        locked={locked}
-        onSaved={(updated, message) => { setEvent(updated); setNotice(message) }}
-      />
+        </aside>
+      </div>
     </main>
   )
 }
 
+// Jump links in the sidebar; the ids are the headings of the sections above.
+const PAGE_SECTIONS = [
+  { id: 'invitation-heading', label: 'Invitation' },
+  { id: 'menu-budget-heading', label: 'Menu and budget' },
+  { id: 'ai-food-heading', label: 'AI food plan', unlocked: true },
+  { id: 'ai-budget-heading', label: 'Compare budgets', unlocked: true },
+  { id: 'finance-heading', label: 'Money' },
+  { id: 'diet-heading', label: 'Dietary needs' },
+]
+
 function Detail({ label, children }) {
   return (
-    <div>
-      <dt className="text-sm text-gray-500">{label}</dt>
-      <dd className="mt-0.5 text-gray-900">{children}</dd>
+    <div className="min-w-0 py-2.5 lg:border-b lg:border-gray-100 lg:py-3 lg:last:border-0">
+      <dt className="text-xs text-gray-500">{label}</dt>
+      <dd className="mt-0.5 text-sm font-medium text-gray-900">{children}</dd>
     </div>
   )
 }
 
 function Count({ label, value }) {
   return (
-    <div className="card px-4 py-3">
-      <p className="text-2xl font-semibold text-gray-900">{value}</p>
-      <p className="text-sm text-gray-600">{label}</p>
+    <div className="rounded-xl bg-sand/60 px-3 py-2.5">
+      <p className="font-serif text-2xl font-bold text-ink">{value}</p>
+      <p className="text-xs text-gray-600">{label}</p>
     </div>
   )
 }

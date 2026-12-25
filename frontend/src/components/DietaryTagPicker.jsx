@@ -115,7 +115,7 @@ export default function DietaryTagPicker({
             <button
               type="button"
               onClick={addCustom}
-              className="rounded-md border border-gray-300 px-3 text-sm text-gray-700 hover:bg-gray-50"
+              className="btn btn-secondary"
             >
               Add
             </button>
