@@ -15,7 +15,8 @@ import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
 import { dayWord, daysAway, hostBento } from '../lib/dashboards.js'
 import { hostAlerts } from '../lib/eventInsights.js'
-import { EVENT_TYPE_LABELS, formatDhaka, placeOf, themeFor, themeStyle } from '../lib/events.js'
+import { EVENT_TYPE_LABELS, formatDhaka, placeOf } from '../lib/events.js'
+import { eventTheme, eventThemeStyle } from '../lib/eventThemes.js'
 import { eventJourney } from '../lib/journey.js'
 import { UPGRADE_PATH, useActiveEventLimit } from '../lib/plans.js'
 import { useNow } from '../lib/useNow.js'
@@ -204,10 +205,10 @@ function EventCard({ event }) {
   const rsvp = event.rsvpSummary || {}
   const showReplies = event.when === 'upcoming' && event.status === 'published'
   return (
-    <li style={themeStyle(event.eventType)} className="ticket-edge flex gap-4 py-5 pr-5 pl-7 transition-colors hover:bg-butter/40 sm:pr-6 sm:pl-8">
+    <li style={eventThemeStyle(event)} className="ticket-edge flex gap-4 py-5 pr-5 pl-7 transition-colors hover:bg-butter/40 sm:pr-6 sm:pl-8">
       <div
         aria-hidden="true"
-        style={{ backgroundColor: themeFor(event.eventType).soft }}
+        style={{ backgroundColor: eventTheme(event).soft }}
         className="flex h-16 w-14 shrink-0 -rotate-2 flex-col items-center justify-center rounded-[10px] border-2 border-ink text-ink shadow-[2px_2px_0_var(--color-ink)] transition-transform hover:rotate-3"
       >
         <span className="text-[11px] font-extrabold tracking-wide uppercase">{formatDhaka(event.eventDate, { month: 'short' })}</span>

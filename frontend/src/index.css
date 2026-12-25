@@ -598,3 +598,67 @@ html[lang="bn"] body { line-height: 1.6; }
 @media (prefers-reduced-motion: reduce) {
   .progress-ring-fill, .press { transition: none; }
 }
+
+/* ---------- event themes (lib/eventThemes.js): the page tint, the banner's moving decorations,
+   the theme picker. --type, --type-soft and --type-wash come from eventThemeStyle(). ---------- */
+/* A tint over the festival backdrop, in the theme's colours, for the whole event page. */
+.event-wash {
+  position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(70vmax 45vmax at 85% -10%, color-mix(in srgb, var(--type-soft) 70%, transparent), transparent 70%),
+    radial-gradient(60vmax 40vmax at -10% 105%, color-mix(in srgb, var(--type-soft) 55%, transparent), transparent 70%),
+    color-mix(in srgb, var(--type-wash) 55%, transparent);
+  transition: background 600ms ease;
+}
+.event-themed .section-title { text-decoration: underline wavy var(--type); text-decoration-thickness: 2px; text-underline-offset: 5px; }
+.event-themed .journey-head { background: var(--type-soft); transition: background-color 400ms; }
+
+.theme-decor { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.decor-piece { position: absolute; display: block; opacity: 0.85; will-change: transform; }
+.decor-fall { top: -44px; }
+.decor-rise { bottom: -96px; }
+@media (prefers-reduced-motion: no-preference) {
+  .decor-fall { animation: decor-fall linear infinite; }
+  .decor-rise { animation: decor-rise linear infinite; }
+  .decor-twinkle { animation: twinkle ease-in-out infinite; }
+  .decor-swing { transform-origin: top center; animation: swing ease-in-out infinite; }
+  .decor-drift { animation: decor-drift 9s ease-in-out infinite; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .decor-moving { display: none; }
+  .event-wash, .event-themed .journey-head { transition: none; }
+}
+@keyframes decor-fall {
+  from { transform: translate3d(0, 0, 0) rotate(0deg); }
+  50% { transform: translate3d(calc(var(--turn, 1) * 22px), 240px, 0) rotate(calc(var(--turn, 1) * 190deg)); }
+  to { transform: translate3d(0, 500px, 0) rotate(calc(var(--turn, 1) * 380deg)); }
+}
+@keyframes decor-rise {
+  from { transform: translate3d(0, 0, 0) rotate(-4deg); }
+  50% { transform: translate3d(12px, -270px, 0) rotate(4deg); }
+  to { transform: translate3d(-8px, -580px, 0) rotate(-4deg); }
+}
+@keyframes decor-drift {
+  0%, 100% { transform: translate(0, 0) rotate(-7deg); }
+  50% { transform: translate(22px, -14px) rotate(7deg); }
+}
+
+.theme-swatch {
+  display: block; cursor: pointer; border-radius: 14px; border: 2px solid rgb(58 20 78 / 0.15);
+  background: var(--color-paper); padding: 8px; transition: border-color 150ms, box-shadow 150ms, translate 150ms;
+}
+.theme-swatch:hover { border-color: var(--color-ink); }
+.theme-swatch[data-checked="true"] { border-color: var(--color-ink); box-shadow: 4px 4px 0 var(--type); translate: -2px -2px; }
+.theme-swatch:has(input:focus-visible) { outline: 3px solid var(--color-brand-500); outline-offset: 2px; }
+fieldset:disabled .theme-swatch { cursor: progress; opacity: 0.7; }
+.theme-swatch-preview {
+  position: relative; display: block; height: 56px; overflow: hidden; border-radius: 10px; border: 2px solid var(--color-ink);
+  background-color: var(--type-soft);
+  background-image: radial-gradient(circle, rgb(58 20 78 / 0.1) 1px, transparent 1.5px);
+  background-size: 10px 10px;
+}
+.theme-swatch-bar {
+  position: absolute; left: 8px; top: 12px; width: 55%; height: 9px; border-radius: 9999px; background: var(--type);
+  box-shadow: 0 15px 0 -2px rgb(58 20 78 / 0.22);
+}
+@media (prefers-reduced-motion: reduce) { .theme-swatch { transition: none; } }

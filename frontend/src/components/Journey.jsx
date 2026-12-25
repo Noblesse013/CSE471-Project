@@ -17,7 +17,7 @@ export function JourneyTracker({ event, now }) {
 
   return (
     <section aria-labelledby="journey-heading" className="card rise mt-6 overflow-hidden" style={{ '--i': 1 }}>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-ink bg-butter px-5 py-3">
+      <div className="journey-head flex flex-wrap items-center justify-between gap-3 border-b-2 border-ink bg-butter px-5 py-3">
         <div className="flex items-center gap-3">
           <ProgressRing done={journey.done} total={journey.total} />
           <h2 id="journey-heading" className="section-title">Event journey</h2>

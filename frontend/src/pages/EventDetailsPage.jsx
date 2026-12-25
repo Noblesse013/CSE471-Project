@@ -12,6 +12,9 @@ import { JourneyTracker } from '../components/Journey.jsx'
 import { Burst, TypeSticker } from '../components/Stickers.jsx'
 import { Polaroid } from '../components/Photo.jsx'
 import { EVENT_PHOTOS } from '../lib/photos.js'
+import ThemeDecor from '../components/ThemeDecor.jsx'
+import ThemePicker from '../components/ThemePicker.jsx'
+import { eventTheme, eventThemeStyle } from '../lib/eventThemes.js'
 import InvitationPanel from '../components/InvitationPanel.jsx'
 import { DietarySummaryCard, MenuDiets } from '../components/DietarySection.jsx'
 import MenuBudget from '../components/MenuBudget.jsx'
@@ -22,7 +25,7 @@ import { api } from '../lib/api.js'
 import { useDietaryTags } from '../lib/dietaryTags.js'
 import { eventAlerts } from '../lib/eventInsights.js'
 import { daysAway } from '../lib/dashboards.js'
-import { EVENT_TYPE_LABELS, LOCKED_STATUSES, formatDhaka, formatTaka, placeOf, themeFor, themeStyle } from '../lib/events.js'
+import { EVENT_TYPE_LABELS, LOCKED_STATUSES, formatDhaka, formatTaka, placeOf } from '../lib/events.js'
 import { useActiveSection } from '../lib/useActiveSection.js'
 import { useNow } from '../lib/useNow.js'
 
@@ -44,6 +47,7 @@ export default function EventDetailsPage() {
   const [sharePath, setSharePath] = useState(null)
   const diets = useDietaryTags()
   const now = useNow()
+  const [themeOpen, setThemeOpen] = useState(false)
   const activeSection = useActiveSection(PAGE_SECTIONS.map((item) => item.id), Boolean(event))
 
   useEffect(() => {
@@ -87,6 +91,20 @@ export default function EventDetailsPage() {
     return () => { active = false }
   }, [event, id, financesKey])
 
+  // The new theme shows at once; if saving fails, the old one comes back with the reason.
+  async function changeTheme(theme) {
+    const before = event
+    setEvent({ ...event, theme })
+    try {
+      const { data } = await api(`/api/events/${id}`, { method: 'PATCH', body: { theme } })
+      setEvent(data)
+      setNotice(`Theme changed to ${eventTheme(data).label}.`)
+    } catch (error) {
+      setEvent(before)
+      setNotice(error.message)
+    }
+  }
+
   async function decideFoodPlan(action) {
     try {
       const path = action === 'accept'
@@ -115,17 +133,20 @@ export default function EventDetailsPage() {
 
   const locked = LOCKED_STATUSES.includes(event.status)
   const rsvp = event.rsvpSummary
-  const theme = themeFor(event.eventType)
+  const theme = eventTheme(event)
   const stamp = countdownWords(event, now)
 
   return (
-    <main className="page">
+    <main className="page event-themed" style={eventThemeStyle(event)} data-theme={theme.value}>
+      {/* The whole page takes the theme's colours (lib/eventThemes.js); the host can change it. */}
+      <div aria-hidden="true" className="event-wash" />
       <Link to="/dashboard/host" className="link text-sm">← My events</Link>
 
       <Notice key={notice.n}>{notice.text}</Notice>
 
-      {/* The banner takes the colours and sticker of the kind of event (lib/events.js). */}
-      <header className="event-banner page-enter mt-5" style={themeStyle(event.eventType)}>
+      {/* The banner takes the theme's colours, sticker and moving decorations. */}
+      <header className="event-banner page-enter mt-5">
+        <ThemeDecor key={theme.value} theme={theme} />
         <Bunting count={32} className="border-t-0" />
         <div className="relative grid gap-6 px-5 pt-3 pb-6 sm:px-8 md:grid-cols-[minmax(0,1fr)_14rem] md:items-center">
           <div className="min-w-0">
@@ -154,13 +175,14 @@ export default function EventDetailsPage() {
               className="absolute top-1 right-0 w-44 rotate-3"
               fallback={<TypeSticker name={theme.sticker} className="pop-hover absolute top-0 right-0 w-28" />}
             />
+            <TypeSticker key={theme.value} name={theme.sticker} className="pop-hover absolute -top-7 -right-5 z-10 w-14" />
             <Burst className="absolute bottom-0 left-0 h-[7.5rem] w-[7.5rem] -rotate-12" colour="#fffdf7">
               <span className="block text-2xl">{stamp.big}</span>
               {stamp.small && <span className="mt-0.5 block text-[9px] tracking-wide">{stamp.small}</span>}
             </Burst>
           </div>
         </div>
-        <div id="event-actions" className="flex flex-wrap items-center gap-2 border-t-2 border-ink bg-paper/90 px-5 py-3 sm:gap-3 sm:px-8">
+        <div id="event-actions" className="relative flex flex-wrap items-center gap-2 border-t-2 border-ink bg-paper/90 px-5 py-3 sm:gap-3 sm:px-8">
           <EventStatusActions event={event} onChanged={(updated, message) => { setEvent(updated); setNotice(message) }} />
           {event.status === 'completed' && (
             <Link
@@ -179,10 +201,33 @@ export default function EventDetailsPage() {
                 Edit
               </Link>
               <DeleteButton event={event} onCancelled={(updated, message) => { setEvent(updated); setNotice(message) }} navigate={navigate} />
+              <button
+                type="button"
+                onClick={() => setThemeOpen((open) => !open)}
+                aria-expanded={themeOpen}
+                aria-controls="theme-panel"
+                className="btn btn-secondary sm:ml-auto"
+              >
+                <span aria-hidden="true" className="inline-block h-3.5 w-3.5 rounded-full border-2 border-ink" style={{ background: theme.type }} />
+                {`Theme: ${theme.label}`}
+              </button>
             </>
           )}
         </div>
       </header>
+
+      {themeOpen && !locked && (
+        <section id="theme-panel" aria-labelledby="theme-panel-title" className="card rise mt-4 p-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="theme-panel-title" className="section-title">Pick a theme</h2>
+            <button type="button" onClick={() => setThemeOpen(false)} className="link text-sm">Done</button>
+          </div>
+          <p className="mt-1 text-sm text-gray-600">Changes this event's colours and decorations right away. Guests' invitation designs stay as they are.</p>
+          <div className="mt-4">
+            <ThemePicker legend="Theme" value={theme.value} eventType={event.eventType} onChange={changeTheme} />
+          </div>
+        </section>
+      )}
 
       {event.status === 'cancelled' && event.cancellationReason && (
         <p className="alert alert-error mt-4">Cancelled: {event.cancellationReason}</p>
