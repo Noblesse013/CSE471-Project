@@ -10,6 +10,8 @@ import { EventAlerts, EventKpis } from '../components/EventInsights.jsx'
 import { Bunting } from '../components/Festive.jsx'
 import { JourneyTracker } from '../components/Journey.jsx'
 import { Burst, TypeSticker } from '../components/Stickers.jsx'
+import { Polaroid } from '../components/Photo.jsx'
+import { EVENT_PHOTOS } from '../lib/photos.js'
 import InvitationPanel from '../components/InvitationPanel.jsx'
 import { DietarySummaryCard, MenuDiets } from '../components/DietarySection.jsx'
 import MenuBudget from '../components/MenuBudget.jsx'
@@ -139,8 +141,12 @@ export default function EventDetailsPage() {
               {stamp.text && <li className="chip bg-marigold py-1 text-sm md:hidden">{stamp.text}</li>}
             </ul>
           </div>
-          <div aria-hidden="true" className="relative hidden h-40 md:block">
-            <TypeSticker name={theme.sticker} className="pop-hover absolute top-0 right-0 w-28" />
+          <div aria-hidden="true" className="relative hidden h-44 md:block">
+            <Polaroid
+              srcs={EVENT_PHOTOS[event.eventType] || EVENT_PHOTOS.other}
+              className="absolute top-1 right-0 w-44 rotate-3"
+              fallback={<TypeSticker name={theme.sticker} className="pop-hover absolute top-0 right-0 w-28" />}
+            />
             <Burst className="absolute bottom-0 left-0 h-[7.5rem] w-[7.5rem] -rotate-12" colour="#fffdf7">
               <span className="block text-2xl">{stamp.big}</span>
               {stamp.small && <span className="mt-0.5 block text-[9px] tracking-wide">{stamp.small}</span>}

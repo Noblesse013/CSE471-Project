@@ -4,6 +4,8 @@ import {
   DashboardPage, ListPanel, PanelEmpty, PanelError, PanelNote, PRIMARY_BUTTON, StatTiles,
 } from '../components/Dashboard.jsx'
 import { ImpactPile, MilestoneStickers } from '../components/FoodVisuals.jsx'
+import { Polaroid } from '../components/Photo.jsx'
+import { PAGE_PHOTOS } from '../lib/photos.js'
 import { api } from '../lib/api.js'
 import { impactTiles, latestBusyMonth, monthColumns, monthLabel, monthText } from '../lib/donorImpact.js'
 import { formatQuantity, useFoodUnits } from '../lib/food.js'
@@ -53,6 +55,9 @@ export default function DonorImpactPage() {
 
       {nothingYet && (
         <section className="card mt-8">
+          <div aria-hidden="true" className="mx-auto w-60 max-w-[70%] pt-10">
+            <Polaroid srcs={PAGE_PHOTOS.impact} className="-rotate-2" />
+          </div>
           <PanelEmpty title="No delivered food yet">
             Your impact appears here once a pickup of your food is delivered.
           </PanelEmpty>

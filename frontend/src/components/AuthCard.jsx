@@ -1,5 +1,7 @@
 import { Bunting } from './Festive.jsx'
 import { Kite, Lantern, Marigold, Sparkle } from './Stickers.jsx'
+import { Polaroid } from './Photo.jsx'
+import { PAGE_PHOTOS } from '../lib/photos.js'
 
 // The centered card used by the login and register pages.
 export default function AuthCard({ title, subtitle, children, footer }) {
@@ -9,7 +11,11 @@ export default function AuthCard({ title, subtitle, children, footer }) {
         <Bunting count={18} className="absolute inset-x-0 top-0" />
         <Lantern className="swing pointer-events-none absolute top-0 right-16 w-12" colour="#ffa812" />
         <Lantern className="swing pointer-events-none absolute top-0 right-32 w-8 [animation-delay:-1.6s]" colour="#00a9a6" />
-        <Kite className="float-late pointer-events-none absolute top-28 right-10 w-16" />
+        <Polaroid
+          srcs={PAGE_PHOTOS.login}
+          className="float-late pointer-events-none absolute top-[6.5rem] right-5 z-[1] w-32 rotate-6 xl:w-36"
+          fallback={<Kite className="float-late pointer-events-none absolute top-28 right-10 w-16" />}
+        />
         <Marigold className="spin-slow pointer-events-none absolute -right-14 -bottom-14 w-48" />
         <Sparkle className="twinkle pointer-events-none absolute right-48 bottom-24 w-6" />
         <p className="eyebrow relative self-start bg-paper text-brand-700">Utshob · <span lang="bn">উৎসব</span></p>

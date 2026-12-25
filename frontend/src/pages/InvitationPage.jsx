@@ -8,6 +8,8 @@ import InvitationCard from '../components/InvitationCard.jsx'
 import { Bunting } from '../components/Festive.jsx'
 import { Countdown, PageLoading } from '../components/Motion.jsx'
 import { Lantern, Marigold, Sparkle } from '../components/Stickers.jsx'
+import { Photo } from '../components/Photo.jsx'
+import { PAGE_PHOTOS } from '../lib/photos.js'
 import { formatDhaka } from '../lib/events.js'
 import { useNow } from '../lib/useNow.js'
 
@@ -81,7 +83,9 @@ export default function InvitationPage() {
       />
 
       {invitation.status === 'published' && upcoming && (
-        <div className="rise mt-6 flex flex-col items-center gap-3 text-center" style={{ '--i': 1 }}>
+        <div className="rise relative isolate mt-6 flex flex-col items-center gap-3 py-4 text-center" style={{ '--i': 1 }}>
+          {/* A faint alpona turning slowly behind the countdown. */}
+          <Photo srcs={PAGE_PHOTOS.alpona} className="photo-alpona" />
           <p className="eyebrow">The celebration starts in</p>
           <Countdown to={invitation.eventDate} />
         </div>

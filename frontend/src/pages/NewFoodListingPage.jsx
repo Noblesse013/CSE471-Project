@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth/auth-context.js'
 import FoodListingForm from '../components/FoodListingForm.jsx'
+import { Polaroid } from '../components/Photo.jsx'
+import { PAGE_PHOTOS } from '../lib/photos.js'
 import { api } from '../lib/api.js'
 import { formatDhaka } from '../lib/events.js'
 import { formatQuantity } from '../lib/quantity.js'
@@ -35,9 +37,10 @@ export default function NewFoodListingPage() {
   if (posted) {
     return (
       <main className="page-form">
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-6">
-          <h1 className="text-xl font-semibold text-emerald-950">Surplus food posted</h1>
-          <p className="mt-2 text-sm text-emerald-900">
+        <div className="card bg-leaf-light/40 p-6 sm:p-8">
+          <p className="eyebrow">Thank you</p>
+          <h1 className="page-title mt-1">Surplus food posted</h1>
+          <p className="mt-3 text-sm text-gray-800">
             <strong>{posted.title}</strong> ({formatQuantity(posted.quantity, posted.unit)}) can be picked up until{' '}
             {formatDhaka(posted.pickupEnd)}.
           </p>
@@ -52,14 +55,14 @@ export default function NewFoodListingPage() {
             {/* A donor's dashboard IS their food posts, so they get one button; a host's dashboard is their events. */}
             <Link
               to={user.role === 'donor' ? '/dashboard/donor' : '/food/mine'}
-              className="rounded-md border border-emerald-300 px-4 py-2 text-sm text-emerald-900 hover:bg-emerald-100"
+              className="btn btn-secondary"
             >
               See my food posts
             </Link>
             {user.role !== 'donor' && (
               <Link
                 to={`/dashboard/${user.role}`}
-                className="rounded-md border border-emerald-300 px-4 py-2 text-sm text-emerald-900 hover:bg-emerald-100"
+                className="btn btn-secondary"
               >
                 Back to dashboard
               </Link>
@@ -73,12 +76,19 @@ export default function NewFoodListingPage() {
   return (
     <main className="page-form">
       <Link to={`/dashboard/${user.role}`} className="link text-sm">← Dashboard</Link>
-      <h1 className="page-title mt-2">Share surplus food</h1>
-      <p className="mt-1 text-sm text-gray-600">
-        {isHost
-          ? 'Food left over from one of your completed events can be shared with coordinators nearby.'
-          : 'Tell coordinators what food you have, how much, and when it can be picked up.'}
-      </p>
+      <div className="mt-2 flex items-start justify-between gap-6">
+        <div>
+          <h1 className="page-title">Share surplus food</h1>
+          <p className="mt-1 text-sm text-gray-600">
+            {isHost
+              ? 'Food left over from one of your completed events can be shared with coordinators nearby.'
+              : 'Tell coordinators what food you have, how much, and when it can be picked up.'}
+          </p>
+        </div>
+        <div aria-hidden="true" className="-mb-4 hidden w-40 shrink-0 sm:block">
+          <Polaroid srcs={PAGE_PHOTOS.foodPost} className="rotate-3" />
+        </div>
+      </div>
       <div className="card mt-6 p-6">
         <FoodListingForm
           requiresEvent={isHost}

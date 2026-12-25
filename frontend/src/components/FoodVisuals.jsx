@@ -4,6 +4,8 @@ import { formatQuantity } from '../lib/food.js'
 import { COURSE_COLOURS, courseCosts, foodIconFor, freshness, milestones, potSizes } from '../lib/foodArt.js'
 import { DOODLES } from './doodles.jsx'
 import { FoodIcon, FoodPot, Steam } from './FoodArt.jsx'
+import { Polaroid } from './Photo.jsx'
+import { PAGE_PHOTOS } from '../lib/photos.js'
 
 // The food pages' pictures. Each one sits next to the real numbers in words, so nothing is told
 // by the picture alone.
@@ -90,13 +92,18 @@ export function ImpactPile({ summary, recent = [] }) {
           {deliveries} {deliveries === 1 ? 'delivery' : 'deliveries'} · each picture is {per === 1 ? 'one delivery' : `${per} deliveries`}
         </p>
       </div>
-      <ul aria-hidden="true" className="slap-in flex flex-wrap gap-2 px-5 py-5 sm:px-6">
-        {Array.from({ length: count }, (_, i) => (
-          <li key={i} className="grid h-14 w-14 place-items-center rounded-full border-2 border-ink bg-paper shadow-[2px_2px_0_var(--color-ink)] pop-hover" style={{ rotate: `${((i * 37) % 13) - 6}deg` }}>
-            <FoodIcon name={names[i] || 'handi'} className="w-10" />
-          </li>
-        ))}
-      </ul>
+      <div className="flex items-start gap-6 px-5 py-5 sm:px-6">
+        <ul aria-hidden="true" className="slap-in flex flex-1 flex-wrap content-start gap-2">
+          {Array.from({ length: count }, (_, i) => (
+            <li key={i} className="grid h-14 w-14 place-items-center rounded-full border-2 border-ink bg-paper shadow-[2px_2px_0_var(--color-ink)] pop-hover" style={{ rotate: `${((i * 37) % 13) - 6}deg` }}>
+              <FoodIcon name={names[i] || 'handi'} className="w-10" />
+            </li>
+          ))}
+        </ul>
+        <div aria-hidden="true" className="mt-1 hidden w-52 shrink-0 md:block">
+          <Polaroid srcs={PAGE_PHOTOS.impact} aspect="aspect-[16/9]" className="rotate-2" />
+        </div>
+      </div>
     </section>
   )
 }
