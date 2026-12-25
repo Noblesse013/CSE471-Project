@@ -39,7 +39,8 @@ export default function VendorsPage() {
 
   useEffect(() => {
     let active = true
-    api(`/api/search/providers${query ? `?${query}` : ''}`).then(
+    // limit=50: every vendor of a type, not only the first 10 the search gives by default.
+    api(`/api/search/providers?${query ? `${query}&` : ''}limit=50`).then(
       ({ data }) => active && setResult({ key, vendors: Array.isArray(data) ? data : [], error: null }),
       (error) => active && setResult({ key, vendors: null, error }),
     )

@@ -8,6 +8,7 @@ import ProviderReviews from '../components/ProviderReviews.jsx'
 import VendorCard from '../components/VendorCard.jsx'
 import { glanceFacts, goodToKnow, similarVendors } from '../lib/providerProfile.js'
 import { ratingText } from '../lib/reviews.js'
+import { photoCredit } from '../lib/vendorPhotoCredits.js'
 import { api } from '../lib/api.js'
 import { CATEGORY_LABELS, CREDENTIAL_STYLES, SHIFT_LABELS, mapUrl, packageGuestsLabel, packagePriceLabel } from '../lib/providers.js'
 import { addMonths, todayInDhaka, useMonthAvailability } from '../lib/availability.js'
@@ -235,7 +236,11 @@ function PhotoMosaic({ photos, name }) {
   const [showAll, setShowAll] = useState(false)
   const shown = showAll ? photos : photos.slice(0, MOSAIC)
   const hidden = photos.length - shown.length
+  // Demo photos from Wikimedia Commons carry their author and licence; a vendor's own uploads don't.
+  const credits = photos.map((p) => photoCredit(p.url)).filter(Boolean)
+  const unique = credits.filter((c, i) => credits.findIndex((o) => o.source === c.source) === i)
   return (
+    <>
     <ul className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="Photos">
       {shown.map((photo, index) => {
         const last = !showAll && hidden > 0 && index === shown.length - 1
@@ -256,6 +261,17 @@ function PhotoMosaic({ photos, name }) {
         )
       })}
     </ul>
+    {unique.length > 0 && (
+      <p className="mt-2 text-xs text-gray-500">
+        Photos from Wikimedia Commons:{' '}
+        {unique.map((c, i) => (
+          <span key={c.source}>
+            <a href={c.source} target="_blank" rel="noopener noreferrer" className="underline">{c.author}</a> ({c.license}){i < unique.length - 1 ? ', ' : ''}
+          </span>
+        ))}
+      </p>
+    )}
+    </>
   )
 }
 

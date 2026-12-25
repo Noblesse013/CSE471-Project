@@ -154,6 +154,7 @@ export default {
   "Show {0} more photos": "আরও {0}টি ছবি দেখুন",
   "photos": "ছবি",
   "Similar vendors": "একই ধরনের ভেন্ডর",
+  "Photos from Wikimedia Commons:": "ছবি উইকিমিডিয়া কমন্স থেকে:",
   "See all venues →": "সব ভেন্যু দেখুন →",
   "See all caterers →": "সব ক্যাটারার দেখুন →",
   "See all restaurants →": "সব রেস্তোরাঁ দেখুন →",
