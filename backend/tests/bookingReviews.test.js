@@ -122,3 +122,21 @@ test("the provider profile shows the average rating and the review count", async
   for (const rating of [5, 4, 4]) await review(await booking(), { rating });
   assert.deepEqual((await call("GET", `/api/providers/${venue._id}`, null)).body.data.rating, { average: 4.3, count: 3 });
 });
+
+test("the profile's at a glance counts only completed bookings and gives the deposit share", async () => {
+  await booking(venue, "completed");
+  await booking(venue, "completed");
+  await booking(venue, "cancelled");
+  await booking(venue, "confirmed");
+  const { glance } = (await call("GET", `/api/providers/${venue._id}`, null)).body.data;
+  assert.equal(glance.completedBookings, 2);
+  assert.equal(glance.depositPercent, 20);
+  assert.ok(!Number.isNaN(Date.parse(glance.joinedAt)));
+});
+
+test("vendor cards in a search carry their star rating, and none without reviews", async () => {
+  const card = async () => (await call("GET", "/api/search/providers?category=venue", null)).body.data.find((p) => p._id === String(venue._id));
+  assert.deepEqual((await card()).rating, { average: null, count: 0 });
+  for (const rating of [5, 4]) await review(await booking(), { rating });
+  assert.deepEqual((await card()).rating, { average: 4.5, count: 2 });
+});

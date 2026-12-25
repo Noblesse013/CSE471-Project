@@ -5,12 +5,17 @@ import HiddenProfileBanner from '../components/HiddenProfileBanner.jsx'
 import LoadError from '../components/LoadError.jsx'
 import MonthCalendar from '../components/MonthCalendar.jsx'
 import ProviderReviews from '../components/ProviderReviews.jsx'
+import VendorCard from '../components/VendorCard.jsx'
+import { glanceFacts, goodToKnow, similarVendors } from '../lib/providerProfile.js'
+import { ratingText } from '../lib/reviews.js'
 import { api } from '../lib/api.js'
 import { CATEGORY_LABELS, CREDENTIAL_STYLES, SHIFT_LABELS, mapUrl, packageGuestsLabel, packagePriceLabel } from '../lib/providers.js'
 import { addMonths, todayInDhaka, useMonthAvailability } from '../lib/availability.js'
 import NotFoundPage from './NotFoundPage.jsx'
 import { PageLoading } from '../components/Motion.jsx'
-//import { CATEGORY_LABELS, CREDENTIAL_STYLES, SHIFT_LABELS, mapUrl } from '../lib/providers.js'
+
+// Photos shown before "+N more" opens the rest.
+const MOSAIC = 5
 
 // /providers/:id, the public vendor profile. Anyone can open bookable vendors (#21); any other one
 // is visible only to its owner and admins (the API answers 404 for everyone else, shown as
@@ -94,7 +99,10 @@ export default function ProviderProfilePage() {
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="page-title">{provider.name}</h1>
-          <p className="mt-1 text-gray-600">{CATEGORY_LABELS[provider.category] || provider.category}</p>
+          <p className="mt-1 text-gray-600">
+            {CATEGORY_LABELS[provider.category] || provider.category}
+            {provider.rating && provider.rating.count > 0 && <>{' · '}<span className="font-semibold text-amber-700">{ratingText(provider.rating)}</span></>}
+          </p>
           {user && user.role === 'host' && approved && (
             // UI STYLE: green "Request a quote" button for hosts (#101).
             <Link to={`/quotations/new?provider=${provider._id}`} className="btn btn-primary mt-3">
@@ -107,15 +115,9 @@ export default function ProviderProfilePage() {
         </span>
       </header>
 
-      {photos.length > 0 && (
-        <ul className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3" aria-label="Photos">
-          {photos.map((photo, index) => (
-            <li key={photo._id} className={index === 0 ? 'col-span-2 row-span-2' : ''}>
-              <img src={photo.url} alt={`${provider.name}, photo ${index + 1}`} className="h-full w-full rounded-lg object-cover" />
-            </li>
-          ))}
-        </ul>
-      )}
+      {photos.length > 0 && <PhotoMosaic photos={photos} name={provider.name} />}
+
+      <GlanceTiles facts={glanceFacts(provider)} />
 
       <div className="mt-8 grid gap-8 md:grid-cols-3">
         <div className="space-y-8 md:col-span-2">
@@ -152,6 +154,18 @@ export default function ProviderProfilePage() {
                 ))}
               </ul>
             )}
+          </section>
+
+          <section aria-labelledby="good-to-know">
+            <h2 id="good-to-know" className="text-lg font-semibold text-gray-900">Good to know</h2>
+            <ul className="mt-3 space-y-2 rounded-[14px] border-2 border-ink/15 bg-butter/40 p-4 text-sm text-gray-800">
+              {goodToKnow(provider).map((note) => (
+                <li key={note} className="flex gap-2">
+                  <span aria-hidden="true" className="mt-0.5 text-leaf-dark">✓</span>
+                  <span>{note}</span>
+                </li>
+              ))}
+            </ul>
           </section>
 
           <section>
@@ -211,6 +225,79 @@ export default function ProviderProfilePage() {
         </aside>
       </div>
       <ProviderReviews providerId={id} />
+      {approved && <SimilarVendors provider={provider} />}
     </main>
+  )
+}
+
+// A big first photo and up to four more; the last tile opens the rest ("+12 more").
+function PhotoMosaic({ photos, name }) {
+  const [showAll, setShowAll] = useState(false)
+  const shown = showAll ? photos : photos.slice(0, MOSAIC)
+  const hidden = photos.length - shown.length
+  return (
+    <ul className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="Photos">
+      {shown.map((photo, index) => {
+        const last = !showAll && hidden > 0 && index === shown.length - 1
+        return (
+          <li key={photo._id || photo.url} className={`relative overflow-hidden rounded-lg ${index === 0 ? 'col-span-2 row-span-2' : 'aspect-[4/3]'}`}>
+            <img src={photo.url} alt={`${name}, photo ${index + 1}`} className="h-full w-full object-cover" />
+            {last && (
+              <button
+                type="button"
+                onClick={() => setShowAll(true)}
+                className="absolute inset-0 flex items-center justify-center bg-ink/60 font-display text-xl text-white transition-colors hover:bg-ink/70"
+              >
+                <span aria-hidden="true">{`+${hidden} more`}</span>
+                <span className="sr-only">{`Show ${hidden} more photos`}</span>
+              </button>
+            )}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+// "At a glance": the rating, events done through Utshob, guests and since when.
+function GlanceTiles({ facts }) {
+  return (
+    <section aria-labelledby="glance-title" className="mt-6">
+      <h2 id="glance-title" className="sr-only">At a glance</h2>
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {facts.map((fact) => (
+          <div key={fact.label} className="rounded-[14px] border-2 border-ink bg-paper px-4 py-3 shadow-[3px_3px_0_var(--color-ink)]">
+            <dt className="text-xs font-bold uppercase tracking-wide text-gray-600">{fact.label}</dt>
+            <dd className="mt-1 font-display text-2xl leading-tight text-ink">{fact.value}</dd>
+            <dd className="text-xs font-medium text-gray-600">{fact.hint}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  )
+}
+
+// Three other vendors of the same type, from the public search. Left out if it fails or is empty.
+function SimilarVendors({ provider }) {
+  const [vendors, setVendors] = useState([])
+  useEffect(() => {
+    let active = true
+    api(`/api/search/providers?category=${encodeURIComponent(provider.category)}`).then(
+      ({ data }) => active && setVendors(similarVendors(data, provider)),
+      () => active && setVendors([]),
+    )
+    return () => { active = false }
+  }, [provider])
+  if (vendors.length === 0) return null
+  return (
+    <section aria-labelledby="similar-title" className="mt-10">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="similar-title" className="text-lg font-semibold text-gray-900">Similar vendors</h2>
+        <Link to={`/vendors?category=${provider.category}`} className="link text-sm">See all {(CATEGORY_LABELS[provider.category] || 'vendor').toLowerCase()}s →</Link>
+      </div>
+      <ul className="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        {vendors.map((vendor) => <VendorCard key={vendor._id} vendor={vendor} />)}
+      </ul>
+    </section>
   )
 }

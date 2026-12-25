@@ -25,7 +25,7 @@ const DATE_WORDS = {
 }
 
 // Numbers, money and times with no words: only the digits change.
-const NUMERIC = /^[\d\s.,:;/%+×x*\-–—৳$()#'"’]+$/
+const NUMERIC = /^[\d\s.,:;/%+×x*\-–—৳$()#'"’★]+$/
 
 // Leading signs (emoji, ✓, ⚠, ▶, ←) and trailing punctuation are kept as they are, so "✓ Saved."
 // is found under "Saved" too.

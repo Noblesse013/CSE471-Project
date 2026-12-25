@@ -4,6 +4,7 @@ const { helpers } = require("./providerController");
 const { BOOKABLE_FILTER, filterBookable } = require("../middleware/providerAccess");
 const { packageTotal } = require("../utils/packagePrice");
 const { attachBookedSlots } = require("../utils/bookings");
+const { ratingsFor } = require("../utils/bookingReviews");
 const { SUPPORTED_PREFERENCE_KEYS, normalizePreferences, scoreProvider: scorePreferenceMatch } = require("../utils/providerPreferences");
 
 const { bad, parseQueryInt, parseQueryBool, requireDate, dayAvailability, escapeRegex } = helpers;
@@ -341,6 +342,11 @@ async function matchProviders({ categories: uniqueCategories, shift, date, guest
       delete noMatchReasons[c];
     }
   }
+
+  // Each card's star rating from booking reviews, in one query for all the vendors shown.
+  const shown = Object.values(results).flat();
+  const ratings = await ratingsFor(shown.map((p) => p._id));
+  for (const p of shown) p.rating = ratings.get(String(p._id)) || { average: null, count: 0 };
 
   const data = Object.values(results).flat().sort((a, b) =>
     ((a.lowestEstimate ?? Infinity) - (b.lowestEstimate ?? Infinity)) || a.name.localeCompare(b.name)

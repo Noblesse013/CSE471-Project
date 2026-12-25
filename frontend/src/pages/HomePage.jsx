@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/auth-context.js'
 import { Bunting, Ticker } from '../components/Festive.jsx'
 import { Lantern, Sparkle } from '../components/Stickers.jsx'
-import { vendorSearchPath } from '../lib/vendorBrowse.js'
+import { Photo } from '../components/Photo.jsx'
+import VendorSearchBox from '../components/VendorSearchBox.jsx'
+import { VENDOR_PHOTOS } from '../lib/photos.js'
+import { PROVIDER_CATEGORIES } from '../lib/providers.js'
 import './HomePage.css'
 
 // Public landing page (#8). Anyone can open it, logged in or not.
@@ -160,7 +163,7 @@ function Reveal({ as: Element = 'section', className = '', children, ...rest }) 
 
 // ---------- pieces of the hero ----------
 
-function IntroText({ onStart }) {
+function IntroText({ onStart, searchId }) {
   return (
     <div>
       <p className="eyebrow">Every celebration, shared</p>
@@ -174,7 +177,8 @@ function IntroText({ onStart }) {
         Plan your event, book a caterer you can trust, and when there's extra food,
         send it to an orphanage nearby. One place for all of it.
       </p>
-      <div className="mt-8 flex flex-wrap items-center gap-5">
+      <VendorSearchBox id={searchId} compact className="mt-6 max-w-md" />
+      <div className="mt-5 flex flex-wrap items-center gap-5">
         <Link to="/register" className="btn btn-accent btn-lg">
           Get started
         </Link>
@@ -339,7 +343,7 @@ function ScrollStory() {
         <div className="relative z-10 grid flex-1 grid-cols-2 items-center gap-8 px-10 pt-10 pb-8">
           {/* Words on the left change with the step */}
           <div key={active} className="home-fade" aria-live="polite">
-            {active === 0 ? <IntroText onStart={() => goTo(1)} /> : <StepText step={STEPS[active - 1]} />}
+            {active === 0 ? <IntroText searchId="hero-search" onStart={() => goTo(1)} /> : <StepText step={STEPS[active - 1]} />}
           </div>
 
           {/* The steps on a ring */}
@@ -361,7 +365,7 @@ function MobileStory() {
       <section className="relative overflow-hidden rounded-[18px] border-2 border-ink bg-paper shadow-raised">
         <Bunting count={14} className="absolute inset-x-0 top-0" />
         <div className="px-6 pt-14 pb-10">
-          <IntroText />
+          <IntroText searchId="hero-search-mobile" />
         </div>
       </section>
       <ol aria-label="Where extra food goes" className="space-y-4">
@@ -381,20 +385,6 @@ function MobileStory() {
 // ends on one clear next step. The border is a simple alpona-like pattern.
 function InviteSearch() {
   const { user } = useAuth()
-  const navigate = useNavigate()
-  const [text, setText] = useState('')
-  const [error, setError] = useState('')
-
-  function search(event) {
-    event.preventDefault()
-    const path = vendorSearchPath(text)
-    if (!path) {
-      setError('Type a vendor type or an area, for example "caterer in Gulshan".')
-      return
-    }
-    navigate(path)
-  }
-
   return (
     <Reveal aria-labelledby="invite-title" className="festive-panel rounded-[22px] border-2 border-ink p-4 shadow-raised sm:p-6">
       <div className="taped rounded-[16px] border-2 border-ink bg-paper px-6 py-12 text-center sm:px-12">
@@ -403,24 +393,7 @@ function InviteSearch() {
           Your next celebration can feed someone else too.
         </h2>
         <p className="mx-auto mt-3 max-w-xl font-medium text-gray-700">Find a vendor for your event, then share what's left with people nearby.</p>
-        <form onSubmit={search} noValidate className="mx-auto mt-8 flex max-w-2xl flex-col gap-3 sm:flex-row">
-          <label htmlFor="home-search" className="sr-only">What are you looking for?</label>
-          <input
-            id="home-search"
-            type="search"
-            value={text}
-            maxLength={100}
-            onChange={(e) => { setText(e.target.value); setError('') }}
-            placeholder="Venue, caterer or area…"
-            aria-invalid={Boolean(error)}
-            aria-describedby={error ? 'home-search-error' : undefined}
-            className="input h-14 text-base sm:flex-1"
-          />
-          <button type="submit" className="btn btn-dark h-14 px-8">
-            Search
-          </button>
-        </form>
-        {error && <p id="home-search-error" role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
+        <VendorSearchBox id="home-search" className="mx-auto mt-8 max-w-2xl text-left" />
         <div className="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-3 text-sm">
           {!user && (
             <Link to="/register" className="btn btn-primary btn-lg">
@@ -432,6 +405,39 @@ function InviteSearch() {
           </Link>
         </div>
       </div>
+    </Reveal>
+  )
+}
+
+// Under the hero: one photo tile per vendor type, each opening the vendors page with that type picked.
+function VendorTypes() {
+  return (
+    <Reveal aria-labelledby="types-title" className="pb-16">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="eyebrow">Find your vendors</p>
+          <h2 id="types-title" className="mt-4 font-display text-3xl text-ink [text-shadow:3px_3px_0_var(--color-marigold)] sm:text-4xl">What does your event need?</h2>
+        </div>
+        <Link to="/vendors" className="link text-sm">Browse every vendor →</Link>
+      </div>
+      <ul className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {PROVIDER_CATEGORIES.map((type, i) => (
+          <li key={type.value}>
+            <Link
+              to={`/vendors?category=${type.value}`}
+              className={`group block overflow-hidden rounded-[18px] border-2 border-ink bg-paper shadow-[4px_4px_0_var(--color-ink)] transition-transform motion-safe:hover:-translate-y-1 ${i % 2 ? 'sm:rotate-[0.6deg]' : 'sm:-rotate-[0.6deg]'}`}
+            >
+              <div className="aspect-[4/3] overflow-hidden border-b-2 border-ink bg-blush">
+                <Photo srcs={VENDOR_PHOTOS[type.value]} className="h-full w-full object-cover transition-transform duration-500 motion-safe:group-hover:scale-105" />
+              </div>
+              <div className="p-4">
+                <p className="font-display text-lg leading-tight text-ink">{type.label}s</p>
+                <p className="mt-1 text-sm font-medium text-gray-600">{type.description}</p>
+              </div>
+            </Link>
+          </li>
+        ))}
+      </ul>
     </Reveal>
   )
 }
@@ -505,6 +511,8 @@ export default function HomePage() {
 
       <div className="mx-auto max-w-6xl">
         <main>
+          <VendorTypes />
+
           <HowItWorks />
 
           <section id="ways" aria-label="Ways to use Utshob" className="space-y-16 pb-20 md:space-y-24">

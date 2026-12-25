@@ -1,10 +1,11 @@
 const mongoose = require("mongoose");
 const Provider = require("../models/Provider");
+const Booking = require("../models/Booking");
 const { ApiError } = require("../utils/apiResponse");
 const { canSeeEverything, BOOKABLE_FILTER, filterBookable } = require("../middleware/providerAccess");
 const { uploadFile, deleteFile, sendPrivateFile, IMAGE_TYPES } = require("../utils/upload");
 const { markForReview } = require("../utils/verification");
-const { attachBookedSlots } = require("../utils/bookings");
+const { attachBookedSlots, DEPOSIT_PERCENT } = require("../utils/bookings");
 const { ratingFor, reviewsFor } = require("../utils/bookingReviews");
 const {
   dayAvailability,
@@ -296,7 +297,13 @@ async function listProviders(req, res) {
 // GET /api/providers/:id   (routes/api/providerRoutes.js hides non-bookable profiles from others, #21)
 async function getProvider(req, res) {
   const provider = await findProvider(req.params.id);
-  res.json({ success: true, data: { ...publicView(provider, req.user), rating: await ratingFor(provider._id) } }); // #101
+  // "At a glance" on the profile: only facts Utshob knows, never what a vendor claims about itself.
+  const [rating, completedBookings] = await Promise.all([
+    ratingFor(provider._id),
+    Booking.countDocuments({ provider: provider._id, status: "completed" })
+  ]);
+  const glance = { completedBookings, joinedAt: provider.createdAt || null, depositPercent: DEPOSIT_PERCENT };
+  res.json({ success: true, data: { ...publicView(provider, req.user), rating, glance } }); // #101
 }
 
 // GET /api/providers/:id/reviews (anyone who may see the profile) -> its reviews, newest first (#101).
