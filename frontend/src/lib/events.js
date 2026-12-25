@@ -1,4 +1,5 @@
 // Event lists and formatting. The values must match backend/models/Event.js.
+import { DESIGNS } from './invitationDesigns.js'
 
 export const EVENT_TYPES = [
   { value: 'wedding', label: 'Wedding' },
@@ -135,6 +136,8 @@ export const INVITATION_TEMPLATES = [
   { value: 'floral', label: 'Floral', description: 'Soft rose colours with a flower trim' },
   { value: 'modern', label: 'Modern', description: 'Bold heading on a dark band' },
   { value: 'minimal', label: 'Minimal', description: 'Plain and simple' },
+  // The illustrated collection (lib/invitationDesigns.js), so its names show wherever a template does.
+  ...DESIGNS.map(({ value, label, description }) => ({ value, label, description })),
 ]
 
 // Colours and fonts on top of the template (#74). Must match backend/utils/invitationDesign.js: the

@@ -494,3 +494,59 @@ body {
     }
   }
 }
+
+/* ---------- Invitation openings (components/invitation/Reveal.jsx) ----------
+   The card waits under a cover until the guest taps it. Only the opening moves; with reduced
+   motion Reveal skips straight to the open card. */
+.reveal[data-stage="closed"] .reveal-card { visibility: hidden; }
+.reveal-seal, .reveal-doors { perspective: 1100px; }
+.reveal-flap { transform-origin: top; }
+.reveal-door-left { transform-origin: left; }
+.reveal-door-right { transform-origin: right; }
+.reveal-drape-left { transform-origin: left; }
+.reveal-drape-right { transform-origin: right; }
+.reveal-gift-lid, .reveal-gift-body { transform-box: fill-box; transform-origin: center; }
+.reveal-tap:focus-visible .reveal-hint { outline: 3px solid var(--color-brand-500); outline-offset: 3px; }
+.reveal[data-stage="opening"] .reveal-hint { opacity: 0; transition: opacity 150ms; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .reveal[data-stage="closed"] .reveal-hint { animation: hint-bob 1.8s ease-in-out infinite; }
+  .reveal[data-stage="closed"] .reveal-wax { animation: wax-glow 2.4s ease-in-out infinite; }
+
+  .reveal[data-stage="opening"] .reveal-flap { animation: flap-open 520ms ease-in forwards; }
+  .reveal[data-stage="opening"] .reveal-wax { animation: wax-pop 320ms ease-out forwards; }
+  .reveal[data-stage="opening"] .reveal-seal { animation: cover-drop 700ms 500ms ease-in forwards; }
+  .reveal[data-stage="opening"][data-reveal="seal"] .reveal-card { animation: card-rise 700ms 650ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+  .reveal[data-stage="opening"] .reveal-door-left { animation: door-left 1050ms cubic-bezier(0.5, 0, 0.3, 1) forwards; }
+  .reveal[data-stage="opening"] .reveal-door-right { animation: door-right 1050ms cubic-bezier(0.5, 0, 0.3, 1) forwards; }
+  .reveal[data-stage="opening"] .reveal-doors { animation: cover-fade 300ms 950ms forwards; }
+  .reveal[data-stage="opening"][data-reveal="doors"] .reveal-card { animation: card-grow 1100ms ease-out both; }
+
+  .reveal[data-stage="opening"] .reveal-drape-left { animation: drape-left 1000ms cubic-bezier(0.6, 0, 0.3, 1) forwards; }
+  .reveal[data-stage="opening"] .reveal-drape-right { animation: drape-right 1000ms cubic-bezier(0.6, 0, 0.3, 1) forwards; }
+  .reveal[data-stage="opening"] .reveal-valance { animation: valance-up 400ms 800ms ease-in forwards; }
+  .reveal[data-stage="opening"][data-reveal="curtain"] .reveal-card { animation: card-grow 1100ms ease-out both; }
+
+  .reveal[data-stage="opening"] .reveal-gift-lid { animation: lid-pop 600ms cubic-bezier(0.3, 1.4, 0.6, 1) forwards; }
+  .reveal[data-stage="opening"] .reveal-gift-body { animation: gift-shrink 450ms 380ms ease-in forwards; }
+  .reveal[data-stage="opening"] .reveal-box { animation: cover-fade 450ms 750ms forwards; }
+  .reveal[data-stage="opening"][data-reveal="box"] .reveal-card { animation: card-pop 650ms 700ms cubic-bezier(0.3, 1.3, 0.6, 1) both; }
+}
+
+@keyframes hint-bob { 50% { translate: 0 -5px; } }
+@keyframes wax-glow { 50% { scale: 1.06; filter: drop-shadow(0 0 10px rgb(255 211 107 / 0.8)); } }
+@keyframes flap-open { to { transform: rotateX(180deg); opacity: 0.4; } }
+@keyframes wax-pop { to { scale: 1.4; opacity: 0; } }
+@keyframes cover-drop { to { translate: 0 108%; opacity: 0; } }
+@keyframes cover-fade { to { opacity: 0; } }
+@keyframes card-rise { from { translate: 0 8%; opacity: 0; } }
+@keyframes card-grow { from { scale: 0.96; } }
+@keyframes card-pop { from { scale: 0.8; opacity: 0; } }
+@keyframes door-left { to { transform: rotateY(-108deg); } }
+@keyframes door-right { to { transform: rotateY(108deg); } }
+@keyframes drape-left { to { translate: -100% 0; scale: 0.35 1; } }
+@keyframes drape-right { to { translate: 100% 0; scale: 0.35 1; } }
+@keyframes valance-up { to { translate: 0 -100%; } }
+@keyframes lid-pop { to { translate: 0 -120%; rotate: -24deg; opacity: 0; } }
+@keyframes gift-shrink { to { scale: 0.3; opacity: 0; } }

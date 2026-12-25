@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { api } from '../lib/api.js'
 import { celebrate } from '../lib/confetti.js'
 import { useDietaryTags } from '../lib/dietaryTags.js'
 import DietaryTagPicker from '../components/DietaryTagPicker.jsx'
 import InvitationCard from '../components/InvitationCard.jsx'
+import Reveal from '../components/invitation/Reveal.jsx'
+import { calendarFile, findDesign, googleCalendarLink, mapLink } from '../lib/invitationDesigns.js'
+import { createMusic } from '../lib/music.js'
 import { Bunting } from '../components/Festive.jsx'
 import { Countdown, PageLoading } from '../components/Motion.jsx'
 import { Lantern, Marigold, Sparkle } from '../components/Stickers.jsx'
@@ -27,6 +30,29 @@ export default function InvitationPage() {
   const [saving, setSaving] = useState(false)
   const diets = useDietaryTags()
   const now = useNow()
+  // A design from the collection opens with its animation first (components/invitation/Reveal.jsx).
+  const [opened, setOpened] = useState(false)
+  const [playing, setPlaying] = useState(false)
+  const music = useRef(null)
+  useEffect(() => () => { if (music.current) music.current.close() }, [])
+
+  function toggleMusic() {
+    if (!music.current) music.current = createMusic()
+    if (!music.current) return
+    if (playing) music.current.stop()
+    else music.current.start()
+    setPlaying(!playing)
+  }
+
+  function downloadCalendar() {
+    const blob = new Blob([calendarFile(invitation)], { type: 'text/calendar' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'invitation.ics'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
 
   useEffect(() => {
     let active = true
@@ -66,10 +92,10 @@ export default function InvitationPage() {
   }
   if (!invitation) return <PageLoading width="page-form" />
   const upcoming = new Date(invitation.eventDate).getTime() > now
+  const design = findDesign(invitation.template)
+  const isOpen = !design || opened
 
-  return (
-    <main className="page-form">
-      {/* The same card as the host's preview, in the chosen design (#12). */}
+  const card = (
       <InvitationCard
         template={invitation.template}
         title={invitation.title}
@@ -81,6 +107,34 @@ export default function InvitationPage() {
         palette={invitation.palette}
         font={invitation.font}
       />
+  )
+
+  return (
+    <main className="page-form">
+      {/* The same card as the host's preview, in the chosen design (#12). */}
+      {design ? (
+        <Reveal design={design} onOpened={() => { setOpened(true); celebrate() }} className="mx-auto max-w-md">
+          {card}
+        </Reveal>
+      ) : card}
+
+      {isOpen && (<>
+      {invitation.status !== 'cancelled' && (
+        <div className="rise mt-5 flex flex-wrap justify-center gap-2" style={{ '--i': 0 }}>
+          {upcoming && (
+            <>
+              <a href={googleCalendarLink(invitation)} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm">📅 Google Calendar</a>
+              <button type="button" onClick={downloadCalendar} className="btn btn-secondary btn-sm">📲 Phone calendar</button>
+            </>
+          )}
+          <a href={mapLink(invitation)} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm">📍 Find the venue</a>
+          {design && (
+            <button type="button" onClick={toggleMusic} aria-pressed={playing} className="btn btn-secondary btn-sm">
+              {playing ? '♪ Music on' : '♪ Play music'}
+            </button>
+          )}
+        </div>
+      )}
 
       {invitation.status === 'published' && upcoming && (
         <div className="rise relative isolate mt-6 flex flex-col items-center gap-3 py-4 text-center" style={{ '--i': 1 }}>
@@ -161,6 +215,7 @@ export default function InvitationPage() {
           <button disabled={saving} className="btn btn-primary btn-lg btn-block">{saving ? 'Sending…' : 'Send my reply'}</button>
         </form>
       )}
+      </>)}
     </main>
   )
 }

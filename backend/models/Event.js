@@ -30,7 +30,13 @@ const MAX_CUSTOM_TAGS = 10;
 const MAX_GUEST_CUSTOM_NEEDS = 5;
 const MAX_CUSTOM_TAG_LENGTH = 40;
 
-const INVITATION_TEMPLATES = ["classic", "floral", "modern", "minimal"];
+// The simple templates (#12), then the illustrated design collection, which opens with an animation
+// on the guest's page (frontend/src/lib/invitationDesigns.js lists the same ids).
+const INVITATION_TEMPLATES = [
+  "classic", "floral", "modern", "minimal",
+  "royal_red", "gaye_holud", "alpona_white", "mehndi_night", "balloon_party", "cake_candles",
+  "rose_years", "eid_lanterns", "boishakh", "pitha_winter", "gala_night"
+];
 // Colours and font on top of the template (#74), from the app's own lists. null = the template's own.
 const { PALETTE_IDS: INVITATION_PALETTES, FONT_IDS: INVITATION_FONTS } = require("../utils/invitationDesign");
 const RSVP_RESPONSES = ["yes", "no", "maybe"];
