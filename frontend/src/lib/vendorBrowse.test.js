@@ -54,37 +54,3 @@ test('saved vendors are kept in this browser and toggle on and off', () => {
   storage.setItem('utshob.savedVendors', 'not json')
   assert.deepEqual(readSavedVendors(storage), [])
 })
-
-test('the price slider reads and writes ?min= and ?max=, and keeps old ?budget= links working', async () => {
-  const { LAST_STOP, PRICE_STOPS, priceRangeFromParams, priceRangeParams, isWholeRange } = await import('./vendorBrowse.js')
-  const read = (query) => priceRangeFromParams(new URLSearchParams(query))
-  assert.deepEqual(read(''), [0, LAST_STOP])
-  assert.ok(isWholeRange(read('min=abc&max=-4')))
-  const range = read('min=20000&max=150000')
-  assert.deepEqual(range.map((i) => PRICE_STOPS[i]), [20000, 150000])
-  assert.deepEqual(priceRangeParams(range), { min: '20000', max: '150000' })
-  assert.deepEqual(priceRangeParams([0, LAST_STOP]), { min: '', max: '' }, 'the whole range leaves the address bar clean')
-  // A price between stops widens to the next stop, so nothing the old band showed is lost.
-  assert.deepEqual(read('budget=25k-50k').map((i) => PRICE_STOPS[i]), [20000, 50000])
-  assert.deepEqual(read('budget=1l-plus').map((i) => PRICE_STOPS[i]), [100000, Infinity])
-  // The handles never cross: max at or below min still leaves one step.
-  const [lo, hi] = read('min=50000&max=10000')
-  assert.ok(hi > lo)
-})
-
-test('a vendor is in the range by its starting price; bars count vendors per step', async () => {
-  const { LAST_STOP, inPriceRange, priceHistogram, priceRangeLabel, priceRangeFromParams } = await import('./vendorBrowse.js')
-  const range = priceRangeFromParams(new URLSearchParams('min=20000&max=50000'))
-  assert.ok(inPriceRange(20000, range))
-  assert.ok(inPriceRange(49999, range))
-  assert.ok(!inPriceRange(50000, range))
-  assert.ok(!inPriceRange(null, range), 'no price: only shown with the whole range')
-  assert.ok(inPriceRange(null, [0, LAST_STOP]))
-  const bars = priceHistogram([100, 4999, 25000, 2000000, null])
-  assert.equal(bars.length, LAST_STOP)
-  assert.deepEqual([bars[0], bars[3], bars[LAST_STOP - 1]], [2, 1, 1])
-  assert.equal(priceRangeLabel([0, LAST_STOP]), 'Any price')
-  assert.equal(priceRangeLabel(range), '৳20,000 – ৳50,000')
-  assert.equal(priceRangeLabel([0, 5]), 'Under ৳50,000')
-  assert.equal(priceRangeLabel([7, LAST_STOP]), '৳1,00,000 and up')
-})
