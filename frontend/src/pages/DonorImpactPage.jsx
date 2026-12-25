@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import {
   DashboardPage, ListPanel, PanelEmpty, PanelError, PanelNote, PRIMARY_BUTTON, StatTiles,
 } from '../components/Dashboard.jsx'
+import { ImpactPile, MilestoneStickers } from '../components/FoodVisuals.jsx'
 import { api } from '../lib/api.js'
 import { impactTiles, latestBusyMonth, monthColumns, monthLabel, monthText } from '../lib/donorImpact.js'
 import { formatQuantity, useFoodUnits } from '../lib/food.js'
@@ -11,9 +12,9 @@ import { dayLabel, dhakaDay } from '../lib/foodOutcome.js'
 
 const CATEGORY_LABELS = { orphanage: 'Orphanage', street: 'Street outreach' }
 const STATUS_TONES = {
-  awaiting: 'bg-amber-50 text-amber-800',
-  in_progress: 'bg-blue-50 text-blue-800',
-  complete: 'bg-emerald-50 text-emerald-800',
+  awaiting: 'border-2 border-ink bg-butter text-ink',
+  in_progress: 'border-2 border-ink bg-turquoise-light text-ink',
+  complete: 'border-2 border-ink bg-leaf-light text-ink',
 }
 
 // /donor/impact: what the donor's shared food has done, from GET /api/impact/mine. Only their own
@@ -63,6 +64,8 @@ export default function DonorImpactPage() {
 
       {impact && !nothingYet && (
         <>
+          <ImpactPile summary={impact.summary} recent={impact.recent} />
+          <MilestoneStickers summary={impact.summary} totals={impact.totals} />
           <div className="mt-8 grid items-start gap-6 lg:grid-cols-2">
             <ListPanel title="Month by month">
               <MonthChart months={impact.months} amount={amount} />
@@ -152,11 +155,11 @@ function MonthChart({ months, amount }) {
                   onFocus={() => setPicked(column.month)}
                   aria-pressed={isSelected}
                   aria-label={`${monthLabel(column.month)}: ${column.deliveries ? monthText(column, amount) : 'no deliveries'}`}
-                  className="group relative flex h-full flex-1 items-end justify-center rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                  className="group relative flex h-full flex-1 items-end justify-center rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-marigold"
                 >
                   {column.deliveries > 0 ? (
                     <span
-                      className={`w-full max-w-10 rounded-t ${isSelected ? 'bg-emerald-700' : 'bg-emerald-300 group-hover:bg-emerald-400'}`}
+                      className={`w-full max-w-10 rounded-t-[6px] border-2 border-b-0 border-ink ${isSelected ? 'bg-brand-700' : 'bg-blush group-hover:bg-brand-300'}`}
                       style={{ height: `${column.height}%` }}
                     />
                   ) : (
@@ -179,7 +182,7 @@ function MonthChart({ months, amount }) {
       </div>
 
       {selected && (
-        <div className="mt-4 rounded-lg border border-emerald-100 bg-emerald-50 px-4 py-3" aria-live="polite">
+        <div className="mt-4 rounded-[12px] border-2 border-ink bg-butter px-4 py-3" aria-live="polite">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <p className="text-sm font-semibold text-gray-900">{monthLabel(selected.month)}</p>
             <p className="text-sm text-gray-700">{selected.deliveries ? deliveriesText(selected.deliveries) : 'No deliveries'}</p>
@@ -187,7 +190,7 @@ function MonthChart({ months, amount }) {
           {selected.totals.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-2">
               {selected.totals.map((total) => (
-                <span key={total.unit} className="rounded-full bg-white px-2.5 py-1 text-xs font-medium text-emerald-800 ring-1 ring-emerald-200">
+                <span key={total.unit} className="chip bg-paper">
                   {amount(total.delivered, total.unit)}
                 </span>
               ))}

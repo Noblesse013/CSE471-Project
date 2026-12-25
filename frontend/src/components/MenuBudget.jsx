@@ -5,6 +5,7 @@ import {
   formatTaka, maxPortionPerGuest, plannedQuantityFor, roundMoney,
 } from '../lib/events.js'
 import { unitTakesDecimals, useFoodUnits } from '../lib/food.js'
+import { CourseBar, MenuPots, MenuThali } from './FoodVisuals.jsx'
 
 // The menu and budget (#10): every dish with its planned quantity, unit price and cost, the total,
 // and a red warning when the total is over the event's budget. The host can add, edit and remove dishes.
@@ -162,6 +163,18 @@ export default function MenuBudget({ event, locked, onSaved }) {
       {!rows && (event.menu.length === 0 ? (
         <p className="mt-3 text-sm text-gray-600">No dishes yet. Add the menu to see its cost against your budget.</p>
       ) : (
+        <>
+        {/* The menu at a glance: on a thali, how much to cook of each, and where the money goes.
+            The table under it has the exact numbers. */}
+        <div className="card mt-3 space-y-6 p-5">
+          <MenuThali menu={event.menu} unitLabel={unitLabel} />
+          <div>
+            <h3 className="text-sm font-bold text-ink">How much to cook</h3>
+            <p className="text-xs text-gray-600">Each handi is filled against the biggest dish measured the same way.</p>
+            <div className="mt-3"><MenuPots menu={event.menu} unitLabel={unitLabel} /></div>
+          </div>
+          <CourseBar menu={event.menu} title="Food cost by course" />
+        </div>
         <div className="card mt-3 overflow-x-auto">
           <table className="w-full min-w-[36rem] text-left text-sm">
             <thead className="border-b border-gray-200 bg-gray-50 text-gray-600">
@@ -189,6 +202,7 @@ export default function MenuBudget({ event, locked, onSaved }) {
             </tbody>
           </table>
         </div>
+        </>
       ))}
 
       {rows && (
