@@ -5,6 +5,7 @@ import FoodRequesterOnly from './components/FoodRequesterOnly.jsx'
 import HostOnly from './components/HostOnly.jsx'
 import Navbar from './components/Navbar.jsx'
 import BottomTabs from './components/BottomTabs.jsx'
+import FestiveBackdrop from './components/FestiveBackdrop.jsx'
 import DashboardPage from './pages/DashboardPage.jsx'
 import EditEventPage from './pages/EditEventPage.jsx'
 import EditFoodRequestPage from './pages/EditFoodRequestPage.jsx'
@@ -65,6 +66,7 @@ export default function App() {
   const { pathname } = useLocation()
   return (
     <AuthProvider>
+      <FestiveBackdrop />
       <div className="flex min-h-screen flex-col">
         <Navbar />
         <div key={pathname} className="page-enter flex-1">

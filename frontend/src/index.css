@@ -348,6 +348,45 @@ body {
 }
 .nav-marker[data-ready="true"] { transition: translate 340ms cubic-bezier(0.3, 1.3, 0.5, 1), width 340ms cubic-bezier(0.3, 1.3, 0.5, 1); }
 
+/* The moving background behind every page (components/FestiveBackdrop.jsx): colour glows that
+   drift, and petals, confetti and sparkles falling past. --px and --py follow the mouse. */
+.backdrop { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.backdrop-glows, .backdrop-shower { position: absolute; transition: translate 1.1s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.backdrop-glows { inset: -10%; translate: calc(var(--px, 0) * -26px) calc(var(--py, 0) * -20px); }
+.backdrop-shower { inset: 0; translate: calc(var(--px, 0) * 16px) calc(var(--py, 0) * 12px); display: none; }
+.glow { position: absolute; width: 56vmax; height: 56vmax; border-radius: 50%; }
+.glow-pink { top: -16vmax; left: -14vmax; background: radial-gradient(circle, rgb(236 32 122 / 0.24), transparent 64%); }
+.glow-marigold { right: -12vmax; bottom: -20vmax; background: radial-gradient(circle, rgb(255 168 18 / 0.3), transparent 64%); }
+.glow-turquoise { top: 28%; left: 42%; width: 42vmax; height: 42vmax; background: radial-gradient(circle, rgb(0 169 166 / 0.18), transparent 64%); }
+.backdrop { --piece-scale: 1.45; }
+@media (max-width: 640px) { .backdrop { --piece-scale: 1.1; } }
+.piece { position: absolute; top: 0; opacity: 0.72; will-change: transform; }
+.piece-spin { display: block; width: 100%; height: 100%; }
+@media print { .backdrop { display: none; } }
+
+@keyframes fall {
+  from { transform: translate3d(0, -8vh, 0); }
+  25% { transform: translate3d(3vw, 21vh, 0); }
+  50% { transform: translate3d(-2vw, 50vh, 0); }
+  75% { transform: translate3d(2.5vw, 79vh, 0); }
+  to { transform: translate3d(0, 108vh, 0); }
+}
+@keyframes flutter { from { rotate: -50deg; scale: 1 0.75; } to { rotate: 140deg; scale: 0.7 1; } }
+@keyframes glow-a { to { translate: 14vmax 10vmax; scale: 1.15; } }
+@keyframes glow-b { to { translate: -16vmax -8vmax; scale: 0.9; } }
+@keyframes glow-c { to { translate: -10vmax 12vmax; scale: 1.2; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .backdrop-shower { display: block; }
+  .piece { animation: fall linear infinite; }
+  .piece-spin { animation: flutter ease-in-out infinite alternate; }
+  .glow-pink { animation: glow-a 34s ease-in-out infinite alternate; }
+  .glow-marigold { animation: glow-b 41s ease-in-out infinite alternate; }
+  .glow-turquoise { animation: glow-c 29s ease-in-out infinite alternate; }
+}
+/* Phones: half the pieces, so the shower stays light. */
+@media (max-width: 640px) { .piece:nth-child(n + 12) { display: none; } }
+
 /* Where "Take me there" landed: a marigold highlight that fades (Journey.jsx). */
 @keyframes flash {
   0%, 35% { background-color: var(--color-marigold-light); box-shadow: 0 0 0 8px var(--color-marigold-light); }
