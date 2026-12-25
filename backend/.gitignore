@@ -1,3 +1,6 @@
 node_modules/
 .env
 npm-debug.log*
+# Vercel CLI: the project link and its downloaded token
+.vercel
+.env.local

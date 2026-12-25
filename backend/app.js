@@ -18,6 +18,19 @@ const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173").split
 app.use("/api", cors({ origin: allowedOrigins, credentials: true }));
 const port = process.env.PORT || 1024;
 
+// On Vercel the app is not started with `node app.js`, so it connects to the database on the first
+// request instead (config/db.js reuses the connection after that).
+if (process.env.VERCEL) {
+  app.use(async (req, res, next) => {
+    try {
+      await connectDB();
+      next();
+    } catch (error) {
+      next(error);
+    }
+  });
+}
+
 app.set("view engine", "ejs");
 app.set("views", path.join(__dirname, "views"));
 app.use(express.static(path.join(__dirname, "public")));
