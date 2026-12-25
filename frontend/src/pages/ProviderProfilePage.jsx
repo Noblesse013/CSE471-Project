@@ -4,13 +4,14 @@ import { useAuth } from '../auth/auth-context.js'
 import HiddenProfileBanner from '../components/HiddenProfileBanner.jsx'
 import LoadError from '../components/LoadError.jsx'
 import MonthCalendar from '../components/MonthCalendar.jsx'
+import PackagePrices from '../components/PackagePrices.jsx'
 import ProviderReviews from '../components/ProviderReviews.jsx'
 import VendorCard from '../components/VendorCard.jsx'
 import { glanceFacts, goodToKnow, similarVendors } from '../lib/providerProfile.js'
 import { ratingText } from '../lib/reviews.js'
 import { photoCredit } from '../lib/vendorPhotoCredits.js'
 import { api } from '../lib/api.js'
-import { CATEGORY_LABELS, CREDENTIAL_STYLES, SHIFT_LABELS, mapUrl, packageGuestsLabel, packagePriceLabel } from '../lib/providers.js'
+import { CATEGORY_LABELS, CREDENTIAL_STYLES, SHIFT_LABELS, mapUrl } from '../lib/providers.js'
 import { addMonths, todayInDhaka, useMonthAvailability } from '../lib/availability.js'
 import NotFoundPage from './NotFoundPage.jsx'
 import { PageLoading } from '../components/Motion.jsx'
@@ -144,26 +145,7 @@ export default function ProviderProfilePage() {
             {packages.length === 0 ? (
               <p className="mt-2 text-sm text-gray-600">No packages yet.</p>
             ) : (
-              <ul className="mt-3 space-y-3">
-                {packages.map((pkg) => (
-                  <li key={pkg._id} className="card p-4">
-                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <h3 className="font-medium text-gray-900">{pkg.name}</h3>
-                      {/* "৳400 per guest" or "৳80,000 flat" (#17) */}
-                      <p className="font-semibold text-emerald-800">{packagePriceLabel(pkg)}</p>
-                    </div>
-                    {pkg.description && <p className="mt-1 text-sm text-gray-700">{pkg.description}</p>}
-                    <p className="mt-1 text-sm text-gray-600">{packageGuestsLabel(pkg)}</p>
-                    {(pkg.inclusions || []).length > 0 && (
-                      <ul className="mt-2 flex flex-wrap gap-2">
-                        {pkg.inclusions.map((item) => (
-                          <li key={item} className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs text-gray-700">{item}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </li>
-                ))}
-              </ul>
+              <PackagePrices provider={provider} packages={packages} />
             )}
           </section>
 

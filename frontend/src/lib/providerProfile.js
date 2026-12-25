@@ -58,3 +58,19 @@ export function goodToKnow(provider) {
 export function similarVendors(vendors, provider, limit = 3) {
   return (vendors || []).filter((v) => v && String(v._id) !== String(provider._id) && v.category === provider.category).slice(0, limit)
 }
+
+// The price of one package for a guest count typed on the profile, worked out the same way as
+// the server (utils/packagePrice.js and depositFor in utils/bookings.js):
+//   { fits: true, total, deposit }   per guest: price × guests; flat: the price
+//   { fits: false, min, max }        the package doesn't take that many (or that few) guests
+//   null                             nothing usable typed yet
+export function packageQuote(pkg, provider, guests) {
+  const n = Number(guests)
+  if (!Number.isSafeInteger(n) || n < 1 || !pkg || !Number.isSafeInteger(pkg.price)) return null
+  const min = pkg.minGuests || 1
+  const max = pkg.maxGuests ?? (provider && provider.capacity && provider.capacity.maxGuests) ?? null
+  if (n < min || (max != null && n > max)) return { fits: false, min, max }
+  const total = pkg.pricingType === 'per_guest' ? pkg.price * n : pkg.price
+  const percent = Number(provider && provider.glance && provider.glance.depositPercent) || 20
+  return { fits: true, total, deposit: Math.round((total * percent) / 100) }
+}

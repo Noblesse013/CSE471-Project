@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { eventJourney, journeyTarget } from '../lib/journey.js'
+import { prefersReducedMotion } from '../lib/motion.js'
 
 // "Where is my event up to?" The six steps from created to held (lib/journey.js), with the next
 // one to do and a button that goes there.
@@ -16,7 +18,10 @@ export function JourneyTracker({ event, now }) {
   return (
     <section aria-labelledby="journey-heading" className="card rise mt-6 overflow-hidden" style={{ '--i': 1 }}>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-ink bg-butter px-5 py-3">
-        <h2 id="journey-heading" className="section-title">Event journey</h2>
+        <div className="flex items-center gap-3">
+          <ProgressRing done={journey.done} total={journey.total} />
+          <h2 id="journey-heading" className="section-title">Event journey</h2>
+        </div>
         <p className="chip bg-paper">
           <span className="font-display text-sm">{journey.done}</span> of {journey.total} steps done
         </p>
@@ -70,6 +75,37 @@ export function JourneyTracker({ event, now }) {
         )}
       </div>
     </section>
+  )
+}
+
+// A ring that fills to the share of steps done: from empty when the page opens, and on again
+// each time a step is done. Marigold while there is more to do, green when every step is done.
+const RING = { size: 56, stroke: 6 }
+export function ProgressRing({ done, total }) {
+  const [shown, setShown] = useState(() => (prefersReducedMotion() ? done : 0))
+  useEffect(() => {
+    // One frame at 0 first, so the browser has something to animate from.
+    const frame = requestAnimationFrame(() => setShown(done))
+    return () => cancelAnimationFrame(frame)
+  }, [done])
+  const radius = (RING.size - RING.stroke) / 2
+  const length = 2 * Math.PI * radius
+  const share = total > 0 ? Math.min(1, shown / total) : 0
+  const complete = total > 0 && done >= total
+  return (
+    <span className="relative grid h-14 w-14 shrink-0 place-items-center" aria-hidden="true">
+      <svg viewBox={`0 0 ${RING.size} ${RING.size}`} className="absolute inset-0 -rotate-90">
+        <circle cx={RING.size / 2} cy={RING.size / 2} r={radius} fill="var(--color-paper)" stroke="rgb(58 20 78 / 0.15)" strokeWidth={RING.stroke} />
+        <circle
+          className="progress-ring-fill"
+          cx={RING.size / 2} cy={RING.size / 2} r={radius} fill="none"
+          stroke={complete ? 'var(--color-leaf)' : 'var(--color-marigold)'}
+          strokeWidth={RING.stroke} strokeLinecap="round"
+          strokeDasharray={length} strokeDashoffset={length * (1 - share)}
+        />
+      </svg>
+      <span className="relative font-display text-sm leading-none text-ink">{complete ? '✓' : `${done}/${total}`}</span>
+    </span>
   )
 }
 

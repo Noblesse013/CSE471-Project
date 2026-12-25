@@ -6,8 +6,9 @@ import LoadError from '../components/LoadError.jsx'
 import VendorCard from '../components/VendorCard.jsx'
 import { api } from '../lib/api.js'
 import { PROVIDER_CATEGORIES } from '../lib/providers.js'
-import { BUDGET_BANDS, inBudgetBand, isBudgetBand, readSavedVendors, toggleSavedVendor } from '../lib/vendorBrowse.js'
-import { Skeleton } from '../components/Motion.jsx'
+import PriceSlider from '../components/PriceSlider.jsx'
+import { inPriceRange, isWholeRange, priceRangeFromParams, priceRangeParams, readSavedVendors, toggleSavedVendor } from '../lib/vendorBrowse.js'
+import { AnimatedNumber, Skeleton } from '../components/Motion.jsx'
 
 const TYPE_CHIPS = [{ value: '', label: 'All' }, ...PROVIDER_CATEGORIES.map((c) => ({ value: c.value, label: c.label }))]
 
@@ -20,13 +21,17 @@ function chipClass(active) {
 // /vendors (#21): find vendors to book. Open to everyone. The server only ever returns vendors that
 // an admin approved (isBookable), so nothing is hidden here in the browser. Results are fetched
 // fresh every time (never saved), so a vendor whose approval was revoked is gone on the next load.
-// Type and area are asked from the server; the budget band and "Saved" filter the loaded list.
+// Type and area are asked from the server; the price range and "Saved" filter the loaded list,
+// live while a slider handle moves (the address bar catches up once it stops).
 export default function VendorsPage() {
   const { user } = useAuth()
   const [params, setParams] = useSearchParams()
   const category = params.get('category') || ''
   const area = params.get('area') || ''
-  const budget = isBudgetBand(params.get('budget')) ? params.get('budget') : ''
+  const urlRange = priceRangeFromParams(params)
+  // The range while a handle is being dragged; null once the address bar has it.
+  const [draft, setDraft] = useState(null)
+  const range = draft || urlRange
   const savedOnly = params.get('saved') === '1'
   const [areaText, setAreaText] = useState(area)
   const [areaError, setAreaError] = useState('')
@@ -47,11 +52,24 @@ export default function VendorsPage() {
     return () => { active = false }
   }, [query, key])
 
-  // Changes some filters and keeps the others in the address bar.
-  function setFilters(changes) {
-    const next = { category, area, budget, saved: savedOnly ? '1' : '', ...changes }
-    setParams(Object.fromEntries(Object.entries(next).filter(([, value]) => value)))
+  // Changes some filters and keeps the others in the address bar. An old ?budget= band becomes
+  // ?min=&max= the first time anything changes.
+  function setFilters(changes, options) {
+    const next = { category, area, ...priceRangeParams(urlRange), saved: savedOnly ? '1' : '', ...changes }
+    setParams(Object.fromEntries(Object.entries(next).filter(([, value]) => value)), options)
   }
+
+  // Dragging updates the list at once; the address bar follows a moment after the handle stops,
+  // replacing the entry, so Back doesn't step through every position.
+  useEffect(() => {
+    if (!draft) return undefined
+    const timer = setTimeout(() => {
+      const next = { category, area, ...priceRangeParams(draft), saved: savedOnly ? '1' : '' }
+      setParams(Object.fromEntries(Object.entries(next).filter(([, value]) => value)), { replace: true })
+      setDraft(null)
+    }, 350)
+    return () => clearTimeout(timer)
+  }, [draft, category, area, savedOnly, setParams])
 
   function searchArea(event) {
     event.preventDefault()
@@ -68,13 +86,14 @@ export default function VendorsPage() {
   function clear() {
     setAreaText('')
     setAreaError('')
+    setDraft(null)
     setParams({})
   }
 
   const loading = result.key !== key
-  const filtered = Boolean(category || area || budget || savedOnly)
+  const filtered = Boolean(category || area || !isWholeRange(range) || savedOnly)
   const shown = (result.vendors || [])
-    .filter((vendor) => !budget || inBudgetBand(vendor.lowestEstimate, budget))
+    .filter((vendor) => inPriceRange(vendor.lowestEstimate, range))
     .filter((vendor) => !savedOnly || saved.includes(vendor._id))
 
   return (
@@ -113,15 +132,9 @@ export default function VendorsPage() {
           </button>
         </form>
 
+        <PriceSlider value={range} onChange={setDraft} prices={(result.vendors || []).map((vendor) => vendor.lowestEstimate)} />
+
         <div className="flex flex-wrap items-center gap-2">
-          <span id="budget-label" className="mr-1 text-sm font-medium text-gray-700">Starting price</span>
-          <div role="group" aria-labelledby="budget-label" className="flex flex-wrap gap-2">
-            {BUDGET_BANDS.map((band) => (
-              <button key={band.value} type="button" aria-pressed={budget === band.value} onClick={() => setFilters({ budget: budget === band.value ? '' : band.value })} className={chipClass(budget === band.value)}>
-                {band.label}
-              </button>
-            ))}
-          </div>
           <button type="button" aria-pressed={savedOnly} onClick={() => setFilters({ saved: savedOnly ? '' : '1' })} className={`${chipClass(savedOnly)} sm:ml-auto`}>
             Saved ({saved.length})
           </button>
@@ -160,7 +173,7 @@ export default function VendorsPage() {
         )}
         {!loading && result.vendors && shown.length > 0 && (
           <>
-            <p className="mb-3 text-sm text-gray-600">{shown.length} {shown.length === 1 ? 'vendor' : 'vendors'}</p>
+            <p className="mb-3 text-sm text-gray-600"><span className="font-display text-base text-ink"><AnimatedNumber value={shown.length} duration={450} /></span> {shown.length === 1 ? 'vendor' : 'vendors'}</p>
             <ul className="stagger grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {shown.map((vendor) => (
                 <VendorCard

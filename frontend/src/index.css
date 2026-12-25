@@ -587,3 +587,41 @@ html[lang="bn"] body { line-height: 1.6; }
 @keyframes valance-up { to { translate: 0 -100%; } }
 @keyframes lid-pop { to { translate: 0 -120%; rotate: -24deg; opacity: 0; } }
 @keyframes gift-shrink { to { scale: 0.3; opacity: 0; } }
+
+/* ---------- live controls: the price slider (/vendors), the progress ring (event page) ---------- */
+.price-bar { background: rgb(58 20 78 / 0.14); transition: background-color 200ms, height 400ms ease-out; }
+.price-bar[data-in="true"] { background: var(--color-marigold); }
+
+.range-dual { position: relative; height: 2rem; margin-top: 0.25rem; }
+.range-track { position: absolute; left: 0; right: 0; top: 50%; height: 6px; translate: 0 -50%; border-radius: 9999px; background: rgb(58 20 78 / 0.15); }
+.range-fill { position: absolute; top: 0; bottom: 0; border-radius: 9999px; background: var(--color-brand-500); transition: left 120ms, right 120ms; }
+/* Two inputs on one track: only the round handles take the pointer, so either can be grabbed. */
+.range-dual input[type="range"] {
+  position: absolute; inset: 0; width: 100%; height: 100%; margin: 0;
+  appearance: none; -webkit-appearance: none; background: transparent; pointer-events: none;
+}
+.range-dual input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; pointer-events: auto; cursor: grab;
+  width: 24px; height: 24px; border-radius: 9999px; border: 2px solid var(--color-ink);
+  background: var(--color-paper); box-shadow: 2px 2px 0 var(--color-ink); transition: scale 150ms, background-color 150ms;
+}
+.range-dual input[type="range"]::-moz-range-thumb {
+  pointer-events: auto; cursor: grab;
+  width: 20px; height: 20px; border-radius: 9999px; border: 2px solid var(--color-ink);
+  background: var(--color-paper); box-shadow: 2px 2px 0 var(--color-ink); transition: scale 150ms, background-color 150ms;
+}
+.range-dual input[type="range"]:active::-webkit-slider-thumb { cursor: grabbing; scale: 1.15; background: var(--color-marigold); }
+.range-dual input[type="range"]:active::-moz-range-thumb { cursor: grabbing; scale: 1.15; background: var(--color-marigold); }
+.range-dual input[type="range"]:focus-visible { outline: none; }
+.range-dual input[type="range"]:focus-visible::-webkit-slider-thumb { outline: 3px solid var(--color-brand-500); outline-offset: 2px; }
+.range-dual input[type="range"]:focus-visible::-moz-range-thumb { outline: 3px solid var(--color-brand-500); outline-offset: 2px; }
+
+/* A small round button that presses down under the finger. */
+.press { box-shadow: 2px 2px 0 var(--color-ink); transition: translate 80ms, box-shadow 80ms; }
+.press:active { translate: 2px 2px; box-shadow: 0 0 0 var(--color-ink); }
+
+.progress-ring-fill { transition: stroke-dashoffset 1100ms cubic-bezier(0.3, 1, 0.5, 1), stroke 300ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .price-bar, .range-fill, .progress-ring-fill, .press { transition: none; }
+}

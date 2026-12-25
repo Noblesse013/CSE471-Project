@@ -15,7 +15,7 @@ import { EVENT_PHOTOS } from '../lib/photos.js'
 import InvitationPanel from '../components/InvitationPanel.jsx'
 import { DietarySummaryCard, MenuDiets } from '../components/DietarySection.jsx'
 import MenuBudget from '../components/MenuBudget.jsx'
-import { AnimatedNumber, PageLoading } from '../components/Motion.jsx'
+import { AnimatedNumber, Countdown, PageLoading } from '../components/Motion.jsx'
 import { Notice } from '../components/Dashboard.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
@@ -140,6 +140,13 @@ export default function EventDetailsPage() {
               <li className="chip bg-paper py-1 text-sm">{event.guestCount} guests</li>
               {stamp.text && <li className="chip bg-marigold py-1 text-sm md:hidden">{stamp.text}</li>}
             </ul>
+            {/* Ticks down to the day; gone once it has started, or if the event is cancelled. */}
+            {!['cancelled', 'completed'].includes(event.status) && new Date(event.eventDate).getTime() > now && (
+              <div className="mt-4">
+                <p className="mb-1.5 text-xs font-extrabold tracking-wider text-ink/70 uppercase">Time to go</p>
+                <Countdown to={event.eventDate} />
+              </div>
+            )}
           </div>
           <div aria-hidden="true" className="relative hidden h-44 md:block">
             <Polaroid

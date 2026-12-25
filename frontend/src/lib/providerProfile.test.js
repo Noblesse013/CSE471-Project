@@ -48,3 +48,17 @@ test('similar vendors are others of the same type, at most three', () => {
   assert.deepEqual(similarVendors(list, venue).map((v) => v._id), ['v2', 'v3', 'v4'])
   assert.deepEqual(similarVendors(null, venue), [])
 })
+
+test('package prices for a guest count match the server: per guest × guests, flat as is, 20% deposit', async () => {
+  const { packageQuote } = await import('./providerProfile.js')
+  const provider = { capacity: { minGuests: 50, maxGuests: 800 }, glance: { depositPercent: 20 } }
+  const perGuest = { pricingType: 'per_guest', price: 1450, minGuests: 300, maxGuests: 700 }
+  assert.deepEqual(packageQuote(perGuest, provider, '300'), { fits: true, total: 435000, deposit: 87000 })
+  assert.deepEqual(packageQuote(perGuest, provider, 299), { fits: false, min: 300, max: 700 })
+  const flat = { pricingType: 'flat', price: 85000, minGuests: 150 }
+  assert.deepEqual(packageQuote(flat, provider, 500), { fits: true, total: 85000, deposit: 17000 })
+  assert.equal(packageQuote(flat, provider, 900).fits, false, "the vendor's own maximum applies when the package has none")
+  assert.equal(packageQuote(flat, provider, ''), null)
+  assert.equal(packageQuote(flat, provider, '2.5'), null)
+  assert.equal(packageQuote({ ...perGuest, price: 333 }, provider, 301).deposit, Math.round(333 * 301 * 0.2))
+})
