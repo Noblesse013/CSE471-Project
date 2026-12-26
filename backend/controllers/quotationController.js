@@ -22,7 +22,7 @@ const { LOCKED_STATUSES } = Event;
 const LIST_LIMIT = 200;
 const POPULATE = [
   { path: "event", select: "title eventDate" },
-  { path: "provider", select: "name category" },
+  { path: "provider", select: "name category slug" },
   { path: "host", select: "name" },
   { path: "history.actor", select: "name" }
 ];

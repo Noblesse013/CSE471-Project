@@ -9,7 +9,7 @@ import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
 import { BOOKING_STATUS_STYLES, canPayDeposit, depositText } from '../lib/bookings.js'
 import { formatDhaka, formatTaka } from '../lib/events.js'
-import { CATEGORY_LABELS, SHIFT_LABELS } from '../lib/providers.js'
+import { CATEGORY_LABELS, SHIFT_LABELS, vendorPath } from '../lib/providers.js'
 
 // UI STYLE: every colour, font and spacing of the booking details page.
 const STYLES = {
@@ -43,6 +43,29 @@ const STYLES = {
 
 // /bookings/:id (host or vendor; admins read only): one booking's details, its buttons and the
 // full history timeline. The server answers 404 for someone else's booking.
+// The booking's reference (BK-2026-7F3K9Q), the code hosts and vendors read out or paste when they
+// talk about a booking, with a copy button. It also opens the booking: /bookings/BK-2026-7F3K9Q.
+function BookingReference({ reference }) {
+  const [copied, setCopied] = useState(false)
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(reference)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      setCopied(false)
+    }
+  }
+  return (
+    <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-gray-700">
+      <span>Booking reference</span>
+      <span className="rounded-md border-2 border-ink bg-white px-2 py-0.5 font-mono font-bold tracking-wider text-ink">{reference}</span>
+      <button type="button" onClick={copy} className="link text-xs">{copied ? 'Copied' : 'Copy'}</button>
+      <span aria-live="polite" className="sr-only">{copied ? 'Copied' : ''}</span>
+    </p>
+  )
+}
+
 export default function BookingDetailsPage() {
   const { id } = useParams()
   const { user } = useAuth()
@@ -85,8 +108,11 @@ export default function BookingDetailsPage() {
         <>
           <div className={STYLES.header}>
             <div>
-              <h1 className={STYLES.title}>{booking.provider.name}</h1>
+              <h1 className={STYLES.title}>
+                <Link to={vendorPath(booking.provider)} className="hover:underline">{booking.provider.name}</Link>
+              </h1>
               <p className={STYLES.sub}>{CATEGORY_LABELS[booking.category] || booking.category} for {booking.event.title}</p>
+              {booking.reference && <BookingReference reference={booking.reference} />}
             </div>
             <StatusBadge status={booking.status} styles={BOOKING_STATUS_STYLES} />
           </div>

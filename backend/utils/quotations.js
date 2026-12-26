@@ -89,7 +89,7 @@ function toView(quotation) {
   const q = quotation.toObject ? quotation.toObject() : quotation;
   const event = q.event && q.event.title ? { id: String(q.event._id), title: q.event.title, eventDate: q.event.eventDate } : { id: String(idOf(q.event)) };
   const provider = q.provider && q.provider.name
-    ? { id: String(q.provider._id), name: q.provider.name, category: q.provider.category }
+    ? { id: String(q.provider._id), name: q.provider.name, category: q.provider.category, slug: q.provider.slug || null }
     : { id: String(idOf(q.provider)) };
   return {
     id: String(q._id),

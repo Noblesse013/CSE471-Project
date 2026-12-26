@@ -185,9 +185,13 @@ confirmation, a decline and a vendor's cancellation. A failed notification never
 
 ### What the booking looks like
 
+`reference` is the booking's readable code, `BK-<year>-<6 characters>` (no 0/O, 1/I/L or 5/S), set when the
+booking is made and never changed. Every `/api/bookings/:id` route takes it as well as the id, in any case
+(`GET /api/bookings/BK-2026-7F3K9Q`), with the same access rules. `provider.slug` is the vendor's profile address.
+
 ```json
 {
-  "id": "...", "status": "confirmed", "date": "2026-12-20", "shift": "evening", "guestCount": 200, "price": 85000,
+  "id": "...", "reference": "BK-2026-7F3K9Q", "status": "confirmed", "date": "2026-12-20", "shift": "evening", "guestCount": 200, "price": 85000,
   "event": { "id": "...", "title": "Rafi Wedding" }, "provider": { "id": "...", "name": "Grand Hall", "category": "venue" },
   "quotation": "...", "quotationVersion": 2, "package": null,
   "confirmedAt": "...", "completedAt": null, "cancellation": null, "history": [ ... ]

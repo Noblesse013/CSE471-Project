@@ -6,7 +6,7 @@ import SelectField from '../components/SelectField.jsx'
 import { api } from '../lib/api.js'
 import { todayInDhaka } from '../lib/availability.js'
 import { LOCKED_STATUSES, formatDhaka } from '../lib/events.js'
-import { SHIFT_LABELS, packagePriceLabel } from '../lib/providers.js'
+import { SHIFT_LABELS, packagePriceLabel, vendorPath } from '../lib/providers.js'
 import { MAX_NOTE, checkRequestForm } from '../lib/quotations.js'
 
 // UI STYLE: every colour, font and spacing of the "Request a quotation" page.
@@ -102,7 +102,7 @@ export default function RequestQuotationPage() {
     }
   }
 
-  const back = <Link to={providerId ? `/providers/${providerId}` : '/vendors'} className={STYLES.back}>← Back to the vendor</Link>
+  const back = <Link to={providerId ? vendorPath({ _id: providerId }) : '/vendors'} className={STYLES.back}>← Back to the vendor</Link>
   if (loadError) return <main className={STYLES.page}>{back}<div className={STYLES.errorWrap}><LoadError error={loadError} what="this vendor" /></div></main>
   if (!provider || !events) return <main className={STYLES.loading}>Loading…</main>
 

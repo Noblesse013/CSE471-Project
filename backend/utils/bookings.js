@@ -93,10 +93,11 @@ function toView(booking) {
   const b = booking.toObject ? booking.toObject() : booking;
   const event = b.event && b.event.title ? { id: String(b.event._id), title: b.event.title, eventDate: b.event.eventDate } : { id: String(idOf(b.event)) };
   const provider = b.provider && b.provider.name
-    ? { id: String(b.provider._id), name: b.provider.name, category: b.provider.category }
+    ? { id: String(b.provider._id), name: b.provider.name, category: b.provider.category, slug: b.provider.slug || null }
     : { id: String(idOf(b.provider)) };
   return {
     id: String(b._id),
+    reference: b.reference || null,
     host: personView(b.host),
     event,
     provider,

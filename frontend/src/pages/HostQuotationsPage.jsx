@@ -5,7 +5,7 @@ import QuotationHistory from '../components/QuotationHistory.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
 import { formatDhaka } from '../lib/events.js'
-import { CATEGORY_LABELS, PROVIDER_CATEGORIES, SHIFT_LABELS } from '../lib/providers.js'
+import { CATEGORY_LABELS, PROVIDER_CATEGORIES, SHIFT_LABELS, vendorPath } from '../lib/providers.js'
 import { MAX_NOTE, QUOTATION_STATUS_STYLES, cheapestOpenId, hostActions, priceText, sortByPrice } from '../lib/quotations.js'
 
 // UI STYLE: every colour, font and spacing of the host's quotation comparison page.
@@ -216,7 +216,7 @@ function QuotationCard({ quotation, cheapest, onChange }) {
     <li className={cheapest ? STYLES.cheapestCard : STYLES.card}>
       <div className={STYLES.cardHeader}>
         <div>
-          <Link to={`/providers/${quotation.provider.id}`} className={STYLES.providerName}>{quotation.provider.name}</Link>
+          <Link to={vendorPath(quotation.provider)} className={STYLES.providerName}>{quotation.provider.name}</Link>
           <p className={STYLES.muted}>{CATEGORY_LABELS[quotation.category] || quotation.category} · {quotation.event.title}</p>
         </div>
         <div className={STYLES.badges}>

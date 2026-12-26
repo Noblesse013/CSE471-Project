@@ -308,6 +308,7 @@ async function matchProviders({ categories: uniqueCategories, shift, date, guest
 
     byCategory[category].push({
       _id: provider._id,
+      slug: provider.slug || null,
       name: provider.name,
       category: provider.category,
       description: provider.description,

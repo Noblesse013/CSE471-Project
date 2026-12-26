@@ -293,6 +293,8 @@ async function seedMoreVendors({ reset = false, now = new Date(), log = console.
   for (const [name, c] of Object.entries(summary)) {
     log(`  ${name}: ${c.inserted} inserted, ${c.reset} reset, ${c.skipped} already present (left unchanged), ${c.blocked} blocked`);
   }
+  // The writes above go around save(), so the profile addresses (/vendors/<slug>) are set here.
+  log(`  profile addresses: ${await Provider.assignMissingSlugs()} set`);
   return summary;
 }
 

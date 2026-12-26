@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const { SHIFT_NAMES, HOSTING_CATEGORIES, MAX_PACKAGE_PRICE } = require("./Provider");
+const { bookingReference } = require("../utils/slugs");
 
 // A host books a provider for one event, day and shift (#101, Module 3). Made from an approved
 // quotation (the price is that version's price) or straight from one of the provider's packages
@@ -40,6 +41,9 @@ const historySchema = new mongoose.Schema(
 
 const bookingSchema = new mongoose.Schema(
   {
+    // What people read out and type: BK-<year>-<6 letters> (utils/slugs.js). Set by the server
+    // when the booking is made and never changed. The _id stays the booking's real id.
+    reference: { type: String, default: undefined },
     host: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
     provider: { type: mongoose.Schema.Types.ObjectId, ref: "Provider", required: true, index: true },
     event: { type: mongoose.Schema.Types.ObjectId, ref: "Event", required: true },
@@ -96,6 +100,28 @@ bookingSchema.index({ provider: 1, date: 1, shift: 1 }, { unique: true, partialF
 // One payment records at most one deposit.
 bookingSchema.index({ "deposit.tranId": 1 }, { unique: true, partialFilterExpression: { "deposit.tranId": { $type: "string" } } });
 bookingSchema.index({ quotation: 1 }, { unique: true, partialFilterExpression: { active: true, quotation: { $type: "objectId" } } });
+bookingSchema.index({ reference: 1 }, { unique: true, partialFilterExpression: { reference: { $type: "string" } } });
+
+bookingSchema.pre("validate", function assignReference() {
+  if (!this.reference) this.reference = bookingReference(this.createdAt || new Date());
+});
+
+// Gives every booking without a reference one (records written around save(): seeds, older
+// data). Returns how many it set. A clash with another reference just draws again.
+bookingSchema.statics.assignMissingReferences = async function assignMissingReferences() {
+  const missing = await this.find({ $or: [{ reference: { $exists: false } }, { reference: null }] }).select("createdAt").lean();
+  for (const booking of missing) {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        await this.updateOne({ _id: booking._id }, { $set: { reference: bookingReference(booking.createdAt || new Date()) } }, { timestamps: false });
+        break;
+      } catch (error) {
+        if (!(error && error.code === 11000) || attempt >= 4) throw error;
+      }
+    }
+  }
+  return missing.length;
+};
 
 // Does a booking of a provider in this category hold its day and shift?
 const holdsSlotFor = (category) => HOSTING_CATEGORIES.includes(category);

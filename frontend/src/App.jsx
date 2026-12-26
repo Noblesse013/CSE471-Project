@@ -108,6 +108,9 @@ export default function App() {
             <Route path="/vendors" element={<VendorsPage />} />
             {/* Provider search for an event (#98): hosts only. */}
             <Route path="/vendors/search" element={<HostOnly><ProviderSearchPage /></HostOnly>} />
+            {/* A vendor's profile: /vendors/<slug>. /providers/<id> is the older address; it still
+                opens and moves to the readable one. */}
+            <Route path="/vendors/:id" element={<ProviderProfilePage />} />
             <Route path="/providers/:id" element={<ProviderProfilePage />} />
             {/* Packages (#17): vendors manage their own. */}
             <Route path="/vendor/packages" element={<VendorOnly><MyPackagesPage /></VendorOnly>} />

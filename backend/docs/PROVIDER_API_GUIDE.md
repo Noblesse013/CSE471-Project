@@ -95,6 +95,21 @@ Dates for availability are calendar days as text: `"YYYY-MM-DD"`. Shift times ar
 
 ### Profiles
 
+#### Readable addresses (slugs)
+Every profile has a `slug`, made by the server from its name and city: `shapla-convention-hall-dhaka`.
+It is the profile's public address on the site, `/vendors/<slug>`. Rules (`utils/slugs.js`):
+- lowercase a–z, 0–9 and hyphens, at most 60 characters; `&` becomes `and`; the city is added unless the name already has it;
+- a name with no a–z letters (all Bangla) gets `vendor-<last 6 of the id>`; words the site uses (`search`, `new`…) get `-vendor`;
+- a clash gets `-2`, `-3`…; a slug another profile used before is never handed out;
+- a rename gives a new slug, and the old one is kept in `previousSlugs`, so links already shared still open;
+- it is never read from the request body.
+
+**Every `/api/providers/:id` route takes the slug (now or from before a rename) as well as the id**, in any case.
+An unknown slug is `404 PROVIDER_NOT_FOUND`; something that is neither an id nor a slug is `400 INVALID_ID`.
+The `_id` never changes, and bookings, packages, quotations and payments keep pointing at it.
+
+Older records: `node scripts/assignReadableIds.js` (or `--dry-run`) fills in missing slugs and booking references once; the seed scripts do it themselves.
+
 #### `POST /api/providers` – create a provider (logged-in vendor without a profile)
 ```json
 {

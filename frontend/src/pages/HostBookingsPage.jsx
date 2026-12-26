@@ -5,7 +5,7 @@ import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
 import { BOOKING_FILTER_OPTIONS, BOOKING_STATUS_STYLES } from '../lib/bookings.js'
 import { formatTaka } from '../lib/events.js'
-import { CATEGORY_LABELS, SHIFT_LABELS } from '../lib/providers.js'
+import { CATEGORY_LABELS, SHIFT_LABELS, bookingPath } from '../lib/providers.js'
 
 // UI STYLE: every colour, font and spacing of the host's bookings list.
 const STYLES = {
@@ -77,11 +77,12 @@ export default function HostBookingsPage() {
         <ul className={STYLES.list}>
           {rows.map((booking) => (
             <li key={booking.id}>
-              <Link to={`/bookings/${booking.id}`} className={STYLES.card}>
+              <Link to={bookingPath(booking)} className={STYLES.card}>
                 <div className={STYLES.cardHeader}>
                   <div>
                     <p className={STYLES.cardTitle}>{booking.provider.name} · {booking.event.title}</p>
                     <p className={STYLES.details}>
+                      {booking.reference && <span className="font-mono">{booking.reference} · </span>}
                       {CATEGORY_LABELS[booking.category] || booking.category} · {booking.date} · {SHIFT_LABELS[booking.shift]} · {booking.guestCount} guests
                     </p>
                   </div>

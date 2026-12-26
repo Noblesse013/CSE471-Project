@@ -292,7 +292,9 @@ describe("profiles", () => {
     assert.equal(ok.status, 200);
     assert.equal(ok.body.data.name, "Grand Hall");
     assert.equal(ok.body.data.unreadNotifications, 1);
-    assert.equal((await api("GET", "/api/providers/abc")).status, 400);
+    assert.equal((await api("GET", "/api/providers/abc%20def!")).status, 400);
+    // "abc" could be a profile's slug (/vendors/<slug>), so an unknown one is "not found".
+    assert.equal((await api("GET", "/api/providers/abc")).status, 404);
     const missing = await api("GET", `/api/providers/${MISSING_ID}`);
     assert.equal(missing.status, 404);
     assert.equal(missing.body.error.code, "PROVIDER_NOT_FOUND");
