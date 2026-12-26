@@ -9,6 +9,7 @@ const deliveryRoutes = require("./deliveryRoutes");
 const providerRoutes = require("./providerRoutes");
 const eventRoutes = require("./eventRoutes");
 const authRoutes = require("./authRoutes");
+const accountRoutes = require("./accountRoutes");
 const foodListingRoutes = require("./foodListingRoutes");
 const verificationRoutes = require("./verificationRoutes");
 const foodRequestRoutes = require("./foodRequestRoutes");
@@ -34,6 +35,7 @@ const { asyncHandler } = require("../../utils/apiResponse");
 const router = express.Router();
 
 router.use("/auth", authRoutes);
+router.use("/account", accountRoutes); // the logged-in person's own profile
 router.use(pickupCoordinationRoutes);
 router.use(foodOutcomeRoutes); // /pickups/:id/outcome: what happened to delivered food (#99)
 router.use(foodHistoryRoutes); // /food-history: scoped donation and waste history (#99)

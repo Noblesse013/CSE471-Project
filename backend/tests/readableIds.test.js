@@ -225,13 +225,13 @@ describe("filling in older records (scripts/assignReadableIds.js)", () => {
     await Booking.collection.insertOne({ _id: bookingId, host: users.host._id, provider: owner._id, event: owner._id, category: "venue", date: DAY, shift: "evening", guestCount: 10, price: 1000, status: "pending", createdAt: new Date("2025-03-01") });
 
     const quiet = () => {};
-    assert.deepEqual(await assignReadableIds({ dryRun: true, log: quiet }), { providers: 2, bookings: 1 });
+    assert.deepEqual(await assignReadableIds({ dryRun: true, log: quiet }), { providers: 2, bookings: 1, accounts: 0 });
     const first = await assignReadableIds({ log: quiet });
     assert.equal(first.providers, 2);
     assert.ok(first.bookings >= 1);
     assert.equal((await Provider.findById(older)).slug, "twin-hall-sylhet");
     assert.equal((await Provider.findById(newer)).slug, "twin-hall-sylhet-2");
     assert.match((await Booking.findById(bookingId)).reference, /^BK-2025-[2-9A-Z]{6}$/);
-    assert.deepEqual(await assignReadableIds({ log: quiet }), { providers: 0, bookings: 0 });
+    assert.deepEqual(await assignReadableIds({ log: quiet }), { providers: 0, bookings: 0, accounts: 0 });
   });
 });
