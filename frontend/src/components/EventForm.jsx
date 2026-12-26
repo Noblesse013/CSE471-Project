@@ -6,7 +6,7 @@ import {
 } from '../lib/events.js'
 import DietaryTagPicker from './DietaryTagPicker.jsx'
 import ThemePicker from './ThemePicker.jsx'
-import { eventTheme } from '../lib/eventThemes.js'
+import { eventTheme, suggestedTheme } from '../lib/eventThemes.js'
 import FormField from './FormField.jsx'
 import SelectField from './SelectField.jsx'
 
@@ -78,7 +78,12 @@ export default function EventForm({ initialValues, editing = false, submitLabel,
   const initial = editing ? initialValues : null
 
   const set = (name, value) => {
-    setValues((current) => ({ ...current, [name]: value }))
+    // Choosing another type of event brings back the theme that suits it ('' = automatic).
+    setValues((current) => ({
+      ...current,
+      [name]: value,
+      ...(name === 'eventType' && value !== current.eventType ? { theme: '' } : {}),
+    }))
     setErrors((current) => ({ ...current, [name]: undefined }))
   }
   const update = (event) => set(event.target.name, event.target.value)
@@ -212,11 +217,19 @@ export default function EventForm({ initialValues, editing = false, submitLabel,
           <ThemePicker
             legend="Theme"
             value={eventTheme(values).value}
-            eventType={values.eventType}
+            suggested={suggestedTheme(values)}
             onChange={(theme) => set('theme', theme)}
           />
           <p className="mt-2 text-xs text-gray-600">
-            {errors.theme || 'The colours and decorations of this event\'s pages. You can change it any time on the event page.'}
+            {errors.theme || (values.theme
+              ? 'You picked this theme, so it stays when you change the type or title.'
+              : 'Picked automatically from the type of event and the title, and it changes with them. Pick one to keep it.')}
+            {!errors.theme && values.theme && (
+              <>
+                {' '}
+                <button type="button" onClick={() => set('theme', '')} className="link">Match my event again</button>
+              </>
+            )}
           </p>
         </div>
 

@@ -14,7 +14,7 @@ import { Polaroid } from '../components/Photo.jsx'
 import { EVENT_PHOTOS } from '../lib/photos.js'
 import ThemeDecor from '../components/ThemeDecor.jsx'
 import ThemePicker from '../components/ThemePicker.jsx'
-import { eventTheme, eventThemeStyle } from '../lib/eventThemes.js'
+import { eventTheme, eventThemeStyle, suggestedTheme } from '../lib/eventThemes.js'
 import InvitationPanel from '../components/InvitationPanel.jsx'
 import { DietarySummaryCard, MenuDiets } from '../components/DietarySection.jsx'
 import MenuBudget from '../components/MenuBudget.jsx'
@@ -223,8 +223,19 @@ export default function EventDetailsPage() {
             <button type="button" onClick={() => setThemeOpen(false)} className="link text-sm">Done</button>
           </div>
           <p className="mt-1 text-sm text-gray-600">Changes this event's colours and decorations right away. Guests' invitation designs stay as they are.</p>
+          <p className="mt-1 text-sm text-gray-600">
+            {event.theme
+              ? 'You picked this theme.'
+              : 'Matched to this event automatically, from its type and title.'}
+            {event.theme && (
+              <>
+                {' '}
+                <button type="button" onClick={() => changeTheme(null)} className="link">Match the event automatically</button>
+              </>
+            )}
+          </p>
           <div className="mt-4">
-            <ThemePicker legend="Theme" value={theme.value} eventType={event.eventType} onChange={changeTheme} />
+            <ThemePicker legend="Theme" value={theme.value} suggested={suggestedTheme(event)} onChange={changeTheme} />
           </div>
         </section>
       )}

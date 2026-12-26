@@ -1,5 +1,5 @@
-// How an event's pages look. The host picks one (event.theme); until they do, the event gets the
-// theme that suits its type. Must list the same keys as EVENT_THEMES in backend/models/Event.js.
+// How an event's pages look. The host can pick one (event.theme); until they do (null), the
+// theme follows the event: a word in its title ("Gaye Holud", "Iftar Mahfil") or else its type. Must list the same keys as EVENT_THEMES in backend/models/Event.js.
 //
 //   type    the strong colour: the title's shadow, a ticket's stub, the ring, underlines
 //   soft    the light colour behind ink text: the banner, the date block
@@ -36,9 +36,32 @@ export const DEFAULT_THEME_BY_TYPE = {
 }
 export const defaultThemeFor = (eventType) => DEFAULT_THEME_BY_TYPE[eventType] || 'festival'
 
-// The theme to show for an event (or for { theme, eventType } while a form is being filled in).
+// Words in a title that name an occasion, in English, in Banglish and in Bangla. The first match
+// wins, so the narrower occasions come before "wedding" ("Rafi's Gaye Holud wedding" → holud).
+export const THEME_WORDS = [
+  ['holud', /holud|haldi|হলুদ/i],
+  ['mehendi', /mehe?ndi|henna|মেহেদি|মেহেন্দি/i],
+  ['walima', /walima|valima|bou ?bhat|বৌভাত|ওয়ালিমা|অলিমা/i],
+  ['aqiqah', /aqi+qa|aqeeqa|akika|আকিকা/i],
+  ['iftar', /iftar|ifter|ramadan|ramzan|ইফতার|রমজান/i],
+  ['eid', /\beid\b|ঈদ/i],
+  ['boishakh', /boishakh|baishakh|pohela|noboborsho|বৈশাখ|নববর্ষ/i],
+  ['birthday', /birthday|\bb'?day\b|জন্মদিন/i],
+  ['wedding', /wedding|\bbiy[ea]\b|\bshadi\b|বিয়ে|বিয়ে|বিবাহ/i],
+  ['office', /office|corporate|conference|seminar|\bagm\b|annual general|অফিস/i],
+  ['festival', /festival|pitha|\bmela\b|উৎসব|মেলা|পিঠা/i],
+]
+
+// The theme that suits an event (or a form being filled in): its title first, then its type.
+export function suggestedTheme(event) {
+  const title = (event && event.title) || ''
+  const match = THEME_WORDS.find(([, words]) => words.test(title))
+  return match ? match[0] : defaultThemeFor(event && event.eventType)
+}
+
+// The theme to show for an event (or for { theme, title, eventType } while a form is filled in).
 export function eventTheme(event) {
-  const chosen = event && isEventTheme(event.theme) ? event.theme : defaultThemeFor(event && event.eventType)
+  const chosen = event && isEventTheme(event.theme) ? event.theme : suggestedTheme(event)
   return BY_VALUE[chosen]
 }
 

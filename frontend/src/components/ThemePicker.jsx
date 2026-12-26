@@ -1,13 +1,12 @@
 import { TypeSticker } from './Stickers.jsx'
-import { EVENT_THEMES, defaultThemeFor } from '../lib/eventThemes.js'
+import { EVENT_THEMES } from '../lib/eventThemes.js'
 
 // A row of small banner previews, one per theme (lib/eventThemes.js). They are radio buttons, so
-// arrow keys move between them. `value` is the theme shown now; the one that suits `eventType`
-// is marked "Suggested".
+// arrow keys move between them. `value` is the theme shown now; `suggested` (suggestedTheme in
+// lib/eventThemes.js) is marked "Suggested".
 //
-//   <ThemePicker value="holud" eventType="wedding" onChange={(theme) => …} />
-export default function ThemePicker({ value, eventType, onChange, disabled = false, name = 'theme', legend = 'Theme' }) {
-  const suggested = eventType ? defaultThemeFor(eventType) : null
+//   <ThemePicker value="holud" suggested="wedding" onChange={(theme) => …} />
+export default function ThemePicker({ value, suggested = null, onChange, disabled = false, name = 'theme', legend = 'Theme' }) {
   return (
     <fieldset disabled={disabled}>
       <legend className="text-sm font-semibold text-ink">{legend}</legend>
