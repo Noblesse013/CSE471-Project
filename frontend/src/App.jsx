@@ -48,6 +48,7 @@ import CollectorSetupPage from './pages/CollectorSetupPage.jsx'
 import CoordinatorProofPage from './pages/CoordinatorProofPage.jsx'
 import VendorAvailabilityPage from './pages/VendorAvailabilityPage.jsx'
 import TelegramSettingsPage from './pages/TelegramSettingsPage.jsx'
+import ProfilePage from './pages/ProfilePage.jsx'
 import PickupDashboardPage from './pages/PickupDashboardPage.jsx'
 import PickupTrackingPage from './pages/PickupTrackingPage.jsx'
 import PaymentResultPage from './pages/PaymentResultPage.jsx'
@@ -142,6 +143,7 @@ export default function App() {
             <Route path="/history/:pickupId" element={<HistoryOnly><FoodOutcomePage /></HistoryOnly>} />
             <Route path="/donor/history" element={<Navigate to="/history" replace />} />
             <Route path="/donor/impact" element={<RoleOnly role="donor"><DonorImpactPage /></RoleOnly>} />
+            <Route path="/profile" element={<RoleOnly><ProfilePage /></RoleOnly>} />
             <Route path="/settings" element={<Navigate to="/settings/telegram" replace />} />
             <Route path="/settings/telegram" element={<RoleOnly><TelegramSettingsPage /></RoleOnly>} />
             <Route path="/pickups" element={<FoodRequesterOnly><PickupDashboardPage /></FoodRequesterOnly>} />

@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { accountIdCode, usernameBase, firstFreeUsername, USERNAME_MAX } = require("../utils/accounts");
 
 // "host" is an Event Host. "admin" accounts are created with scripts/createAdmin.js, never through registration.
 // "collector" accounts are created by an approved coordinator (#82), so they are not public sign-up roles.
@@ -57,8 +58,70 @@ const userSchema = new mongoose.Schema({
     default() {
       return ROLES_NEEDING_VERIFICATION.includes(this.role) ? "pending" : "active";
     }
+  },
+  // The profile (utils/accounts.js). accountId (UT-7F3K9Q) is set once by the server and never
+  // changes; username is unique and the person can change it; both are filled in on the first
+  // save, or by ensureReadableIds() for accounts made before they existed.
+  accountId: { type: String, default: undefined },
+  username: { type: String, trim: true, lowercase: true, maxlength: USERNAME_MAX, default: undefined },
+  phone: { type: String, trim: true, maxlength: 20, default: "" },
+  // The profile photo on Cloudinary. publicId is never sent to the browser.
+  avatar: {
+    url: { type: String, default: null },
+    publicId: { type: String, default: null }
   }
 }, { timestamps: true });
+
+userSchema.index({ accountId: 1 }, { unique: true, partialFilterExpression: { accountId: { $type: "string" } } });
+userSchema.index({ username: 1 }, { unique: true, partialFilterExpression: { username: { $type: "string" } } });
+
+// The first free username that starts from this person's email.
+async function chooseUsername(Model, user) {
+  const base = usernameBase(user.email, user.name);
+  const others = await Model.find({ _id: { $ne: user._id }, username: new RegExp(`^${base.replace(/\./g, "\\.")}\\d*$`) })
+    .select("username")
+    .lean();
+  return firstFreeUsername(base, new Set(others.map((u) => u.username)));
+}
+
+userSchema.pre("validate", async function assignReadableIds() {
+  if (!this.accountId) this.accountId = accountIdCode();
+  if (!this.username) this.username = await chooseUsername(this.constructor, this);
+});
+
+// Gives an account made before profiles existed (or written around save(), like the seeds) its
+// accountId and username, once. Only fills in missing ones, so it is safe to call on every login.
+userSchema.statics.ensureReadableIds = async function ensureReadableIds(user) {
+  if (!user || (user.accountId && user.username)) return user;
+  for (let attempt = 0; ; attempt += 1) {
+    const set = {};
+    if (!user.accountId) set.accountId = accountIdCode();
+    if (!user.username) set.username = await chooseUsername(this, user);
+    try {
+      // Only where still missing, so two requests at once can't give one account two ids.
+      const filter = { _id: user._id, ...(set.accountId ? { accountId: { $exists: false } } : {}), ...(set.username ? { username: { $exists: false } } : {}) };
+      const result = await this.updateOne(filter, { $set: set }, { timestamps: false });
+      if (!result.matchedCount) {
+        const fresh = await this.findById(user._id).select("accountId username").lean();
+        Object.assign(set, { accountId: fresh && fresh.accountId, username: fresh && fresh.username });
+      }
+      if (set.accountId) user.accountId = set.accountId;
+      if (set.username) user.username = set.username;
+      return user;
+    } catch (error) {
+      if (!(error && error.code === 11000) || attempt >= 4) throw error;
+    }
+  }
+};
+
+// Fills in every account still missing them (scripts/assignReadableIds.js). Returns how many.
+userSchema.statics.assignMissingReadableIds = async function assignMissingReadableIds() {
+  const missing = await this.find({ $or: [{ accountId: { $exists: false } }, { username: { $exists: false } }] })
+    .select("email name accountId username")
+    .sort({ createdAt: 1, _id: 1 });
+  for (const user of missing) await this.ensureReadableIds(user);
+  return missing.length;
+};
 
 // The public shape of a user. Use this instead of sending the document itself.
 userSchema.methods.toPublic = function toPublic() {
@@ -69,6 +132,10 @@ userSchema.methods.toPublic = function toPublic() {
     role: this.role,
     coordinatorType: this.coordinatorType,
     status: this.status,
+    accountId: this.accountId || null,
+    username: this.username || null,
+    phone: this.phone || "",
+    avatarUrl: (this.avatar && this.avatar.url) || null,
     createdAt: this.createdAt
   };
 };

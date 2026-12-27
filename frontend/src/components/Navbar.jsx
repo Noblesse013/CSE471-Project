@@ -2,8 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/auth-context.js'
 import { celebrate } from '../lib/confetti.js'
-import { initials, navigationFor } from '../lib/navigation.js'
+import { navigationFor } from '../lib/navigation.js'
 import { ROLE_LABELS } from '../lib/roles.js'
+import Avatar from './Avatar.jsx'
 import LanguageSwitch from './LanguageSwitch.jsx'
 import NotificationBell from './NotificationBell.jsx'
 
@@ -33,7 +34,9 @@ export default function Navbar() {
   const [accountOpen, setAccountOpen] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
   const accountRef = useRef(null)
-  const { main, account } = navigationFor(user)
+  const { main, account: roleLinks } = navigationFor(user)
+  // Everyone's own profile comes first in the account menu.
+  const account = user ? [{ to: '/profile', label: 'My profile' }, ...roleLinks] : roleLinks
 
   // A soft shadow under the bar once the page is scrolled, so it reads as floating above it.
   const [scrolled, setScrolled] = useState(false)
@@ -157,9 +160,7 @@ export default function Navbar() {
                     aria-haspopup="menu"
                     className="flex items-center gap-2 rounded-full py-1 pr-2.5 pl-1 hover:bg-sand"
                   >
-                    <span aria-hidden="true" className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-ink bg-turquoise text-xs font-extrabold text-ink">
-                      {initials(user.name)}
-                    </span>
+                    <Avatar user={user} size="sm" />
                     <span className="hidden text-left leading-tight lg:block">
                       <span className="block text-sm font-medium text-gray-900">{user.name}</span>
                       <span className="block text-xs text-gray-500">{roleLabel}</span>
@@ -169,11 +170,20 @@ export default function Navbar() {
                   </button>
                   {accountOpen && (
                     <div role="menu" className="absolute right-0 mt-2 w-64 overflow-hidden rounded-[14px] border-2 border-ink bg-paper pb-1.5 shadow-raised">
-                      <div className="mb-1.5 border-b-2 border-ink bg-butter px-4 py-3">
-                        <p className="truncate text-sm font-semibold text-gray-900">{user.name}</p>
-                        <p className="truncate text-xs text-gray-500">{user.email || roleLabel}</p>
+                      <div className="mb-1.5 flex items-center gap-3 border-b-2 border-ink bg-butter px-4 py-3">
+                        <Avatar user={user} size="md" />
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-gray-900">{user.name}</p>
+                          {user.username && <p className="truncate text-xs font-semibold text-brand-700">@{user.username}</p>}
+                          <p className="truncate text-xs text-gray-600">
+                            {roleLabel}
+                            {user.accountId && <> · <span className="font-mono">{user.accountId}</span></>}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="px-4">
                         {user.status === 'pending' && (
-                          <span className="mt-2 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">Pending approval</span>
+                          <span className="mb-1.5 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">Pending approval</span>
                         )}
                       </div>
                       {account.map((item) => (
@@ -225,10 +235,12 @@ export default function Navbar() {
         <div id="mobile-menu" className="border-t border-gray-200/70 bg-canvas px-4 py-3 md:hidden">
           {user && (
             <div className="mb-2 flex items-center gap-3 px-3 py-2">
-              <span aria-hidden="true" className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-100 text-sm font-bold text-brand-800">{initials(user.name)}</span>
+              <Avatar user={user} size="md" />
               <span className="leading-tight">
                 <span className="block text-sm font-semibold text-gray-900">{user.name}</span>
-                <span className="block text-xs text-gray-500">{roleLabel}</span>
+                <span className="block text-xs text-gray-500">
+                  {user.username ? `@${user.username} · ${roleLabel}` : roleLabel}
+                </span>
               </span>
             </div>
           )}

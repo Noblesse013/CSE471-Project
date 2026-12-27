@@ -61,6 +61,27 @@ Returns `200 { redirectTo: "/" }`, deletes the session and clears the cookie. It
 
 Returns `200 { user }` for the logged-in user, or `401 AUTH_REQUIRED`.
 
+## The profile (`/api/account`, login needed)
+
+Every user (`toPublic()`, also in login and `/me`) now has:
+
+| Field | What |
+| --- | --- |
+| `accountId` | `UT-` and 6 characters (no 0/O, 1/I/L, 5/S). Set once by the server, never changes. For support. |
+| `username` | Unique, 3–30 of `a-z 0-9 . _`, starting and ending with a letter or number, no `..`/`__`, not reserved (`admin`, `support`, `utshob`…). Starts as the email's name part (`event.host`), numbered if taken (`event.host2`); the person can change it. |
+| `phone` | `""` or `+<digits>`. `01712-345678` is stored as `+8801712345678`; other countries need their `+code`. |
+| `avatarUrl` | The profile photo's link, or `null` (the site shows initials). The storage id is never sent. |
+
+Accounts made before this get `accountId` and `username` on their next login or `/me` (or with `node scripts/assignReadableIds.js`).
+
+| Method and path | What |
+| --- | --- |
+| `PATCH /api/account` `{ name?, username?, phone? }` | Saves them. Any other field (email, role, accountId…) is `400`. A taken username is `409 USERNAME_TAKEN`. |
+| `GET /api/account/username?username=` | `{ username, available, problem }` for the live check while typing. |
+| `POST /api/account/password` `{ currentPassword, newPassword, confirmPassword }` | A wrong current password is `400 WRONG_PASSWORD`; 5 failed tries per account in 15 minutes is `429`. On success every other session ends and this browser gets a new one. |
+| `POST /api/account/photo` (multipart `photo`, JPG/PNG/WebP, 2 MB) | Replaces the photo; the old file is deleted from Cloudinary. |
+| `DELETE /api/account/photo` | Removes it. |
+
 ## Calling it from React
 
 The API only answers browsers from the origins in `CLIENT_URL` (default `http://localhost:5173`, the Vite dev server; comma-separate several).

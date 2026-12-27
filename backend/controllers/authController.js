@@ -46,7 +46,8 @@ function validateRegistration(body) {
   return { name, email, password, role, coordinatorType: role === "coordinator" ? coordinatorType : null };
 }
 
-function sendUser(res, status, user) {
+async function sendUser(res, status, user) {
+  await User.ensureReadableIds(user); // accounts made before profiles existed
   res.status(status).json({ success: true, data: { user: user.toPublic(), redirectTo: DASHBOARDS[user.role] } });
 }
 
@@ -56,16 +57,20 @@ async function register(req, res) {
 
   if (await User.exists({ email })) throw new ApiError(409, "EMAIL_TAKEN", "An account with this email already exists.");
   let user;
-  try {
-    user = await User.create({ name, email, role, coordinatorType, passwordHash: await hashPassword(password) });
+  const passwordHash = await hashPassword(password);
+  // A clash on the new account id or starting username (two sign-ups at once) just tries again.
+  for (let attempt = 0; !user; attempt += 1) try {
+    user = await User.create({ name, email, role, coordinatorType, passwordHash });
   } catch (error) {
+    const key = (error && error.keyPattern) || {};
+    if (error.code === 11000 && (key.accountId || key.username) && attempt < 4) continue;
     // Two sign-ups with the same email at the same moment: the unique index stops the second one.
     if (error.code === 11000) throw new ApiError(409, "EMAIL_TAKEN", "An account with this email already exists.");
     throw error;
   }
 
   await startSession(res, user);
-  sendUser(res, 201, user);
+  await sendUser(res, 201, user);
 }
 
 // POST /api/auth/login  { email, password }
@@ -89,7 +94,7 @@ async function login(req, res) {
   // Replace any session the browser already had.
   await revokeSession(req);
   await startSession(res, user);
-  sendUser(res, 200, user);
+  await sendUser(res, 200, user);
 }
 
 // POST /api/auth/logout
@@ -101,6 +106,7 @@ async function logout(req, res) {
 // GET /api/auth/me
 async function me(req, res) {
   if (!req.user) throw new ApiError(401, "AUTH_REQUIRED", "You are not logged in.");
+  await User.ensureReadableIds(req.user);
   res.json({ success: true, data: { user: req.user.toPublic() } });
 }
 
