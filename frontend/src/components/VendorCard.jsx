@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { formatTaka } from '../lib/events.js'
 import { CATEGORY_LABELS } from '../lib/providers.js'
 import { VENDOR_PHOTOS } from '../lib/photos.js'
+import { ratingText } from '../lib/reviews.js'
 import { Photo } from './Photo.jsx'
 
 // Soft tile colours for vendors without a photo, one per type, so the grid still has colour.
@@ -78,6 +79,12 @@ export default function VendorCard({ vendor, saved, onToggleSave, verified = tru
           <Link to={`/providers/${vendor._id}`} className="hover:underline">{name}</Link>
         </h2>
         <p className="mt-0.5 text-sm text-gray-600">{facts.join(' · ')}</p>
+        {/* From booking reviews, so only hosts who booked through Utshob can move it. */}
+        {vendor.rating && (
+          vendor.rating.count > 0
+            ? <p className="mt-1.5 text-sm font-semibold text-amber-700" aria-label={`Rated ${vendor.rating.average} of 5 from ${vendor.rating.count} ${vendor.rating.count === 1 ? 'review' : 'reviews'}`}>{ratingText(vendor.rating)}</p>
+            : <p className="mt-1.5 text-sm text-gray-500">No reviews yet</p>
+        )}
         <p className="mt-3 text-base font-semibold text-gray-900">
           {typeof vendor.lowestEstimate === 'number'
             ? <>From {formatTaka(vendor.lowestEstimate)}<span className="text-sm font-normal text-gray-500"> / event</span></>

@@ -16,10 +16,21 @@ async function ratingFor(providerId) {
   return row ? { average: Math.round(row.average * 10) / 10, count: row.count } : { average: null, count: 0 };
 }
 
+// { average, count } for many providers at once, as a Map keyed by the provider id string; a
+// provider without reviews is missing from it. One query, for the vendor cards in a search.
+async function ratingsFor(providerIds) {
+  if (!providerIds.length) return new Map();
+  const rows = await BookingReview.aggregate([
+    { $match: { provider: { $in: providerIds } } },
+    { $group: { _id: "$provider", average: { $avg: "$rating" }, count: { $sum: 1 } } }
+  ]);
+  return new Map(rows.map((row) => [String(row._id), { average: Math.round(row.average * 10) / 10, count: row.count }]));
+}
+
 // A provider's reviews, newest first (at most 100).
 async function reviewsFor(providerId) {
   const reviews = await BookingReview.find({ provider: providerId }).sort({ createdAt: -1 }).limit(100).populate("host", "name").lean();
   return reviews.map(reviewView);
 }
 
-module.exports = { reviewView, ratingFor, reviewsFor };
+module.exports = { reviewView, ratingFor, ratingsFor, reviewsFor };
