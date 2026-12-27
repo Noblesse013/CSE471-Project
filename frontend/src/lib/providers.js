@@ -66,6 +66,16 @@ export function providerFormValues(provider, { email = '' } = {}) {
 }
 
 // A link that opens the spot on OpenStreetMap.
+// A vendor's public profile address: /vendors/<slug> (readable; see backend utils/slugs.js), or
+// its id for an older record without one. Old /providers/<id> links still open and move here.
+export function vendorPath(vendor) {
+  const ref = vendor && (vendor.slug || vendor._id || vendor.id)
+  return ref ? `/vendors/${ref}` : '/vendors'
+}
+
+// A booking's address: its reference (BK-2026-7F3K9Q) when it has one, else its id.
+export const bookingPath = (booking) => `/bookings/${booking.reference || booking.id}`
+
 export function mapUrl({ lat, lon }) {
   return `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}`
 }

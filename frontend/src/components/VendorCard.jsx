@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { formatTaka } from '../lib/events.js'
-import { CATEGORY_LABELS } from '../lib/providers.js'
+import { CATEGORY_LABELS, vendorPath } from '../lib/providers.js'
 import { VENDOR_PHOTOS } from '../lib/photos.js'
 import { ratingText } from '../lib/reviews.js'
 import { Photo } from './Photo.jsx'
@@ -80,7 +80,7 @@ export default function VendorCard({ vendor, saved, onToggleSave, verified = tru
 
       <div className="flex flex-1 flex-col p-4">
         <h2 className="text-lg font-semibold text-gray-900">
-          <Link to={`/providers/${vendor._id}`} className="hover:underline">{name}</Link>
+          <Link to={vendorPath(vendor)} className="hover:underline">{name}</Link>
         </h2>
         <p className="mt-0.5 text-sm text-gray-600">{facts.join(' · ')}</p>
         {/* From booking reviews, so only hosts who booked through Utshob can move it. */}
@@ -95,7 +95,7 @@ export default function VendorCard({ vendor, saved, onToggleSave, verified = tru
             : <span className="text-sm font-normal text-gray-500">No packages yet</span>}
         </p>
         <Link
-          to={`/providers/${vendor._id}`}
+          to={vendorPath(vendor)}
           className="mt-4 rounded-lg border border-emerald-700 px-4 py-2.5 text-center text-sm font-semibold text-emerald-800 hover:bg-emerald-50"
         >
           See packages<span className="sr-only">: {name}</span>

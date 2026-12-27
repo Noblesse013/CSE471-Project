@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { formatTaka } from '../lib/events.js'
-import { CATEGORY_LABELS, SHIFT_LABELS, packageGuestsLabel, packagePriceLabel } from '../lib/providers.js'
+import { CATEGORY_LABELS, SHIFT_LABELS, packageGuestsLabel, packagePriceLabel, vendorPath } from '../lib/providers.js'
 import { PREFERENCE_LABELS, dateLabel, distanceLabel } from '../lib/providerSearch.js'
 
 // One provider from the event search (#98). `data-provider-id` and the package ids let the
@@ -22,7 +22,7 @@ export default function ProviderMatchCard({ provider, rank, date, guestCount, pr
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h3 id={headingId} className="text-lg font-semibold text-gray-900">
-            <Link to={`/providers/${provider._id}`} className="rounded hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700">
+            <Link to={vendorPath(provider)} className="rounded hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700">
               {provider.name || 'Unnamed provider'}
             </Link>
           </h3>
@@ -102,7 +102,7 @@ export default function ProviderMatchCard({ provider, rank, date, guestCount, pr
 
       <div className="mt-auto pt-4">
         <Link
-          to={`/providers/${provider._id}`}
+          to={vendorPath(provider)}
           className="btn btn-secondary"
         >
           View profile<span className="sr-only">: {provider.name}</span>

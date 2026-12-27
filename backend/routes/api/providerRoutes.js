@@ -13,10 +13,28 @@ const {
   requireProviderOwnerOrAdmin: ownerOrAdmin,
   requireVisibleProvider: visible
 } = require("../../middleware/providerAccess");
-const { MAX_DOCUMENT_BYTES } = require("../../models/Provider");
+const Provider = require("../../models/Provider");
+const { isSlug } = require("../../utils/slugs");
+const { MAX_DOCUMENT_BYTES } = Provider;
 
 const router = express.Router();
 const vendor = requireRole("vendor");
+
+// Every /providers/:id route also takes the profile's slug, now or from before a rename
+// (/api/providers/radisson-blu-water-garden-dhaka). It is swapped for the real id here, so the
+// access checks and handlers below only ever see ids. An unknown slug is 404.
+router.param("id", async (req, res, next, value) => {
+  try {
+    const slug = typeof value === "string" ? value.toLowerCase() : value;
+    if (!isSlug(slug)) return next();
+    const id = await Provider.idForSlug(slug);
+    if (!id) return next(new ApiError(404, "PROVIDER_NOT_FOUND", "Provider not found."));
+    req.params.id = String(id);
+    next();
+  } catch (error) {
+    next(error);
+  }
+});
 
 // Profiles and credential documents
 router.post("/providers", vendor, asyncHandler(providers.createProvider));

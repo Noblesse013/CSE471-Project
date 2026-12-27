@@ -18,6 +18,7 @@ const {
 const { changeStatus, attachBookedSlots, notifySafely, toView } = require("../utils/bookings");
 const { startDepositCheckout } = require("../utils/bookingDepositPayments");
 const BookingReview = require("../models/BookingReview");
+const { readReference } = require("../utils/slugs");
 const { reviewView } = require("../utils/bookingReviews");
 
 const { BOOKING_STATUSES, MAX_GUESTS, MAX_NOTE, holdsSlotFor } = Booking;
@@ -26,7 +27,7 @@ const { LOCKED_STATUSES } = Event;
 const LIST_LIMIT = 200;
 const POPULATE = [
   { path: "event", select: "title eventDate" },
-  { path: "provider", select: "name category" },
+  { path: "provider", select: "name category slug" },
   { path: "host", select: "name" },
   { path: "history.actor", select: "name" },
   { path: "cancellation.by", select: "name" }
@@ -47,8 +48,10 @@ const providerOwnedBy = (user) => Provider.findOne({ owner: user._id }).select("
 // Loads a booking the user may see: its host, the vendor who owns its provider, or an admin.
 // Everyone else (and a missing one) gets 404. The routes let only hosts and vendors change one.
 async function loadVisible(req) {
-  if (!isObjectId(req.params.id)) throw notFound();
-  const booking = await Booking.findById(req.params.id);
+  // :id is the booking's id or its reference (BK-2026-7F3K9Q).
+  const reference = readReference(req.params.id);
+  if (!reference && !isObjectId(req.params.id)) throw notFound();
+  const booking = reference ? await Booking.findOne({ reference }) : await Booking.findById(req.params.id);
   if (!booking) throw notFound();
   const { user } = req;
   if (user.role === "admin") return booking;
@@ -163,7 +166,8 @@ async function createBooking(req, res) {
   // booking is created. Plan code is intentionally not imported yet.
 
   let booking;
-  try {
+  // A new reference is drawn if one clashes with another booking's (very rare).
+  for (let attempt = 0; !booking; attempt += 1) try {
     booking = await Booking.create({
       host: req.user._id,
       provider: provider._id,
@@ -181,6 +185,7 @@ async function createBooking(req, res) {
       history: [{ action: "created", from: null, to: "pending", actor: req.user._id, actorRole: req.user.role, note: plan.notes }]
     });
   } catch (error) {
+    if (error.code === 11000 && error.keyPattern && error.keyPattern.reference && attempt < 4) continue;
     if (error.code === 11000 && error.keyPattern && error.keyPattern.quotation) {
       throw new ApiError(409, "QUOTATION_ALREADY_BOOKED", "This quotation already has an active booking.");
     }

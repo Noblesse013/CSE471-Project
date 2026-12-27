@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { providerSlugBase, fitsBase, firstFreeSlug } = require("../utils/slugs");
 
 // One document per provider. Packages, availability, notifications and the credential
 // review are embedded so a provider and everything it owns are read and saved together.
@@ -157,12 +158,63 @@ const providerSchema = new mongoose.Schema(
     // Demo data only (scripts/seedMoreVendors.js): a listing that uses a real business's name with
     // example photos and prices. The site labels it "Sample listing" instead of "Verified".
     isSample: { type: Boolean, default: false },
+    // The readable part of the profile's address, /vendors/<slug> (utils/slugs.js). Set by the
+    // server from the name and city, never from the request body. A rename gives a new slug and
+    // keeps the old ones in previousSlugs, so links people already shared still open.
+    slug: { type: String, trim: true, lowercase: true, maxlength: 80, default: undefined },
+    previousSlugs: { type: [String], default: [] },
     seedKey: { type: String, unique: true, sparse: true }
   },
   { timestamps: true, collection: "providers", optimisticConcurrency: true }
 );
 
 providerSchema.index({ category: 1, "credential.status": 1 });
+providerSchema.index({ slug: 1 }, { unique: true, partialFilterExpression: { slug: { $type: "string" } } });
+providerSchema.index({ previousSlugs: 1 });
+
+// The slug this profile should have, given the others: unchanged while it still fits the name,
+// otherwise the first free one. A slug another profile used before is never handed out, so its
+// old links keep going to that profile.
+async function chooseSlug(Model, provider) {
+  const base = providerSlugBase({ name: provider.name, city: provider.location && provider.location.city, id: provider._id });
+  if (provider.slug && fitsBase(provider.slug, base)) return provider.slug;
+  const sameBase = new RegExp(`^${base}(-\\d+)?$`);
+  const others = await Model.find({ _id: { $ne: provider._id }, $or: [{ slug: sameBase }, { previousSlugs: sameBase }] })
+    .select("slug previousSlugs")
+    .lean();
+  const taken = new Set(others.flatMap((p) => [p.slug, ...(p.previousSlugs || [])]).filter(Boolean));
+  return firstFreeSlug(base, taken);
+}
+
+providerSchema.pre("validate", async function assignSlug() {
+  if (this.slug && !this.isModified("name")) return;
+  const next = await chooseSlug(this.constructor, this);
+  if (next === this.slug) return;
+  const previous = new Set(this.previousSlugs || []);
+  if (this.slug) previous.add(this.slug);
+  previous.delete(next); // renamed back
+  this.previousSlugs = [...previous].slice(-20);
+  this.slug = next;
+});
+
+// GET /api/providers/<id or slug>: the provider's _id for a slug it has now or had before, or null.
+providerSchema.statics.idForSlug = async function idForSlug(slug) {
+  const found = (await this.findOne({ slug }).select("_id").lean()) || (await this.findOne({ previousSlugs: slug }).select("_id").lean());
+  return found ? found._id : null;
+};
+
+// Gives every profile without a slug one, oldest first so the first comer gets the plain name.
+// For records written around save() (the seed scripts, older data). Returns how many it set.
+providerSchema.statics.assignMissingSlugs = async function assignMissingSlugs() {
+  const missing = await this.find({ $or: [{ slug: { $exists: false } }, { slug: null }, { slug: "" }] })
+    .select("name location.city slug previousSlugs")
+    .sort({ createdAt: 1, _id: 1 });
+  for (const provider of missing) {
+    const slug = await chooseSlug(this, provider);
+    await this.updateOne({ _id: provider._id }, { $set: { slug } }, { timestamps: false });
+  }
+  return missing.length;
+};
 
 module.exports = mongoose.model("Provider", providerSchema);
 Object.assign(module.exports, {

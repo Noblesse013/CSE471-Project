@@ -6,7 +6,7 @@ import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
 import { BOOKING_FILTER_OPTIONS, BOOKING_STATUS_STYLES } from '../lib/bookings.js'
 import { formatTaka } from '../lib/events.js'
-import { SHIFT_LABELS } from '../lib/providers.js'
+import { SHIFT_LABELS, bookingPath } from '../lib/providers.js'
 
 // UI STYLE: every colour, font and spacing of the vendor's bookings page.
 const STYLES = {
@@ -81,14 +81,14 @@ export default function VendorBookingsPage() {
               <div className={STYLES.cardHeader}>
                 <div>
                   <p className={STYLES.cardTitle}>{booking.host ? booking.host.name : 'A host'} · {booking.event.title || 'Event'}</p>
-                  <p className={STYLES.details}>{booking.date} · {SHIFT_LABELS[booking.shift]} · {booking.guestCount} guests</p>
+                  <p className={STYLES.details}>{booking.reference && <span className="font-mono">{booking.reference} · </span>}{booking.date} · {SHIFT_LABELS[booking.shift]} · {booking.guestCount} guests</p>
                 </div>
                 <StatusBadge status={booking.status} styles={BOOKING_STATUS_STYLES} />
               </div>
               <p className={STYLES.price}>{formatTaka(booking.price)}</p>
               {booking.notes && <p className={STYLES.body}>“{booking.notes}”</p>}
               <BookingActions booking={booking} role="vendor" onChange={replace} />
-              <Link to={`/bookings/${booking.id}`} className={STYLES.link}>Details and history</Link>
+              <Link to={bookingPath(booking)} className={STYLES.link}>Details and history</Link>
             </li>
           ))}
         </ul>

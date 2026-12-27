@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../auth/auth-context.js'
 import HiddenProfileBanner from '../components/HiddenProfileBanner.jsx'
 import LoadError from '../components/LoadError.jsx'
@@ -19,12 +19,13 @@ import { PageLoading } from '../components/Motion.jsx'
 // Photos shown before "+N more" opens the rest.
 const MOSAIC = 5
 
-// /providers/:id, the public vendor profile. Anyone can open bookable vendors (#21); any other one
+// /vendors/:slug (or the older /providers/:id), the public vendor profile. Anyone can open bookable vendors (#21); any other one
 // is visible only to its owner and admins (the API answers 404 for everyone else, shown as
 // "Vendor not found"). Always loaded fresh from the server, never from a saved copy.
 export default function ProviderProfilePage() {
   const { id } = useParams()
   const { user } = useAuth()
+  const navigate = useNavigate()
   const [version, setVersion] = useState(0)
   const [result, setResult] = useState({ key: null, provider: null, error: null })
   const key = `${id}/${version}`
@@ -46,6 +47,36 @@ export default function ProviderProfilePage() {
     )
     return () => { active = false }
   }, [id, key])
+
+  // Opened by id, by an old slug (from before a rename) or on /providers/: move to the readable
+  // address, keeping the page in history only once. The server accepts all of these.
+  const loaded = result.key === key ? result.provider : null
+  const slug = loaded && loaded.slug
+  useEffect(() => {
+    if (slug && (slug !== id || !window.location.pathname.startsWith('/vendors/'))) {
+      navigate(`/vendors/${slug}${window.location.search}${window.location.hash}`, { replace: true })
+    }
+  }, [slug, id, navigate])
+
+  // The tab title and the canonical address, so a shared or indexed link is the readable one.
+  const name = loaded && loaded.name
+  useEffect(() => {
+    if (!name) return undefined
+    const before = document.title
+    document.title = `${name} · Utshob`
+    let link = document.querySelector('link[rel="canonical"]')
+    const added = !link
+    if (added) {
+      link = document.createElement('link')
+      link.rel = 'canonical'
+      document.head.appendChild(link)
+    }
+    if (slug) link.href = `${window.location.origin}/vendors/${slug}`
+    return () => {
+      document.title = before
+      if (added) link.remove()
+    }
+  }, [name, slug])
 
   function retry() {
     setVersion((v) => v + 1)

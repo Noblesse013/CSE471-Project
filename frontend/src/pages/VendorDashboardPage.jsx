@@ -9,7 +9,7 @@ import LoadError from '../components/LoadError.jsx'
 import VendorCard from '../components/VendorCard.jsx'
 import { vendorCardFromProfile, vendorChecklist } from '../lib/dashboards.js'
 import { useMyProvider } from '../lib/myProvider.js'
-import { CATEGORY_LABELS, packageGuestsLabel, packagePriceLabel } from '../lib/providers.js'
+import { CATEGORY_LABELS, packageGuestsLabel, packagePriceLabel, vendorPath } from '../lib/providers.js'
 
 const FILTERS = [
   { value: 'all', label: 'All packages' },
@@ -61,7 +61,7 @@ export default function VendorDashboardPage() {
       actions={(
         <>
           <Link to="/vendor/profile/edit" className={PRIMARY_BUTTON}>Edit profile</Link>
-          <Link to={`/providers/${provider._id}`} className={SECONDARY_BUTTON}>View public profile</Link>
+          <Link to={vendorPath(provider)} className={SECONDARY_BUTTON}>View public profile</Link>
         </>
       )}
     >

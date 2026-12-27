@@ -196,6 +196,8 @@ export default {
   "You picked this theme.": "থিমটি আপনি বেছে নিয়েছেন।",
   "Matched to this event automatically, from its type and title.": "অনুষ্ঠানের ধরন ও শিরোনাম দেখে নিজে থেকেই মিলিয়ে দেওয়া।",
   "Match the event automatically": "নিজে থেকে অনুষ্ঠানের সাথে মেলান",
+  "Booking reference": "বুকিং নম্বর",
+  "Copied": "কপি হয়েছে",
   "Sample listing": "নমুনা তালিকা",
   "Sample listing.": "নমুনা তালিকা।",
   "This business is real, but it doesn't run this page and isn't connected to Utshob. The photos, packages and prices are examples for this demo; contact the business directly for real ones.": "এই প্রতিষ্ঠানটি সত্যিকারের, তবে এই পাতাটি তারা চালায় না এবং উৎসবের সঙ্গে তাদের কোনো সম্পর্ক নেই। ছবি, প্যাকেজ ও দাম এই ডেমোর জন্য উদাহরণ মাত্র; আসল তথ্যের জন্য সরাসরি প্রতিষ্ঠানটির সঙ্গে যোগাযোগ করুন।",
