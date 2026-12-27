@@ -6,6 +6,7 @@ import {
 } from '../lib/events.js'
 import DietaryTagPicker from './DietaryTagPicker.jsx'
 import ThemePicker from './ThemePicker.jsx'
+import VoiceEventFill from './VoiceEventFill.jsx'
 import { eventTheme, suggestedTheme } from '../lib/eventThemes.js'
 import FormField from './FormField.jsx'
 import SelectField from './SelectField.jsx'
@@ -87,6 +88,17 @@ export default function EventForm({ initialValues, editing = false, submitLabel,
     setErrors((current) => ({ ...current, [name]: undefined }))
   }
   const update = (event) => set(event.target.name, event.target.value)
+  // Several fields at once, from "Speak your event". A new type of event brings back its theme, as above.
+  const fill = (patch) => {
+    setValues((current) => ({
+      ...current,
+      ...patch,
+      ...(patch.eventType && patch.eventType !== current.eventType ? { theme: '' } : {}),
+    }))
+    setErrors((current) => ({ ...current, ...Object.fromEntries(Object.keys(patch).map((key) => [key, undefined])) }))
+    setMessage(null)
+  }
+  const dietLabels = Object.fromEntries((diets.tags || []).map((diet) => [diet.tag, diet.label]))
   const setOrganizer = (index, name) => set('organizers', values.organizers.map((n, i) => (i === index ? name : n)))
 
   async function submit(event) {
@@ -127,6 +139,9 @@ export default function EventForm({ initialValues, editing = false, submitLabel,
             )}
           </div>
         )}
+
+        {/* New events only: describe the event out loud and AI fills in the fields below. */}
+        {!editing && <VoiceEventFill values={values} dietLabels={dietLabels} onFill={fill} />}
 
         <FormField label="Event title" name="title" value={values.title} onChange={update} error={errors.title} />
 

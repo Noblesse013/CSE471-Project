@@ -5,7 +5,8 @@ const mongoose = require("mongoose");
 //
 // ok: null while the call is running, true when it worked, false when Gemini failed or gave an
 // answer we couldn't use. Running and successful calls count toward the monthly limit; failed ones don't.
-const AI_KINDS = Object.freeze(["budget", "food_plan", "wording", "template"]);
+// voice_event: a host's spoken description of a new event, turned into form values (no event yet).
+const AI_KINDS = Object.freeze(["budget", "food_plan", "wording", "template", "voice_event"]);
 
 const aiRequestSchema = new mongoose.Schema({
   user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },

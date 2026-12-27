@@ -7,7 +7,8 @@ Gemini suggests; the host decides. AI never changes an event by itself: every AI
 - `GEMINI_API_KEY` lives in `backend/.env` only. Without it, AI buttons answer `503 AI_NOT_SET_UP`.
 - Tests never call Gemini: they replace `gemini.callGemini` (see `tests/gemini.test.js`).
 - Gemini is sent only what the feature needs: the kind of event, the division, numbers, the menu.
-  Never the event title, guest names, emails or phone numbers.
+  Never the event title, guest names, emails or phone numbers. (The one exception is
+  "Speak your event", which sends the host's own recording; see the last section.)
 
 ## The monthly AI request limit (#68)
 
@@ -125,3 +126,35 @@ A suggestion has `kind` (`budget`, `food_plan`, `wording`, `template`), `before`
   without using a request. Completed or cancelled events: `409 EVENT_LOCKED`.
 - Gemini is told the event type, division, expected guests, the part of the day, whether there is
   a cover picture, the current design and the allowed lists. Never the title, venue, text or guests.
+
+## Speak your event
+
+`POST /api/ai/event-from-voice` (multipart/form-data, the recording in the field `audio`)
+→ `200 { transcript, fields, found, usage }`
+
+The host describes a **new** event out loud, in Bangla, English or both ("দুইশো জন, চট্টগ্রামে
+গায়ে হলুদ, তিন লাখ টাকা বাজেট"), and AI picks out the details for the create-event form.
+**Nothing is saved**: there is no event yet, so no suggestion is stored either. The form shows
+each value with a tick box (empty fields ticked, typed ones not), and the host creates the event as usual.
+
+- The recording must be a **PCM WAV** file, 1 to 60 seconds, at most 3 MB. The browser records in
+  its own format (Chrome WebM, Safari MP4) and `frontend/src/lib/voiceRecorder.js` saves it again
+  as 16 kHz mono WAV (about 2 MB a minute), because WAV is a format Gemini officially reads and its
+  header gives the exact length. Checked before Gemini is asked, without using a request:
+  `400 FILE_REQUIRED`, `400 FILE_TYPE_NOT_ALLOWED`, `400 RECORDING_TOO_SHORT`,
+  `400 RECORDING_TOO_LONG`, `413 FILE_TOO_LARGE`.
+- `fields`: `title`, `eventType`, `eventDate` (`YYYY-MM-DD`), `eventTime` (`HH:mm`, Dhaka), `division`,
+  `venue`, `guestCount`, `budget` (taka) and `dietaryTags`. Anything not said is `null` (or `[]`).
+  Values the form wouldn't accept (an unknown type or division, a past day, 0 guests) are dropped,
+  never fixed up. `found` lists the fields that have a value.
+- Gemini is told today's Dhaka date and weekday (for "next Friday"), the allowed types, divisions
+  and diets, and how lakh and crore work (3 lakh = 300000).
+- A recording with no event details still counts as one AI request (Gemini listened to it); the
+  answer says so and asks the host to try again. The kind is `voice_event`.
+- **Privacy.** Unlike the other AI features, the host's own words go to Gemini, and they may
+  include names. The page says so beside the button. The recording is held in memory for the one
+  request and is never stored or logged. On Gemini's free tier Google may use what is sent to
+  improve its products; a paid key does not.
+- Code: `utils/aiVoiceEvent.js` (the WAV check, the prompt, the answer check),
+  `controllers/aiController.js` `eventFromVoice`, the file support in `utils/gemini.js`
+  (`askGemini(..., { file: { mimeType, data } })`). Tests: `tests/aiVoiceEvent.test.js`.

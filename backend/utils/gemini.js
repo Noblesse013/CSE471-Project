@@ -14,6 +14,8 @@
 //   names, emails or phone numbers.
 // - GEMINI_API_KEY stays on the server. It is sent in a header, never in a URL or to the browser.
 // - Tests never call the real Gemini: replace gemini.callGemini (see tests/gemini.test.js).
+// - A recording or photo can go with the prompt: askGemini(user, kind, prompt, { file: { mimeType, data } }),
+//   where data is a Buffer. It is sent to Gemini inline and never stored or logged.
 const AiRequest = require("../models/AiRequest");
 const { ApiError } = require("./apiResponse");
 const planCheck = require("./planCheck");
@@ -57,9 +59,10 @@ function limitReached(limit, resetsOn) {
     `You've used all ${limit} AI requests in your plan this month. They reset on ${day}. Upgrade your plan for more.`);
 }
 
-// Sends one prompt to Gemini and returns the text of its answer. Throws on any failure.
+// Sends one prompt to Gemini, with an optional file ({ mimeType, data: Buffer }) before it, and
+// returns the text of its answer. Throws on any failure.
 // Replaced in tests, so it is called as module.exports.callGemini.
-async function callGemini(prompt) {
+async function callGemini(prompt, { file = null } = {}) {
   const key = process.env.GEMINI_API_KEY;
   const model = process.env.GEMINI_MODEL || DEFAULT_MODEL;
   const timeout = Number(process.env.GEMINI_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
@@ -67,7 +70,7 @@ async function callGemini(prompt) {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": key },
     body: JSON.stringify({
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      contents: [{ role: "user", parts: [...(file ? [fileToPart(file)] : []), { text: prompt }] }],
       generationConfig: { responseMimeType: "application/json" }
     }),
     signal: AbortSignal.timeout(timeout)
@@ -80,11 +83,20 @@ async function callGemini(prompt) {
   return text;
 }
 
+// A file as Gemini reads it: inline, base64. (Gemini takes up to about 20 MB inline; our uploads are far smaller.)
+function fileToPart(file) {
+  if (!file || typeof file.mimeType !== "string" || !Buffer.isBuffer(file.data) || !file.data.length) {
+    throw new Error("callGemini: file must be { mimeType, data: Buffer }");
+  }
+  return { inline_data: { mime_type: file.mimeType, data: file.data.toString("base64") } };
+}
+
 // Asks Gemini on behalf of `user` and returns { answer (the checked JSON), usage }.
 //   kind:  one of AiRequest.AI_KINDS
 //   event: the event the request is about (optional)
 //   check: (json) => null if the answer is usable, otherwise a message saying what's wrong
-async function askGemini(user, kind, prompt, { event = null, check } = {}) {
+//   file:  a recording or photo to send with the prompt: { mimeType, data: Buffer } (optional)
+async function askGemini(user, kind, prompt, { event = null, check, file = null } = {}) {
   if (!AiRequest.AI_KINDS.includes(kind)) throw new Error(`askGemini: unknown kind "${kind}"`);
   if (typeof check !== "function") throw new Error("askGemini: pass a check(json) function for the answer");
   if (!process.env.GEMINI_API_KEY) {
@@ -111,7 +123,7 @@ async function askGemini(user, kind, prompt, { event = null, check } = {}) {
 
   let text;
   try {
-    text = await module.exports.callGemini(prompt);
+    text = await module.exports.callGemini(prompt, file ? { file } : undefined);
   } catch (error) {
     console.error("Gemini call failed:", error.message);
     throw await failed(502, "AI_UNAVAILABLE", "AI help isn't answering right now. Please try again in a minute.");
@@ -134,4 +146,4 @@ async function askGemini(user, kind, prompt, { event = null, check } = {}) {
   return { answer, usage: { used, limit, resetsOn } };
 }
 
-module.exports = { askGemini, aiUsage, callGemini, dhakaMonth, STARTER_AI_REQUESTS_PER_MONTH };
+module.exports = { askGemini, aiUsage, callGemini, fileToPart, dhakaMonth, STARTER_AI_REQUESTS_PER_MONTH };

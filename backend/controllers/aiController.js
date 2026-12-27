@@ -1,6 +1,7 @@
 // AI help for hosts (#88). The Gemini calls and the monthly AI request count live in utils/gemini.js;
 // suggestions and applying them in utils/aiSuggestions.js.
-const { aiUsage } = require("../utils/gemini");
+const { aiUsage, askGemini } = require("../utils/gemini");
+const voice = require("../utils/aiVoiceEvent");
 const suggestions = require("../utils/aiSuggestions");
 const AiSuggestion = require("../models/AiSuggestion");
 const { readQueryEnum } = require("../utils/eventHelpers");
@@ -40,4 +41,31 @@ async function discardSuggestion(req, res) {
   res.json({ success: true, message: "Suggestion discarded. Nothing was changed.", data: suggestions.toPublic(suggestion) });
 }
 
-module.exports = { getUsage, listSuggestions, getSuggestion, applySuggestion, discardSuggestion };
+// POST /api/ai/event-from-voice (multipart, the WAV recording in "audio")
+// -> { transcript, fields: { title, eventType, eventDate, eventTime, division, venue, guestCount,
+//      budget, dietaryTags }, found: [names of the fields it filled], usage }
+// Nothing is saved: the host picks which values go into the create-event form. A recording with no
+// event details in it still counts as an AI request (Gemini listened to it), and says so.
+async function eventFromVoice(req, res) {
+  const recording = voice.readRecording(req.file);
+  let result;
+  const { usage } = await askGemini(req.user, "voice_event", voice.voiceEventPrompt(), {
+    file: recording,
+    check: (json) => {
+      const parsed = voice.parseVoiceEvent(json);
+      result = parsed.result;
+      return parsed.problem || null;
+    }
+  });
+  const { transcript, ...fields } = result;
+  const found = voice.foundFields(result);
+  res.json({
+    success: true,
+    message: found.length
+      ? "Here's what AI heard. Pick the details to put in the form."
+      : "AI couldn't find any event details in that recording. Try again, and say the kind of event, the date, the place, the guests and the budget.",
+    data: { transcript, fields, found, usage }
+  });
+}
+
+module.exports = { getUsage, listSuggestions, getSuggestion, applySuggestion, discardSuggestion, eventFromVoice };
