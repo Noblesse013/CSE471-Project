@@ -8,6 +8,7 @@ import ProviderReviews from '../components/ProviderReviews.jsx'
 import VendorCard from '../components/VendorCard.jsx'
 import { glanceFacts, goodToKnow, similarVendors } from '../lib/providerProfile.js'
 import { ratingText } from '../lib/reviews.js'
+import { photoCredit } from '../lib/vendorPhotoCredits.js'
 import { api } from '../lib/api.js'
 import { CATEGORY_LABELS, CREDENTIAL_STYLES, SHIFT_LABELS, mapUrl, packageGuestsLabel, packagePriceLabel } from '../lib/providers.js'
 import { addMonths, todayInDhaka, useMonthAvailability } from '../lib/availability.js'
@@ -110,10 +111,20 @@ export default function ProviderProfilePage() {
             </Link>
           )}
         </div>
-        <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${credential.className}`}>
-          {approved ? 'Verified vendor' : credential.label}
-        </span>
+        {provider.isSample ? (
+          <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-900">Sample listing</span>
+        ) : (
+          <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${credential.className}`}>
+            {approved ? 'Verified vendor' : credential.label}
+          </span>
+        )}
       </header>
+
+      {provider.isSample && (
+        <p className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <strong>Sample listing.</strong> This business is real, but it doesn't run this page and isn't connected to Utshob. The photos, packages and prices are examples for this demo; contact the business directly for real ones.
+        </p>
+      )}
 
       {photos.length > 0 && <PhotoMosaic photos={photos} name={provider.name} />}
 
@@ -202,7 +213,9 @@ export default function ProviderProfilePage() {
         <aside className="space-y-6">
           <section className="card p-4">
             <h2 className="font-semibold text-gray-900">Contact</h2>
-            {provider.email
+            {provider.isSample
+              ? <p className="mt-2 text-sm text-gray-600">Not listed for this sample. Contact the business directly.</p>
+              : provider.email
               ? <p className="mt-2 text-sm"><a href={`mailto:${provider.email}`} className="link break-all">{provider.email}</a></p>
               : <p className="mt-2 text-sm text-gray-600">Not given</p>}
             {provider.phone && <p className="mt-1 text-sm"><a href={`tel:${provider.phone}`} className="link">{provider.phone}</a></p>}
@@ -235,7 +248,11 @@ function PhotoMosaic({ photos, name }) {
   const [showAll, setShowAll] = useState(false)
   const shown = showAll ? photos : photos.slice(0, MOSAIC)
   const hidden = photos.length - shown.length
+  // Demo photos from Wikimedia Commons carry their author and licence; a vendor's own uploads don't.
+  const credits = photos.map((p) => photoCredit(p.url)).filter(Boolean)
+  const unique = credits.filter((c, i) => credits.findIndex((o) => o.source === c.source) === i)
   return (
+    <>
     <ul className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="Photos">
       {shown.map((photo, index) => {
         const last = !showAll && hidden > 0 && index === shown.length - 1
@@ -256,6 +273,17 @@ function PhotoMosaic({ photos, name }) {
         )
       })}
     </ul>
+    {unique.length > 0 && (
+      <p className="mt-2 text-xs text-gray-500">
+        Photos from Wikimedia Commons:{' '}
+        {unique.map((c, i) => (
+          <span key={c.source}>
+            <a href={c.source} target="_blank" rel="noopener noreferrer" className="underline">{c.author}</a> ({c.license}){i < unique.length - 1 ? ', ' : ''}
+          </span>
+        ))}
+      </p>
+    )}
+    </>
   )
 }
 

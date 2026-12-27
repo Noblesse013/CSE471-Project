@@ -39,7 +39,8 @@ export default function VendorsPage() {
 
   useEffect(() => {
     let active = true
-    api(`/api/search/providers${query ? `?${query}` : ''}`).then(
+    // limit=50: every vendor of a type, not only the first 10 the search gives by default.
+    api(`/api/search/providers?${query ? `${query}&` : ''}limit=50`).then(
       ({ data }) => active && setResult({ key, vendors: Array.isArray(data) ? data : [], error: null }),
       (error) => active && setResult({ key, vendors: null, error }),
     )
@@ -80,7 +81,7 @@ export default function VendorsPage() {
     <main className="page">
       <p className="text-sm text-gray-500">Vendors</p>
       <h1 className="page-title">Find vendors for your event</h1>
-      <p className="mt-1 text-sm text-gray-600">Venues, restaurants, caterers and planners. Every vendor here was checked by an admin.</p>
+      <p className="mt-1 text-sm text-gray-600">Venues, restaurants, caterers and planners. Every vendor here was checked by an admin, and sample listings are marked.</p>
       {user && user.role === 'host' && (
         <p className="mt-2 text-sm">
           <Link to="/vendors/search" className="link">

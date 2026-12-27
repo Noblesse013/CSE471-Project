@@ -10,6 +10,8 @@ const { SUPPORTED_PREFERENCE_KEYS, normalizePreferences, scoreProvider: scorePre
 const { bad, parseQueryInt, parseQueryBool, requireDate, dayAvailability, escapeRegex } = helpers;
 const { CATEGORIES, HOSTING_CATEGORIES, SHIFT_NAMES } = Provider;
 const MAX_PER_CATEGORY = 10;
+// ?limit= asks for more per category, up to this (the /vendors page shows every vendor of a type).
+const MAX_SEARCH_LIMIT = 50;
 
 function parsePreferences(value) {
   if (value === undefined || value === null || value === "") return {};
@@ -229,12 +231,14 @@ function parseSearchFilters(query) {
   }
   if (outsideCatering !== undefined) preferences.outsideCatering = outsideCatering;
   if (area !== undefined && (typeof area !== "string" || area.trim().length < 2)) throw bad("area must be at least 2 characters.");
-  return { categoryParam, categories: [...new Set(categories)], shift, date, guests, budget, preferences, area };
+  const limit = parseQueryInt(query.limit, "limit");
+  if (limit !== undefined && limit > MAX_SEARCH_LIMIT) throw bad(`limit must be at most ${MAX_SEARCH_LIMIT}.`);
+  return { categoryParam, categories: [...new Set(categories)], shift, date, guests, budget, preferences, area, limit: limit ?? MAX_PER_CATEGORY };
 }
 
 // Matches bookable providers against the filters. With radiusKm, providers farther than that from
 // searchedLocation (or with no coordinates) are left out with the reason OUT_OF_RANGE.
-async function matchProviders({ categories: uniqueCategories, shift, date, guests, budget, preferences, area }, searchedLocation, radiusKm) {
+async function matchProviders({ categories: uniqueCategories, shift, date, guests, budget, preferences, area, limit = MAX_PER_CATEGORY }, searchedLocation, radiusKm) {
   // Only bookable providers (isBookable, #21) are ever shown to customers.
   const filter = { ...BOOKABLE_FILTER };
   if (uniqueCategories.length === 1) filter.category = uniqueCategories[0];
@@ -310,6 +314,7 @@ async function matchProviders({ categories: uniqueCategories, shift, date, guest
       // The first profile photo, for the vendor card. Only the public url, never the Cloudinary id.
       photo: provider.photos && provider.photos.length ? provider.photos[0].url : null,
       phone: provider.phone,
+      isSample: Boolean(provider.isSample),
       location: provider.location,
       capacity: provider.capacity,
       outsideCatering: provider.outsideCatering,
@@ -333,7 +338,7 @@ async function matchProviders({ categories: uniqueCategories, shift, date, guest
       ((a.lowestEstimate ?? Infinity) - (b.lowestEstimate ?? Infinity)) ||
       a.name.localeCompare(b.name)
     );
-    results[c] = list.slice(0, MAX_PER_CATEGORY);
+    results[c] = list.slice(0, limit);
     count += results[c].length;
     if (results[c].length === 0) {
       const reasons = [...new Set(noMatchReasons[c])];

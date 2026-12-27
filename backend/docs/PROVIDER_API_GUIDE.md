@@ -412,7 +412,7 @@ Public browse search (no login; used by the `/vendors` page). For a host plannin
 | `preferences` | JSON object of ranking signals, e.g. `{"halal":true,"parking":true}`. Supported keys: `outsideCatering`, `halal`, `vegetarian`, `vegan`, `outdoor`, `parking`, `ac`, `airConditioning`, `wifi` (`ac`/`airConditioning` are aliases, scored once). `outsideCatering` is a hard rule (structured field). Other keys have no Provider schema field and use whole-word/phrase text matching over existing provider text (`name`, `description`, `location*`, package name/description/inclusions) as a weak positive signal only; negated phrases (`no/not/without ...`) and missing words do not match. |
 | `area` | Text matched against location area, city or address (case-insensitive). |
 
-Only providers with an **approved** credential and `isActive: true` are ever returned. Estimates: `per_guest` = price × guests (or × the package's `minGuests` when no guest count is given), `flat` = price. Results are grouped by category, capped at **10 per category**, and sorted within each category by `matchScore` desc, then `distanceKm`, then `lowestEstimate`, then name.
+Only providers with an **approved** credential and `isActive: true` are ever returned. Estimates: `per_guest` = price × guests (or × the package's `minGuests` when no guest count is given), `flat` = price. Results are grouped by category, capped at **10 per category** (send `limit`, 1 to 50, for more), and sorted within each category by `matchScore` desc, then `distanceKm`, then `lowestEstimate`, then name.
 
 `GET /api/search/providers?location=Gulshan&category=venue&date=2026-12-20&guestCount=200&budget=300000&outsideCatering=true&preferences=%7B%22halal%22%3Atrue%7D`
 ```json

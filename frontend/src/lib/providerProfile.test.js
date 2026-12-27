@@ -21,6 +21,10 @@ test('the glance tiles show the rating, events done here, guests and the joining
   ])
 })
 
+test('a sample listing does not claim its documents were checked', () => {
+  assert.ok(!glanceFacts({ ...venue, isSample: true }).some((f) => f.label === 'On Utshob since'))
+})
+
 test('a vendor with no reviews is "New", and tiles without data are left out', () => {
   assert.deepEqual(glanceFacts({ category: 'caterer' }), [{ label: 'Rating', value: 'New', hint: 'No reviews yet' }])
   assert.equal(glanceFacts({ rating: { average: 5, count: 1 } })[0].hint, '1 review')

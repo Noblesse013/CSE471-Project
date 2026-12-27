@@ -31,7 +31,7 @@ export function glanceFacts(provider) {
   }
   const since = monthYear(glance.joinedAt)
   const checked = provider.credential && provider.credential.status === 'approved'
-  if (since) facts.push({ label: 'On Utshob since', value: since, hint: checked ? 'documents checked by our team' : 'documents not checked yet' })
+  if (since && !provider.isSample) facts.push({ label: 'On Utshob since', value: since, hint: checked ? 'documents checked by our team' : 'documents not checked yet' })
   return facts
 }
 
