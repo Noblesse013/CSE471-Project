@@ -4,6 +4,7 @@ import LoadError from '../components/LoadError.jsx'
 import { api } from '../lib/api.js'
 import { useMyProvider } from '../lib/myProvider.js'
 import { packageGuestsLabel, packagePriceLabel } from '../lib/providers.js'
+import { PageLoading } from '../components/Motion.jsx'
 
 // /vendor/packages: the vendor's own packages (#17), active and inactive, with a switch for each.
 // Switching one off hides it from hosts but keeps it, so it can be switched back on later.
@@ -28,29 +29,29 @@ export default function MyPackagesPage() {
     }
   }
 
-  const back = <Link to="/dashboard/vendor" className="text-sm text-emerald-700 hover:underline">← Dashboard</Link>
+  const back = <Link to="/dashboard/vendor" className="link text-sm">← Dashboard</Link>
 
   if (missing) return <Navigate to="/vendor/profile/new" replace />
   if (error) {
     return (
-      <main className="mx-auto max-w-3xl px-4 py-10">
+      <main className="page-narrow">
         {back}
         <div className="mt-4"><LoadError error={error} onRetry={reload} what="your profile" /></div>
       </main>
     )
   }
-  if (!provider) return <main className="mx-auto max-w-3xl px-4 py-10 text-gray-500">Loading…</main>
+  if (!provider) return <PageLoading width="page-narrow" />
 
   const approved = provider.credential.status === 'approved'
   // Active first, then by name.
   const packages = [...provider.packages].sort((a, b) => Number(b.isActive) - Number(a.isActive) || a.name.localeCompare(b.name))
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-10">
+    <main className="page-narrow">
       {back}
       <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold text-gray-900">My packages</h1>
-        <Link to="/vendor/packages/new" className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800">
+        <h1 className="page-title">My packages</h1>
+        <Link to="/vendor/packages/new" className="btn btn-primary">
           New package
         </Link>
       </div>
@@ -58,7 +59,7 @@ export default function MyPackagesPage() {
         Hosts see your <strong>active</strong> packages.
         {!approved && ' They will see them once an admin approves your documents.'}
       </p>
-      {notice && <p role="status" className="mt-4 rounded-md bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
+      {notice && <p role="status" className="alert alert-success mt-4">{notice}</p>}
 
       {packages.length === 0 ? (
         <div className="mt-6 rounded-xl border border-dashed border-gray-300 bg-white p-8 text-center">
@@ -68,7 +69,7 @@ export default function MyPackagesPage() {
       ) : (
         <ul className="mt-6 space-y-3">
           {packages.map((pkg) => (
-            <li key={pkg._id} className={`rounded-xl border bg-white p-5 shadow-sm ${pkg.isActive ? 'border-gray-200' : 'border-gray-200 opacity-75'}`}>
+            <li key={pkg._id} className={`card p-5 ${pkg.isActive ? 'border-gray-200' : 'border-gray-200 opacity-75'}`}>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h2 className="font-semibold text-gray-900">{pkg.name}</h2>
@@ -100,7 +101,7 @@ export default function MyPackagesPage() {
               )}
               {rowErrors[pkg._id] && <p role="alert" className="mt-3 text-sm text-red-600">{rowErrors[pkg._id]}</p>}
               <div className="mt-4">
-                <Link to={`/vendor/packages/${pkg._id}/edit`} className="text-sm font-medium text-emerald-700 hover:underline">Edit</Link>
+                <Link to={`/vendor/packages/${pkg._id}/edit`} className="link text-sm">Edit</Link>
               </div>
             </li>
           ))}

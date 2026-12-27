@@ -7,6 +7,7 @@ import VendorCard from '../components/VendorCard.jsx'
 import { api } from '../lib/api.js'
 import { PROVIDER_CATEGORIES } from '../lib/providers.js'
 import { BUDGET_BANDS, inBudgetBand, isBudgetBand, readSavedVendors, toggleSavedVendor } from '../lib/vendorBrowse.js'
+import { Skeleton } from '../components/Motion.jsx'
 
 const TYPE_CHIPS = [{ value: '', label: 'All' }, ...PROVIDER_CATEGORIES.map((c) => ({ value: c.value, label: c.label }))]
 
@@ -76,19 +77,19 @@ export default function VendorsPage() {
     .filter((vendor) => !savedOnly || saved.includes(vendor._id))
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-10">
+    <main className="page">
       <p className="text-sm text-gray-500">Vendors</p>
-      <h1 className="text-3xl font-bold tracking-tight text-gray-900">Find vendors for your event</h1>
+      <h1 className="page-title">Find vendors for your event</h1>
       <p className="mt-1 text-sm text-gray-600">Venues, restaurants, caterers and planners. Every vendor here was checked by an admin.</p>
       {user && user.role === 'host' && (
         <p className="mt-2 text-sm">
-          <Link to="/vendors/search" className="font-medium text-emerald-700 hover:underline">
+          <Link to="/vendors/search" className="link">
             Search by your event's location, date, guests and budget →
           </Link>
         </p>
       )}
 
-      <div className="mt-6 space-y-4 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
+      <div className="mt-6 space-y-4 card p-4 sm:p-5">
         <div role="group" aria-label="Vendor type" className="flex flex-wrap gap-2">
           {TYPE_CHIPS.map((chip) => (
             <button key={chip.value || 'all'} type="button" aria-pressed={category === chip.value} onClick={() => setFilters({ category: chip.value })} className={chipClass(category === chip.value)}>
@@ -106,7 +107,7 @@ export default function VendorsPage() {
             error={areaError}
             onChange={(e) => { setAreaText(e.target.value); setAreaError('') }}
           />
-          <button type="submit" className="rounded-lg bg-emerald-700 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-800">
+          <button type="submit" className="btn btn-primary">
             Search
           </button>
         </form>
@@ -132,7 +133,17 @@ export default function VendorsPage() {
       </div>
 
       <section className="mt-6" aria-live="polite" aria-busy={loading}>
-        {loading && <p className="text-gray-500">Loading vendors…</p>}
+        {loading && (
+          <div aria-busy="true" className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <p className="sr-only" role="status">Loading vendors…</p>
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="card overflow-hidden">
+                <Skeleton className="aspect-[4/3] rounded-none" />
+                <div className="p-4"><Skeleton className="h-5 w-1/2" /><Skeleton className="mt-2 h-3 w-3/4" /><Skeleton className="mt-4 h-10 rounded-full" /></div>
+              </div>
+            ))}
+          </div>
+        )}
         {!loading && result.error && (
           <LoadError error={result.error} onRetry={() => setVersion((v) => v + 1)} what="vendors" />
         )}
@@ -149,7 +160,7 @@ export default function VendorsPage() {
         {!loading && result.vendors && shown.length > 0 && (
           <>
             <p className="mb-3 text-sm text-gray-600">{shown.length} {shown.length === 1 ? 'vendor' : 'vendors'}</p>
-            <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <ul className="stagger grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {shown.map((vendor) => (
                 <VendorCard
                   key={vendor._id}

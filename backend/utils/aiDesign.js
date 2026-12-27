@@ -16,7 +16,19 @@ const TEMPLATE_DESCRIPTIONS = Object.freeze({
   classic: "Centered, elegant serif text with a double border",
   floral: "Soft colours with a flower trim",
   modern: "Bold heading on a dark band",
-  minimal: "Plain and simple"
+  minimal: "Plain and simple",
+  // The illustrated collection: each has its own colours and lettering, so palette and font don't change it.
+  royal_red: "Illustrated wedding card: deep red with marigold garlands and gold mandalas",
+  gaye_holud: "Illustrated gaye holud card: turmeric yellow with marigold strings and banana leaves",
+  alpona_white: "Illustrated card: clean white with a red alpona, for a bou-bhat or walima",
+  mehndi_night: "Illustrated mehndi night card: deep henna green with paisleys and oil lamps",
+  balloon_party: "Illustrated birthday card: butter yellow with balloons, bunting and confetti",
+  cake_candles: "Illustrated birthday card: soft pink with a layered cake and candles",
+  rose_years: "Illustrated anniversary card: rose blush with a bouquet and two rings",
+  eid_lanterns: "Illustrated card: night blue with a crescent moon and lanterns, for Eid or iftar",
+  boishakh: "Illustrated festival card: white and red with a sun, kites and mango leaves",
+  pitha_winter: "Illustrated winter festival card: cream with mustard flowers and pitha",
+  gala_night: "Illustrated formal card: midnight with gold art-deco fans, for corporate evenings"
 });
 
 // What Gemini is told: the kind of event and its current design. Never the title, venue, guests or text.

@@ -41,7 +41,7 @@ export default function AvailabilitySwitch() {
 
   return (
     <div className="flex flex-col items-start gap-1 sm:items-end">
-      <div role="radiogroup" aria-label="My availability" className="inline-flex rounded-lg border border-gray-200 bg-white p-1 shadow-sm">
+      <div role="radiogroup" aria-label="My availability" className="card inline-flex p-1">
         {OPTIONS.map((option) => {
           const selected = availability === option.value
           return (

@@ -11,7 +11,7 @@ import {
 } from '../lib/foodHistory.js'
 
 const LABEL = 'block text-sm font-medium text-gray-800'
-const INPUT = 'mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm focus:border-emerald-700 focus:outline-none focus:ring-1 focus:ring-emerald-700'
+const INPUT = 'input mt-1'
 const EMPTY_FORM = { q: '', from: '', to: '', kind: '' }
 const STATUS_TONES = {
   awaiting: 'bg-amber-50 text-amber-800',
@@ -89,7 +89,7 @@ export default function FoodHistoryPage() {
 
   return (
     <DashboardPage eyebrow="Food outcomes" title="History" subtitle={subtitle}>
-      <section className="mt-8 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+      <section className="card mt-8 p-5">
         <form onSubmit={search} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <label className={`${LABEL} lg:col-span-2`}>
             Food name
@@ -112,7 +112,7 @@ export default function FoodHistoryPage() {
             </select>
           </label>
           {formError && (
-            <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 sm:col-span-2 lg:col-span-5">{formError}</p>
+            <p role="alert" className="alert alert-error sm:col-span-2 lg:col-span-5">{formError}</p>
           )}
           <div className="flex flex-wrap items-center gap-3 sm:col-span-2 lg:col-span-5">
             <button type="submit" disabled={loading} className={PRIMARY_BUTTON}>Search</button>
@@ -124,7 +124,7 @@ export default function FoodHistoryPage() {
       {totals.length > 0 && (
         <dl className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {totals.map((total) => (
-            <div key={total.unit} className="rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm">
+            <div key={total.unit} className="card px-4 py-3">
               <dt className="text-xs text-gray-500">
                 {total.records} {total.records === 1 ? 'delivery' : 'deliveries'} · {unitLabel(total.unit, units)}
               </dt>
@@ -169,7 +169,7 @@ export default function FoodHistoryPage() {
                     <td className="whitespace-nowrap px-5 py-3 text-gray-700">{row.date}</td>
                     <td className="px-3 py-3">
                       {outcomePath(row.pickup) ? (
-                        <Link to={outcomePath(row.pickup)} className="font-medium text-emerald-700 hover:underline">{row.foodName}</Link>
+                        <Link to={outcomePath(row.pickup)} className="link">{row.foodName}</Link>
                       ) : (
                         <p className="font-medium text-gray-900">{row.foodName}</p>
                       )}

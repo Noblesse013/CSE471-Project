@@ -1,4 +1,6 @@
 import { Link } from 'react-router-dom'
+import { AnimatedNumber, Skeleton } from './Motion.jsx'
+import { Marigold, Sparkle } from './Stickers.jsx'
 
 // The bento box at the top of the coordinator, donor and host dashboards: tiles of different
 // sizes, each with one job. The most important thing gets the big green tile.
@@ -11,7 +13,7 @@ import { Link } from 'react-router-dom'
 
 export function BentoGrid({ label, children }) {
   return (
-    <section aria-label={label} className="mt-8 grid grid-cols-2 gap-3 md:grid-cols-4">
+    <section aria-label={label} className="slap-in tilt mt-8 grid grid-cols-2 gap-4 md:grid-cols-4">
       {children}
     </section>
   )
@@ -20,14 +22,16 @@ export function BentoGrid({ label, children }) {
 // value: the big number or words; detail: a line under it; action: { to, label } for one link.
 export function BigTile({ title, value, detail, action, children }) {
   return (
-    <div className="col-span-2 flex min-h-44 flex-col justify-between gap-4 rounded-2xl bg-emerald-700 p-5 text-white md:row-span-2">
-      <p className="text-sm font-semibold text-emerald-50">{title}</p>
-      <div>
-        {value !== undefined && <p className="text-6xl font-bold leading-none">{value}</p>}
+    <div className="festive-panel sheen col-span-2 flex min-h-44 flex-col justify-between gap-4 rounded-[18px] border-2 border-ink p-6 text-white shadow-raised md:row-span-2">
+      <Marigold className="spin-slow pointer-events-none absolute -right-12 -bottom-12 w-40 opacity-95" />
+      <Sparkle className="twinkle pointer-events-none absolute top-5 right-6 w-7" />
+      <p className="eyebrow relative self-start bg-paper text-brand-700">{title}</p>
+      <div className="relative">
+        {value !== undefined && <p className="font-display text-6xl leading-none [text-shadow:3px_3px_0_var(--color-ink)]"><Value value={value} /></p>}
         {children}
-        {detail && <p className="mt-2 text-sm text-emerald-50">{detail}</p>}
+        {detail && <p className="mt-2 text-sm text-brand-50">{detail}</p>}
         {action && (
-          <Link to={action.to} className="mt-4 inline-block rounded-md bg-white px-4 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-50">
+          <Link to={action.to} className="btn btn-accent mt-5">
             {action.label}
           </Link>
         )}
@@ -39,10 +43,13 @@ export function BigTile({ title, value, detail, action, children }) {
 // warn: turns the tile amber, for something that needs attention (late, ending soon).
 export function Tile({ label, value, hint, warn = false }) {
   return (
-    <div className={`rounded-2xl p-4 ${warn ? 'bg-amber-100 text-amber-950' : 'border border-gray-200 bg-white text-gray-900'}`}>
-      <p className={`text-sm font-semibold ${warn ? 'text-amber-900' : 'text-gray-700'}`}>{label}</p>
-      <p className="mt-1 text-3xl font-bold">{value}</p>
-      {hint && <p className={`text-xs ${warn ? 'text-amber-900' : 'text-gray-500'}`}>{hint}</p>}
+    <div className={`bento-tile card tilt-3d p-5 text-ink ${warn ? 'is-warn' : ''}`}>
+      <p className="flex items-start justify-between gap-2 text-sm leading-snug font-bold">
+        {label}
+        {warn && <span className="shrink-0 rounded-full bg-ink px-2 py-0.5 font-display text-[10px] text-butter">Look</span>}
+      </p>
+      <p className="mt-1.5 font-display text-4xl leading-none"><Value value={value} /></p>
+      {hint && <p className="mt-1.5 text-xs leading-snug font-medium">{hint}</p>}
     </div>
   )
 }
@@ -50,9 +57,15 @@ export function Tile({ label, value, hint, warn = false }) {
 // dot: green when there is something good to say, grey otherwise.
 export function Strip({ dot = false, children }) {
   return (
-    <div className="col-span-2 flex items-center gap-3 rounded-2xl border border-gray-200 bg-white px-5 py-4 md:col-span-4">
-      <span aria-hidden="true" className={`h-2.5 w-2.5 shrink-0 rounded-full ${dot ? 'bg-emerald-600' : 'bg-gray-300'}`} />
+    <div className="no-tilt card col-span-2 flex items-center gap-3 bg-butter px-5 py-4 md:col-span-4">
+      <span aria-hidden="true" className={`h-2.5 w-2.5 shrink-0 rounded-full ${dot ? 'live-dot bg-brand-500' : 'bg-gray-300'}`} />
       <div className="min-w-0 flex-1 text-sm text-gray-800">{children}</div>
     </div>
   )
+}
+
+// '–' means still loading: a grey shape stands in. Numbers count up when they arrive.
+function Value({ value }) {
+  if (value === '–') return <Skeleton className="my-1 h-[0.8em] w-[1.6em] opacity-60" />
+  return <AnimatedNumber value={value} />
 }

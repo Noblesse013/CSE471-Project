@@ -11,6 +11,7 @@ import SuggestedFood from '../components/SuggestedFood.jsx'
 import { api } from '../lib/api.js'
 import { formatDhaka } from '../lib/events.js'
 import { REQUEST_STATUS_STYLES, formatQuantity, useFoodUnits } from '../lib/food.js'
+import { PageLoading } from '../components/Motion.jsx'
 
 const SHORT = { dateStyle: 'medium', timeStyle: 'short' }
 
@@ -57,13 +58,13 @@ export default function FoodRequestDetailsPage() {
 
   if (error) {
     return (
-      <main className="mx-auto max-w-3xl px-4 py-10">
+      <main className="page-narrow">
         <NoteBox tone="red" title="Couldn't load this request">{error}</NoteBox>
-        <Link to="/dashboard/coordinator" className="mt-4 inline-block text-sm text-emerald-700 hover:underline">← My requests</Link>
+        <Link to="/dashboard/coordinator" className="link text-sm mt-4 inline-block">← My requests</Link>
       </main>
     )
   }
-  if (!request) return <main className="mx-auto max-w-6xl px-4 py-10 text-sm text-gray-500">Loading…</main>
+  if (!request) return <PageLoading />
 
   const pending = request.status === 'pending'
   const open = pending || request.status === 'matched'
@@ -76,7 +77,7 @@ export default function FoodRequestDetailsPage() {
   }
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-10">
+    <main className="page">
       <PageHeading
         eyebrow="Surplus food · Food requests"
         title={`${amount} of food`}
@@ -91,7 +92,7 @@ export default function FoodRequestDetailsPage() {
       {actionError && !cancelling && <div className="mt-6"><NoteBox tone="red">{actionError}</NoteBox></div>}
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
-        <section className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+        <section className="card p-6">
           <h2 className="text-lg font-semibold text-gray-900">Request details</h2>
           <dl className="mt-4 grid gap-5 sm:grid-cols-2">
             <div>
@@ -109,7 +110,7 @@ export default function FoodRequestDetailsPage() {
                   aria-valuenow={reservedPercent}
                   aria-label="Share of the request reserved"
                 >
-                  <div className="h-full bg-emerald-600" style={{ width: `${reservedPercent}%` }} />
+                  <div className="bar-grow h-full bg-emerald-600" style={{ width: `${reservedPercent}%` }} />
                 </div>
                 <p className="mt-1 text-sm text-gray-700">
                   {formatQuantity(request.reservedQuantity, request.unit, units)} of {amount} reserved
@@ -184,7 +185,7 @@ export default function FoodRequestDetailsPage() {
         <button
           type="button"
           onClick={() => navigate('/dashboard/coordinator')}
-          className="rounded-md border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-emerald-800 hover:bg-gray-50"
+          className="btn btn-secondary"
         >
           Back to requests
         </button>
@@ -192,7 +193,7 @@ export default function FoodRequestDetailsPage() {
           <>
             <Link
               to={`/food/requests/${id}/edit`}
-              className="rounded-md bg-emerald-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-emerald-800"
+              className="btn btn-primary"
             >
               Edit request
             </Link>
@@ -223,7 +224,7 @@ export default function FoodRequestDetailsPage() {
           value={reason}
           maxLength={300}
           onChange={(event) => setReason(event.target.value)}
-          className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900"
+          className="input mt-1"
         />
         {actionError && <p role="alert" className="mt-2 text-sm text-red-600">{actionError}</p>}
       </ConfirmDialog>

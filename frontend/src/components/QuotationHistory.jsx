@@ -10,7 +10,7 @@ const STYLES = {
   // UI STYLE: the list of version cards and the gap between them.
   versionList: 'mt-2 space-y-2',
   // UI STYLE: one version card; the approved one is green.
-  versionCard: 'rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm',
+  versionCard: 'card-muted p-3 text-sm',
   approvedCard: 'rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm',
   versionTitle: 'font-medium text-gray-900',
   // UI STYLE: grey helper text (dates, "No quote yet").

@@ -6,7 +6,7 @@ import { ratingText } from '../lib/reviews.js'
 // UI STYLE: every colour, font and spacing of the reviews section on a provider profile.
 const STYLES = {
   // UI STYLE: the white section box, its heading row and the amber average.
-  section: 'mt-8 rounded-lg border border-gray-200 bg-white p-4',
+  section: 'card mt-8 p-4',
   header: 'flex flex-wrap items-baseline justify-between gap-2',
   heading: 'font-semibold text-gray-900',
   average: 'text-sm font-medium text-amber-700',

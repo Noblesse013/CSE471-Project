@@ -89,13 +89,13 @@ export default function VendorDashboardPage() {
         controls={(
           <>
             <FilterSelect value={filter} onChange={setFilter} options={FILTERS} />
-            <Link to="/vendor/packages" className="text-sm font-medium text-emerald-700 hover:underline">Manage packages →</Link>
+            <Link to="/vendor/packages" className="link text-sm">Manage packages →</Link>
           </>
         )}
       >
         {packages.length === 0 && (
           <PanelEmpty title="No packages yet">
-            <Link to="/vendor/packages/new" className="font-medium text-emerald-700 underline">Create your first package</Link> so hosts can book you.
+            <Link to="/vendor/packages/new" className="link">Create your first package</Link> so hosts can book you.
           </PanelEmpty>
         )}
         {packages.length > 0 && shown.length === 0 && <PanelNote>No packages here.</PanelNote>}
@@ -113,7 +113,7 @@ export default function VendorDashboardPage() {
                   </span>
                 </span>
                 <RowActions>
-                  <Link to={`/vendor/packages/${pkg._id}/edit`} className="font-medium text-emerald-700 hover:underline">Edit →</Link>
+                  <Link to={`/vendor/packages/${pkg._id}/edit`} className="link">Edit →</Link>
                 </RowActions>
               </Row>
             ))}
@@ -128,7 +128,7 @@ export default function VendorDashboardPage() {
 function ProfileChecklist({ steps, done }) {
   const complete = done === steps.length
   return (
-    <section aria-labelledby="checklist-title" className="self-start rounded-xl border border-gray-200 bg-white shadow-sm">
+    <section aria-labelledby="checklist-title" className="card self-start">
       <div className="border-b border-gray-200 px-5 py-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="checklist-title" className="text-lg font-semibold text-gray-900">
@@ -144,7 +144,7 @@ function ProfileChecklist({ steps, done }) {
           aria-valuenow={done}
           className="mt-3 h-2 overflow-hidden rounded-full bg-gray-100"
         >
-          <div className="h-full rounded-full bg-emerald-600 transition-all" style={{ width: `${(done / steps.length) * 100}%` }} />
+          <div className="bar-grow h-full rounded-full bg-emerald-600 transition-all" style={{ width: `${(done / steps.length) * 100}%` }} />
         </div>
       </div>
       <ul className="divide-y divide-gray-100">

@@ -153,7 +153,7 @@ export default function AdminDashboardPage() {
                     <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${badge.className}`}>{badge.label}</span>
                   </span>
                   <RowActions>
-                    <Link to={`/admin/review/${row.id}`} className="font-medium text-emerald-700 hover:underline">
+                    <Link to={`/admin/review/${row.id}`} className="link">
                       {row.status === 'pending' ? 'Review →' : 'View →'}
                     </Link>
                   </RowActions>

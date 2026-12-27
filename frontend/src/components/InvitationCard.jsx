@@ -1,4 +1,6 @@
 import { findFont, findPalette, formatDhaka } from '../lib/events.js'
+import { findDesign } from '../lib/invitationDesigns.js'
+import DesignedCard from './invitation/DesignedCard.jsx'
 
 // One invitation, drawn in its template's style (#12). The guest's page (/invite/:token) and the
 // host's live preview both use this, so the preview looks exactly like what guests will see.
@@ -6,6 +8,8 @@ import { findFont, findPalette, formatDhaka } from '../lib/events.js'
 // palette and font (#74) are ids from the app's own lists (lib/events.js); unknown ids or none keep
 // the template's own colours and font. The colours come from that list, never from saved text.
 // compact: a smaller card, for showing two designs side by side.
+// A design from the illustrated collection (lib/invitationDesigns.js) is drawn by DesignedCard with
+// its own colours and lettering, so palette and font don't apply to it.
 
 const STYLES = {
   classic: {
@@ -40,6 +44,16 @@ const STYLES = {
 export default function InvitationCard({
   template, title, eventDate, venue, division, message, coverImage, palette = null, font = null, compact = false, headingLevel = 1,
 }) {
+  const design = findDesign(template)
+  if (design) {
+    return (
+      <DesignedCard
+        design={design} title={title} eventDate={eventDate} venue={venue} division={division}
+        message={message} coverImage={coverImage} compact={compact} headingLevel={headingLevel}
+        className={compact ? 'mx-auto max-w-xs' : ''}
+      />
+    )
+  }
   const style = STYLES[template] || STYLES.minimal
   const when = eventDate ? formatDhaka(eventDate) : 'Date to be set'
   const where = [venue, division].filter(Boolean).join(', ')

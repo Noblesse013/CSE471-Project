@@ -109,13 +109,13 @@ export default function FoodRequestForm({ request = null, aside = null, submitLa
       <fieldset disabled={saving}>
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
           <div className="space-y-6">
-            <section className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+            <section className="card p-6">
               <h2 className="text-lg font-semibold text-gray-900">What food do you need?</h2>
               <p className="mt-1 text-sm text-gray-600">
                 Donors&apos; food is matched to this by diet, amount, distance and time.
               </p>
               {message && (
-                <div role="alert" className="mt-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{message}</div>
+                <div role="alert" className="alert alert-error mt-4">{message}</div>
               )}
 
               <div className="mt-5 space-y-5">
@@ -152,7 +152,7 @@ export default function FoodRequestForm({ request = null, aside = null, submitLa
               </div>
             </section>
 
-            <section className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+            <section className="card p-6">
               <LocationFields
                 legend="Where should the food go?"
                 addressLabel="Delivery or pickup address · required"
@@ -177,14 +177,14 @@ export default function FoodRequestForm({ request = null, aside = null, submitLa
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-md border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-emerald-800 hover:bg-gray-50"
+            className="btn btn-secondary"
           >
             Back to requests
           </button>
           <button
             type="submit"
             disabled={saving}
-            className="rounded-md bg-emerald-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
+            className="btn btn-primary"
           >
             {saving ? savingLabel : submitLabel}
           </button>

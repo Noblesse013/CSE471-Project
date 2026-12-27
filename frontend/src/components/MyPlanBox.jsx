@@ -6,24 +6,24 @@ import { planEndText, scheduledText, usageLines } from '../lib/myPlan.js'
 // UI STYLE: every colour, font and spacing of the "My plan" box on the host dashboard.
 const STYLES = {
   // UI STYLE: the white rounded box (same look as the dashboard tiles).
-  box: 'mt-8 rounded-2xl border border-gray-200 bg-white p-5',
+  box: 'mt-8 card p-5',
   // UI STYLE: header row with the plan name on the left and the link on the right.
   header: 'flex flex-wrap items-start justify-between gap-3',
-  eyebrow: 'text-sm font-semibold text-gray-700',
+  eyebrow: 'eyebrow',
   // UI STYLE: plan name font and size.
-  planName: 'mt-1 text-2xl font-bold text-gray-900',
+  planName: 'mt-2 font-display text-2xl text-ink',
   muted: 'text-sm text-gray-500',
   // UI STYLE: amber note for a scheduled (downgrade) plan.
   scheduled: 'mt-2 inline-block rounded-md bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-900',
   // UI STYLE: the green "See plans" button.
-  link: 'rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800',
+  link: 'btn btn-primary',
   // UI STYLE: the usage bars: two columns on wider screens, label row, grey track and green fill (red when full).
   bars: 'mt-5 grid gap-4 sm:grid-cols-2',
   barLabel: 'flex justify-between text-sm text-gray-700',
   barValue: 'font-semibold text-gray-900',
-  track: 'mt-1 h-2 rounded-full bg-gray-100',
-  fill: 'h-2 rounded-full bg-emerald-600',
-  fillFull: 'h-2 rounded-full bg-red-500',
+  track: 'mt-1.5 h-3.5 overflow-hidden rounded-full border-2 border-ink bg-sand',
+  fill: 'bar-grow h-full rounded-full bg-[repeating-linear-gradient(-45deg,var(--color-brand-500)_0_8px,var(--color-brand-600)_8px_16px)]',
+  fillFull: 'bar-grow h-full rounded-full bg-red-600',
 }
 
 // "My plan" on the host dashboard (#80): the current plan, when it ends, any plan waiting to

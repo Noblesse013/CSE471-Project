@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api } from '../lib/api.js'
+import { celebrate } from '../lib/confetti.js'
 import { formatDhaka } from '../lib/events.js'
 import { useNow } from '../lib/useNow.js'
 import ConfirmDialog from './ConfirmDialog.jsx'
@@ -25,6 +26,7 @@ export default function EventStatusActions({ event, onChanged }) {
     try {
       const { data, message } = await api(`/api/events/${event._id}/status`, { method: 'PATCH', body: { status: action } })
       setAction(null)
+      if (action === 'published') celebrate()
       onChanged(data, message)
     } catch (err) {
       setError(err.code === 'STATUS_CHANGED' ? 'The status was changed somewhere else. Reload the page.' : err.message)
@@ -40,19 +42,23 @@ export default function EventStatusActions({ event, onChanged }) {
         <button
           type="button" onClick={() => open('published')} disabled={!canPublish}
           title={canPublish ? undefined : 'Create the invitation first'}
-          className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+          className="btn btn-primary"
         >
           Publish
         </button>
       )}
+      {event.status === 'draft' && !canPublish && <span className="order-last basis-full text-xs text-gray-500 sm:order-none sm:basis-auto">Create the invitation to publish</span>}
       {event.status === 'published' && (
         <button
           type="button" onClick={() => open('completed')} disabled={!canComplete}
           title={canComplete ? undefined : `Available once the event starts (${formatDhaka(event.eventDate, { dateStyle: 'medium', timeStyle: 'short' })})`}
-          className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+          className="btn btn-primary"
         >
           Mark completed
         </button>
+      )}
+      {event.status === 'published' && !canComplete && (
+        <span className="order-last basis-full text-xs text-gray-500 sm:order-none sm:basis-auto">You can mark it completed once it starts</span>
       )}
 
       <ConfirmDialog

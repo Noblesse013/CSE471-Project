@@ -2,8 +2,8 @@
 //   <ContextCard title="Request context" rows={[{ label: 'Status', value: <StatusBadge … /> }]}>extra</ContextCard>
 export default function ContextCard({ title, rows = [], children }) {
   return (
-    <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-      <h2 className="text-lg font-semibold text-gray-900">{title}</h2>
+    <section className="card p-5 sm:p-6">
+      <h2 className="section-title">{title}</h2>
       <dl className="mt-4 space-y-4">
         {rows.filter(Boolean).map((row) => (
           <div key={row.label}>
@@ -21,12 +21,12 @@ export default function ContextCard({ title, rows = [], children }) {
 // The green "good to know" and amber "watch out" boxes from the mockups.
 export function NoteBox({ tone = 'green', title, children }) {
   const tones = {
-    green: 'border-emerald-200 bg-emerald-50 text-emerald-900',
-    amber: 'border-amber-200 bg-amber-50 text-amber-900',
-    red: 'border-red-200 bg-red-50 text-red-800',
+    green: 'alert-success',
+    amber: 'alert-warn',
+    red: 'alert-error',
   }
   return (
-    <div className={`rounded-lg border px-4 py-3 text-sm ${tones[tone]}`}>
+    <div className={`alert ${tones[tone]}`}>
       {title && <p className="font-semibold">{title}</p>}
       {children && <div className={title ? 'mt-1' : ''}>{children}</div>}
     </div>

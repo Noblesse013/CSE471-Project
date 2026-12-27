@@ -71,15 +71,15 @@ export default function GuestListPage() {
   const notFound = error && (error.code === 'EVENT_NOT_FOUND' || error.code === 'INVALID_ID')
   if (notFound) {
     return (
-      <main className="mx-auto max-w-5xl px-4 py-10">
-        <Link to="/dashboard/host" className="text-sm text-emerald-700 hover:underline">← My events</Link>
+      <main className="page">
+        <Link to="/dashboard/host" className="link text-sm">← My events</Link>
         <h1 className="mt-4 text-xl font-semibold text-gray-900">Event not found</h1>
       </main>
     )
   }
   if (!list) {
     return (
-      <main className="mx-auto max-w-5xl px-4 py-10 text-gray-500">
+      <main className="page text-gray-500">
         {error ? <p role="alert" className="text-red-700">Couldn&apos;t load the replies: {error.message}</p> : 'Loading the guest list…'}
       </main>
     )
@@ -95,9 +95,9 @@ export default function GuestListPage() {
     .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))
 
   return (
-    <main className="mx-auto max-w-5xl px-4 py-10">
-      <Link to={`/events/${id}`} className="text-sm text-emerald-700 hover:underline">← Back to the event</Link>
-      <h1 className="mt-2 text-2xl font-semibold text-gray-900">Guest list</h1>
+    <main className="page">
+      <Link to={`/events/${id}`} className="link text-sm">← Back to the event</Link>
+      <h1 className="page-title mt-2">Guest list</h1>
       {event && <p className="mt-1 text-gray-600">{event.title}</p>}
 
       <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4" aria-live="polite">
@@ -110,7 +110,7 @@ export default function GuestListPage() {
         Counted in people ({summary.replies} {summary.replies === 1 ? 'reply' : 'replies'} for {summary.expectedGuests} expected guests).
         {updatedAt && <> Updated {updatedAt.toLocaleTimeString('en-GB', { timeZone: 'Asia/Dhaka' })}, refreshes every {REFRESH_MS / 1000} seconds.</>}
         {' '}
-        <button type="button" onClick={loadReplies} className="font-medium text-emerald-700 hover:underline">Refresh now</button>
+        <button type="button" onClick={loadReplies} className="link">Refresh now</button>
       </p>
       {error && <p role="alert" className="mt-2 text-sm text-red-700">Couldn&apos;t refresh: {error.message}. Showing the last list.</p>}
 
@@ -131,7 +131,7 @@ export default function GuestListPage() {
           <span className="sr-only">Search guests</span>
           <input
             type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, email or phone"
-            className="w-64 rounded-md border border-gray-300 px-3 py-1.5 text-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+            className="input w-64"
           />
         </label>
       </div>
@@ -141,7 +141,7 @@ export default function GuestListPage() {
       ) : shown.length === 0 ? (
         <p className="mt-6 text-gray-600">No guests match.</p>
       ) : (
-        <div className="mt-4 overflow-x-auto rounded-xl border border-gray-200 bg-white">
+        <div className="card mt-4 overflow-x-auto">
           <table className="w-full min-w-[44rem] text-left text-sm">
             <thead className="border-b border-gray-200 bg-gray-50 text-gray-600">
               <tr>
@@ -185,7 +185,7 @@ export default function GuestListPage() {
 
 function Count({ label, value }) {
   return (
-    <div className="rounded-lg border border-gray-200 bg-white px-4 py-3">
+    <div className="card px-4 py-3">
       <p className="text-2xl font-semibold text-gray-900">{value}</p>
       <p className="text-sm text-gray-600">{label}</p>
     </div>

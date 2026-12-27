@@ -53,16 +53,16 @@ export default function AiFoodPlan({ event, onApplied }) {
         </div>
         <button
           type="button" onClick={ask} disabled={asking || noMenu}
-          className="rounded-md bg-violet-700 px-4 py-2 text-sm font-medium text-white hover:bg-violet-800 disabled:opacity-60"
+          className="btn btn-ai"
         >
-          {asking ? 'Asking AI…' : suggestion ? 'Ask again' : '✨ Improve food plan'}
+          {asking ? 'Asking AI…' : suggestion ? 'Ask again' : 'Improve food plan'}
         </button>
       </div>
       <div className="mt-1"><AiUsage refreshKey={aiRuns} /></div>
       {noMenu && <p className="mt-2 text-sm text-gray-600">Add dishes to the menu first.</p>}
 
       {error && (
-        <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p role="alert" className="alert alert-error mt-3">
           {error.message}
           {isPlanLimit(error) && <> <Link to={UPGRADE_PATH} className="font-medium underline">See plans</Link></>}
         </p>

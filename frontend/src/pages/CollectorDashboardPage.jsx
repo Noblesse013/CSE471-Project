@@ -120,7 +120,7 @@ export default function CollectorDashboardPage() {
               <span className="mt-3 block text-emerald-800">Your Telegram is linked, so new pickups also reach your phone.</span>
             ) : (
               <span className="mt-3 block">
-                <Link to="/settings/telegram" className="font-medium text-emerald-700 underline">Link Telegram</Link> to get new pickups on your phone.
+                <Link to="/settings/telegram" className="link">Link Telegram</Link> to get new pickups on your phone.
               </span>
             ))}
           </PanelEmpty>
@@ -182,7 +182,7 @@ export default function CollectorDashboardPage() {
                       )}
                       {coordinator && coordinator.email && active && (
                         <p className="mt-2 text-sm">
-                          <a href={`mailto:${coordinator.email}`} className="font-medium text-emerald-700 hover:underline">
+                          <a href={`mailto:${coordinator.email}`} className="link">
                             Email {coordinator.name || 'your coordinator'}
                           </a>
                         </p>
@@ -197,7 +197,7 @@ export default function CollectorDashboardPage() {
                           type="button"
                           onClick={() => advancePickup(pickup)}
                           disabled={Boolean(busyId)}
-                          className="rounded-md bg-emerald-700 px-4 py-3 text-base font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 sm:py-2 sm:text-sm"
+                          className="btn btn-primary text-base"
                         >
                           {busyId === pickup._id ? 'Updating…' : next.label}
                         </button>
@@ -217,7 +217,7 @@ export default function CollectorDashboardPage() {
                           type="button"
                           onClick={() => setProblemFor(pickup._id)}
                           disabled={Boolean(busyId) || delayBusy || problemBusy}
-                          className="rounded-md border border-red-300 bg-white px-4 py-2.5 text-sm sm:py-2 font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                          className="btn btn-danger"
                         >
                           Report a problem
                         </button>
@@ -253,9 +253,9 @@ async function sendReport(pickup, path, body, fallback) {
   return message || fallback
 }
 
-const FORM_INPUT = 'mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm'
+const FORM_INPUT = 'input mt-1'
 const FORM_LABEL = 'block text-xs font-medium text-gray-700'
-const CANCEL_BUTTON = 'rounded-md border border-gray-300 bg-white px-4 py-2 text-sm text-gray-800 hover:bg-gray-50 disabled:opacity-50'
+const CANCEL_BUTTON = 'btn btn-secondary'
 
 // "Report a delay": a reason and a new arrival time. The pickup window stays the same.
 function DelayForm({ pickup, busy, setBusy, onStart, onDone, onClose }) {
@@ -302,7 +302,7 @@ function DelayForm({ pickup, busy, setBusy, onStart, onDone, onClose }) {
       <div className="mt-3 flex flex-wrap gap-2">
         <button
           type="button" onClick={save} disabled={busy}
-          className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
+          className="btn btn-primary"
         >
           {busy ? 'Saving…' : 'Save delay'}
         </button>
@@ -358,7 +358,7 @@ function ProblemForm({ pickup, busy, setBusy, onStart, onDone, onClose }) {
       <div className="mt-3 flex flex-wrap gap-2">
         <button
           type="button" onClick={save} disabled={busy}
-          className="rounded-md bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-50"
+          className="btn btn-primary bg-red-700 hover:bg-red-800"
         >
           {busy ? 'Saving…' : 'Send report'}
         </button>
@@ -378,7 +378,7 @@ function PlaceLine({ label, address }) {
       {link && (
         <>
           {' · '}
-          <a href={link} target="_blank" rel="noreferrer" className="whitespace-nowrap font-medium text-emerald-700 hover:underline">
+          <a href={link} target="_blank" rel="noreferrer" className="link whitespace-nowrap">
             Open in Maps<span className="sr-only"> (opens in a new tab)</span>
           </a>
         </>

@@ -44,11 +44,11 @@ export default function LoginPage() {
     <AuthCard
       title="Log in"
       subtitle="Welcome back to UTSHOB."
-      footer={<>New here? <Link to="/register" className="font-medium text-emerald-700 hover:underline">Create an account</Link></>}
+      footer={<>New here? <Link to="/register" className="link">Create an account</Link></>}
     >
       <form onSubmit={submit} noValidate>
         <fieldset disabled={saving} className="space-y-4">
-        {message && <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{message}</p>}
+        {message && <p role="alert" className="alert alert-error">{message}</p>}
         <FormField label="Email" name="email" type="email" autoComplete="email" value={form.email} onChange={update} error={errors.email} />
         <FormField
           label="Password" name="password" type="password" autoComplete="current-password"
@@ -57,7 +57,7 @@ export default function LoginPage() {
         <button
           type="submit"
           disabled={saving}
-          className="w-full rounded-md bg-emerald-700 px-4 py-2 font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
+          className="btn btn-primary btn-block btn-lg mt-2"
         >
           {saving ? 'Logging in…' : 'Log in'}
         </button>

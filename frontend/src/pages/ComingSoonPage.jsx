@@ -6,7 +6,7 @@ import { DashboardPage, SECONDARY_BUTTON } from '../components/Dashboard.jsx'
 export default function ComingSoonPage({ eyebrow, title, summary, points = [], backTo, backLabel }) {
   return (
     <DashboardPage eyebrow={eyebrow} title={title}>
-      <section className="mt-8 max-w-2xl rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+      <section className="mt-8 max-w-2xl card p-6">
         <span className="inline-flex items-center rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-900">
           Coming in Module 3
         </span>

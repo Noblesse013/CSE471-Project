@@ -1,0 +1,7 @@
+# Not uploaded to Vercel: the settings live in the Vercel project instead (vercel env).
+.env
+.env.*
+node_modules
+tests
+postman
+docs

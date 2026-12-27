@@ -19,8 +19,8 @@ const FIELDS = [
   'pickupStart', 'pickupEnd', 'eventId',
 ]
 
-function emptyValues(eventId = '') {
-  return {
+function emptyValues(eventId = '', prefill = null) {
+  const values = {
     title: '',
     description: '',
     quantity: '',
@@ -32,6 +32,14 @@ function emptyValues(eventId = '') {
     pickupStart: '',
     pickupEnd: '',
     eventId,
+  }
+  if (!prefill) return values
+  // Filled in from an event's leftovers helper (lib/leftovers.js prefillFrom); all still editable.
+  return {
+    ...values,
+    ...prefill,
+    pickupStart: prefill.pickupStart ? toDhakaInput(prefill.pickupStart) : '',
+    pickupEnd: prefill.pickupEnd ? toDhakaInput(prefill.pickupEnd) : '',
   }
 }
 
@@ -101,13 +109,13 @@ function toBody(values) {
 // With `listing` it edits that post instead: filled in, no event choice (it can't change) and no
 // duplicate check. onSubmit(body) saves and may throw an ApiError.
 export default function FoodListingForm({
-  listing = null, requiresEvent: needsEvent = false, hostEvents = null, hostEventsError = '', initialEventId = '',
+  listing = null, requiresEvent: needsEvent = false, hostEvents = null, hostEventsError = '', initialEventId = '', prefill = null,
   submitLabel = 'Post food', savingLabel = 'Posting…', onSubmit, onCancel,
 }) {
   const editing = Boolean(listing)
   const requiresEvent = needsEvent && !editing
   const { values, errors, setErrors, set, update, locate } =
-    useFormValues(() => (editing ? valuesFrom(listing) : emptyValues(initialEventId)))
+    useFormValues(() => (editing ? valuesFrom(listing) : emptyValues(initialEventId, prefill)))
   const [message, setMessage] = useState(null)
   const [saving, setSaving] = useState(false)
   const [earliest] = useState(() => toDhakaInput(new Date()))
@@ -173,7 +181,7 @@ export default function FoodListingForm({
     <form onSubmit={submit} noValidate>
       <fieldset disabled={saving} className="space-y-5">
         {message && (
-          <div role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{message.text}</div>
+          <div role="alert" className="alert alert-error">{message.text}</div>
         )}
 
         <FormField
@@ -226,7 +234,7 @@ export default function FoodListingForm({
         {requiresEvent && (
           <div>
             {hostEventsError ? (
-              <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+              <p role="alert" className="alert alert-error">
                 Couldn&apos;t load your completed events: {hostEventsError}
               </p>
             ) : hostEvents === null ? (
@@ -239,7 +247,7 @@ export default function FoodListingForm({
               />
             )}
             {hostEvents && hostEvents.length === 0 && (
-              <p className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              <p className="alert alert-warn mt-2">
                 None of your events are completed yet. You can share leftovers after an event is marked completed.
               </p>
             )}
@@ -250,14 +258,14 @@ export default function FoodListingForm({
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-800 hover:bg-gray-50"
+            className="btn btn-secondary"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={saving}
-            className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
+            className="btn btn-primary"
           >
             {saving ? savingLabel : submitLabel}
           </button>

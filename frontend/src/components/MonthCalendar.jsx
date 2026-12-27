@@ -8,7 +8,7 @@ import { WEEKDAYS, addMonths, monthGrid, monthLabel } from '../lib/availability.
 // - minMonth / maxMonth: limit the month arrows ("YYYY-MM")
 export default function MonthCalendar({ month, onMonthChange, minMonth, maxMonth, calendar, today, blocked = {}, onDayClick, savingDate, loading }) {
   const byDate = Object.fromEntries((calendar || []).map((d) => [d.date, d]))
-  const arrow = 'rounded-md border border-gray-300 px-3 py-1 text-sm text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40'
+  const arrow = 'btn btn-secondary btn-sm disabled:cursor-not-allowed disabled:opacity-40'
 
   return (
     <div>

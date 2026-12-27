@@ -15,8 +15,8 @@ import { useNow } from '../lib/useNow.js'
 // and unlink. Laid out like the "Telegram Notification Settings" mockup (Figma): connection and
 // reminders on the left, the messages they will get on the right.
 
-const CARD = 'rounded-xl border border-gray-200 bg-white p-5 shadow-sm'
-const DANGER_BUTTON = 'rounded-md bg-red-50 px-4 py-2.5 text-sm font-medium text-red-700 hover:bg-red-100 disabled:opacity-60'
+const CARD = 'card p-5'
+const DANGER_BUTTON = 'alert alert-error'
 const POLL_MS = 4000
 
 export default function TelegramSettingsPage() {
@@ -109,7 +109,7 @@ export default function TelegramSettingsPage() {
       subtitle="Get Utshob reminders and updates in Telegram: assignments, pickup times, delays and cancellations."
     >
       <Notice>{notice}</Notice>
-      {error && <p role="alert" className="mt-6 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="alert alert-error mt-6">{error}</p>}
 
       {loadError && <div className="mt-8"><LoadError error={loadError} onRetry={load} what="your Telegram settings" /></div>}
       {!status && !loadError && <p className="mt-8 text-sm text-gray-500">Loading…</p>}
@@ -271,7 +271,7 @@ function MessagesCard({ role }) {
       <p className="mt-1 text-sm text-gray-600">Once Telegram is linked and reminders are on, Utshob messages you about:</p>
       <ul className="mt-4 space-y-3">
         {messageTypesFor(role).map((message) => (
-          <li key={message.title} className="rounded-lg border border-gray-200 bg-gray-50 px-4 py-3">
+          <li key={message.title} className="card-muted px-4 py-3">
             <p className="text-sm font-semibold text-emerald-700">{message.title}</p>
             <p className="mt-1 text-sm text-gray-800">{message.text}</p>
           </li>

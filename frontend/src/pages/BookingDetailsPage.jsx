@@ -18,13 +18,13 @@ const STYLES = {
   back: 'text-sm font-medium text-emerald-700 hover:underline',
   // UI STYLE: heading row (provider name + status), heading font and grey sub line.
   header: 'mt-4 flex flex-wrap items-start justify-between gap-3',
-  title: 'text-2xl font-semibold text-gray-900',
+  title: 'page-title',
   sub: 'mt-1 text-sm text-gray-600',
   // UI STYLE: loading and error messages.
   status: 'mt-6 text-sm text-gray-500',
   errorWrap: 'mt-6',
   // UI STYLE: the white details box and its two-column list of facts.
-  card: 'mt-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm',
+  card: 'card mt-6 p-5',
   facts: 'grid gap-3 text-sm sm:grid-cols-2',
   term: 'text-xs uppercase tracking-wide text-gray-500',
   value: 'text-gray-900',
@@ -32,13 +32,13 @@ const STYLES = {
   price: 'text-xl font-semibold text-emerald-800',
   // UI STYLE: the host's notes and the red cancellation box.
   notes: 'mt-4 text-sm text-gray-700',
-  cancelled: 'mt-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-800',
+  cancelled: 'alert alert-error mt-4',
   // UI STYLE: the "History" section heading and spacing.
   section: 'mt-8',
   heading: 'mb-3 text-sm font-semibold text-gray-800',
   // UI STYLE: the green "Pay deposit" button and the red checkout error.
-  payButton: 'mt-4 rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60',
-  payError: 'mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700',
+  payButton: 'btn btn-primary mt-4',
+  payError: 'alert alert-error mt-3',
 }
 
 // /bookings/:id (host or vendor; admins read only): one booking's details, its buttons and the

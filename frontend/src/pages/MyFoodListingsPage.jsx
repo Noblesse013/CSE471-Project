@@ -7,13 +7,14 @@ import {
   DashboardPage, FilterSelect, ListPanel, Notice, PanelEmpty, PanelNote, PRIMARY_BUTTON,
 } from '../components/Dashboard.jsx'
 import DietChips from '../components/DietChips.jsx'
+import { FoodLeft, FreshnessTimer, PostPicture } from '../components/FoodVisuals.jsx'
 import PickupJourney from '../components/PickupJourney.jsx'
 import PickupStatusBadge from '../components/PickupStatusBadge.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
 import { donorBento, shortWindow } from '../lib/dashboards.js'
 import { formatDhaka } from '../lib/events.js'
-import { LISTING_STATUS_STYLES, PICKUP_SOON_MS, formatQuantity, timeLeftLabel, useFoodUnits } from '../lib/food.js'
+import { LISTING_STATUS_STYLES, PICKUP_SOON_MS, formatQuantity, useFoodUnits } from '../lib/food.js'
 import { useNow } from '../lib/useNow.js'
 import { useAutoRefresh } from '../lib/useAutoRefresh.js'
 
@@ -149,16 +150,13 @@ export default function MyFoodListingsPage() {
 
       {/* Only the pickups in progress, each with its journey, so many posts never bury the live one. */}
       {bento && bento.coming.length > 0 && (
-        <section id="happening-now" aria-labelledby="happening-title" className="mt-8 scroll-mt-6 rounded-xl border border-emerald-200 bg-white shadow-sm">
-          <div className="flex items-center gap-2 border-b border-emerald-100 px-5 py-4">
-            <span aria-hidden="true" className="relative flex h-2.5 w-2.5">
-              <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-500 opacity-60 motion-safe:animate-ping" />
-              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-600" />
-            </span>
-            <h2 id="happening-title" className="text-lg font-semibold text-gray-900">Happening now</h2>
-            <span className="text-sm text-gray-500">{bento.coming.length} {bento.coming.length === 1 ? 'pickup' : 'pickups'}</span>
+        <section id="happening-now" aria-labelledby="happening-title" className="card mt-8 scroll-mt-6 overflow-hidden">
+          <div className="flex items-center gap-3 border-b-2 border-ink bg-turquoise-light px-5 py-4">
+            <span aria-hidden="true" className="live-dot h-2.5 w-2.5 rounded-full bg-brand-500" />
+            <h2 id="happening-title" className="section-title">Happening now</h2>
+            <span className="text-sm font-semibold text-gray-700">{bento.coming.length} {bento.coming.length === 1 ? 'pickup' : 'pickups'}</span>
           </div>
-          <ul className="divide-y divide-gray-100">
+          <ul className="divide-y-2 divide-dashed divide-ink/15">
             {bento.coming.map((c) => (
               <li key={c.key} className="px-5 py-4">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -211,7 +209,7 @@ export default function MyFoodListingsPage() {
         )}
         {shown.length > PAGE_SIZE && (
           <div className="border-t border-gray-100 px-5 py-3">
-            <button type="button" onClick={() => setShowAll((all) => !all)} className="text-sm font-medium text-emerald-700 hover:underline">
+            <button type="button" onClick={() => setShowAll((all) => !all)} className="link text-sm">
               {showAll ? 'Show fewer' : `Show all ${shown.length} posts`}
             </button>
           </div>
@@ -220,61 +218,58 @@ export default function MyFoodListingsPage() {
 
       <p className="mt-3 text-xs text-gray-500">
         {updatedAt && <>Updated {updatedAt.toLocaleTimeString('en-GB', { timeZone: 'Asia/Dhaka' })}, refreshes every {REFRESH_MS / 1000} seconds. </>}
-        <button type="button" onClick={loadListings} className="font-medium text-emerald-700 hover:underline">Refresh now</button>
+        <button type="button" onClick={loadListings} className="link">Refresh now</button>
       </p>
     </DashboardPage>
   )
 }
 
-// One food post as a short story: what, how much is taken, when, and who is coming for it.
+// One food post as a short story: the dish (steaming while fresh), how much is left, how long is
+// left to collect it, and who is coming for it.
 function PostCard({ post, units, now, deleting, rowError, onDelete }) {
   const percent = post.quantity > 0 ? Math.min(100, Math.round((post.reservedQuantity / post.quantity) * 100)) : 0
   const left = new Date(post.pickupEnd) - now
   const endingSoon = ['open', 'partially_reserved'].includes(post.status) && left > 0 && left <= PICKUP_SOON_MS
   return (
-    <li className={`rounded-xl border bg-white p-4 ${endingSoon ? 'border-amber-300' : 'border-gray-200'}`}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="text-lg font-semibold text-gray-900">
-            {post.title} <span className="font-normal text-gray-500">· {formatQuantity(post.quantity, post.unit, units)}</span>
-          </h3>
-          <p className="mt-0.5 flex flex-wrap items-center gap-2 text-sm">
-            <span className="font-semibold text-gray-900">{shortWindow(post.pickupStart, post.pickupEnd, now)}</span>
-            {endingSoon && (
-              <span className="whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">⏰ Ends in {timeLeftLabel(left)}</span>
-            )}
-          </p>
-          <p className="mt-0.5 truncate text-sm text-gray-600" title={post.pickupLocation.address}>{post.pickupLocation.address}</p>
+    <li className={`card p-4 sm:p-5 ${endingSoon ? 'ring-4 ring-marigold/60' : ''}`}>
+      <div className="flex items-start gap-4">
+        <PostPicture post={post} now={now} className="mt-5" />
+        <div className="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="text-lg font-bold text-ink">
+              {post.title} <span className="font-normal text-gray-500">· {formatQuantity(post.quantity, post.unit, units)}</span>
+            </h3>
+            <p className="mt-0.5 text-sm font-semibold text-gray-900">{shortWindow(post.pickupStart, post.pickupEnd, now)}</p>
+            <p className="mt-0.5 truncate text-sm text-gray-600" title={post.pickupLocation.address}>{post.pickupLocation.address}</p>
+            <div className="mt-2"><DietChips tags={post.dietaryTags} empty="No diet tags" /></div>
+          </div>
+          <StatusBadge status={post.status} styles={LISTING_STATUS_STYLES} />
         </div>
-        <StatusBadge status={post.status} styles={LISTING_STATUS_STYLES} />
       </div>
 
-      <div className="mt-3 max-w-xl">
+      <div className="mt-4 grid gap-4 rounded-[12px] bg-sand/60 p-3 sm:grid-cols-2">
+        <FoodLeft post={post} units={units} />
+        <FreshnessTimer post={post} now={now} />
         <span
-          className="block h-2 overflow-hidden rounded-full bg-gray-100"
+          className="block h-2.5 overflow-hidden rounded-full border-[1.5px] border-ink bg-paper sm:col-span-2"
           role="progressbar"
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={percent}
           aria-label={`Share of ${post.title} reserved`}
         >
-          <span className="block h-full bg-emerald-600" style={{ width: `${percent}%` }} />
+          <span className="bar-grow block h-full bg-leaf" style={{ width: `${percent}%` }} />
         </span>
-        <p className="mt-1 text-sm text-gray-700">
-          <strong>{formatQuantity(post.reservedQuantity, post.unit, units)}</strong> of {formatQuantity(post.quantity, post.unit, units)} reserved
-          {post.remainingQuantity > 0 && <span className="text-gray-500"> · {formatQuantity(post.remainingQuantity, post.unit, units)} left</span>}
-        </p>
       </div>
-      <div className="mt-2"><DietChips tags={post.dietaryTags} empty="No diet tags" /></div>
 
       {/* Who is holding the food and where its pickup is, so the donor knows who is coming. */}
       {(post.reservations || []).filter((r) => r.coordinator).map((r) => (
-        <div key={r._id} className="mt-3 rounded-lg bg-gray-50 px-3 py-2">
+        <div key={r._id} className="mt-3 rounded-[10px] border-2 border-dashed border-ink/20 bg-paper px-3 py-2">
           <p className="text-sm text-gray-700">
             <span className="font-semibold text-gray-900">{r.coordinator.name}</span>
             {' · '}{formatQuantity(r.quantity, r.unit, units)}
             {r.status === 'completed' && ' · picked up'}
-            {' · '}<a href={`mailto:${r.coordinator.email}?subject=${encodeURIComponent(`Pickup: ${post.title}`)}`} className="text-emerald-700 hover:underline">Email</a>
+            {' · '}<a href={`mailto:${r.coordinator.email}?subject=${encodeURIComponent(`Pickup: ${post.title}`)}`} className="link">Email</a>
             {/* The donor sees delays and cancellations straight away. */}
             {r.pickup?.revisedArrivalTime && r.pickup.active && (
               <span className="ml-2 inline-block whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
@@ -294,7 +289,7 @@ function PostCard({ post, units, now, deleting, rowError, onDelete }) {
             <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-gray-600">
               <PickupStatusBadge status={r.pickup.status} />
               {r.pickup.collector && <span>Collector: <span className="font-medium text-gray-800">{r.pickup.collector.name}</span></span>}
-              {LIVE_STATUSES.includes(r.pickup.status) && <a href="#happening-now" className="font-medium text-emerald-700 hover:underline">Follow it ↑</a>}
+              {LIVE_STATUSES.includes(r.pickup.status) && <a href="#happening-now" className="link">Follow it ↑</a>}
             </p>
           )}
           {r.pickup && r.pickup.status === 'pending' && <p className="mt-1 text-xs text-gray-600">The coordinator is choosing a collector.</p>}
@@ -304,7 +299,7 @@ function PostCard({ post, units, now, deleting, rowError, onDelete }) {
 
       <div className="mt-3 flex flex-wrap items-center gap-4 text-sm">
         {post.status === 'open' && (
-          <Link to={`/food/${post._id}/edit`} className="font-medium text-emerald-700 hover:underline">Edit</Link>
+          <Link to={`/food/${post._id}/edit`} className="link">Edit</Link>
         )}
         {post.canDelete && (
           <button type="button" onClick={onDelete} disabled={deleting} className="text-red-700 hover:underline disabled:opacity-50">

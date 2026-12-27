@@ -73,12 +73,12 @@ export default function RegisterPage() {
     <AuthCard
       title="Create your account"
       subtitle="One account for events, vendors and food sharing."
-      footer={<>Already have an account? <Link to="/login" className="font-medium text-emerald-700 hover:underline">Log in</Link></>}
+      footer={<>Already have an account? <Link to="/login" className="link">Log in</Link></>}
     >
       <form onSubmit={submit} noValidate>
         {/* Locked while saving, so the answer (e.g. "email taken") always matches what is on screen. */}
         <fieldset disabled={saving} className="space-y-4">
-        {message && <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{message}</p>}
+        {message && <p role="alert" className="alert alert-error">{message}</p>}
         <FormField label="Full name" name="name" autoComplete="name" value={form.name} onChange={update} error={errors.name} />
         <FormField label="Email" name="email" type="email" autoComplete="email" value={form.email} onChange={update} error={errors.email} />
         <FormField
@@ -142,7 +142,7 @@ export default function RegisterPage() {
         )}
 
         {NEEDS_VERIFICATION.includes(form.role) && (
-          <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          <p className="alert alert-warn">
             {verificationNote[form.role]} You can log in right away, and an admin will check your documents
             before you can use all features.
           </p>
@@ -151,7 +151,7 @@ export default function RegisterPage() {
         <button
           type="submit"
           disabled={saving}
-          className="w-full rounded-md bg-emerald-700 px-4 py-2 font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
+          className="btn btn-primary btn-block btn-lg mt-2"
         >
           {saving ? 'Creating account…' : 'Create account'}
         </button>

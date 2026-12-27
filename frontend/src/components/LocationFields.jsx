@@ -92,7 +92,7 @@ export default function LocationFields({
           type="button"
           onClick={locateMe}
           disabled={locating}
-          className="rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50 disabled:opacity-60"
+          className="btn btn-secondary btn-sm disabled:opacity-60"
         >
           {locating ? 'Finding your location…' : 'Use my location'}
         </button>
@@ -113,7 +113,7 @@ export default function LocationFields({
       {message && <p role="status" className="text-sm text-gray-700">{message}</p>}
 
       {hasPoint && !coordinateError && (
-        <p role="status" className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+        <p role="status" className="alert alert-success">
           <span aria-hidden="true">📍 </span>
           <span className="font-semibold">Location set</span>
           {source ? <> from {source}</> : null}

@@ -7,12 +7,16 @@ import {
 } from '../components/Dashboard.jsx'
 import ActiveEventLimit from '../components/ActiveEventLimit.jsx'
 import { EventAlerts } from '../components/EventInsights.jsx'
+import { Ticker } from '../components/Festive.jsx'
+import { JourneyMeter } from '../components/Journey.jsx'
+import { Countdown } from '../components/Motion.jsx'
 import MyPlanBox from '../components/MyPlanBox.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import { api } from '../lib/api.js'
 import { dayWord, daysAway, hostBento } from '../lib/dashboards.js'
 import { hostAlerts } from '../lib/eventInsights.js'
-import { EVENT_TYPE_LABELS, formatDhaka } from '../lib/events.js'
+import { EVENT_TYPE_LABELS, formatDhaka, placeOf, themeFor, themeStyle } from '../lib/events.js'
+import { eventJourney } from '../lib/journey.js'
 import { UPGRADE_PATH, useActiveEventLimit } from '../lib/plans.js'
 import { useNow } from '../lib/useNow.js'
 
@@ -34,14 +38,6 @@ const FILTERS = [
   { value: 'cancelled', label: 'Cancelled' },
 ]
 
-// "Shapla Convention Hall, Mirpur 1, Dhaka": the division is added only when the venue doesn't
-// already end with it (so it never reads "Dhaka, Dhaka").
-const placeOf = (event) => {
-  const venue = String(event.venue || '').trim()
-  const division = String(event.division || '').trim()
-  if (!division || venue.toLowerCase().endsWith(division.toLowerCase())) return venue
-  return venue ? `${venue}, ${division}` : division
-}
 const clock = (date) => formatDhaka(date, { hour: 'numeric', minute: '2-digit', hour12: true })
 
 // The host's dashboard (/dashboard/host): their own events, upcoming and past.
@@ -124,11 +120,13 @@ export default function MyEventsPage() {
           {lastCompleted ? (
             <span className="flex flex-wrap items-center justify-between gap-2">
               <span>Food left over from <span className="font-semibold">{lastCompleted.title}</span>? Share it with an orphanage nearby.</span>
-              <Link to={`/events/${lastCompleted._id}`} className="font-semibold text-emerald-700 hover:underline">Share leftovers →</Link>
+              <Link to={`/events/${lastCompleted._id}`} className="link">Share leftovers →</Link>
             </span>
           ) : 'After an event is completed, you can share its leftover food with orphanages from the event page.'}
         </Strip>
       </BentoGrid>
+
+      {events && events.length > 0 && <Ticker items={tickerWords(events, bento)} className="mt-8 rounded-[12px] border-x-2" />}
 
       <MyPlanBox />
 
@@ -141,19 +139,36 @@ export default function MyEventsPage() {
         {!events && !loadError && <PanelNote>Loading your events…</PanelNote>}
         {events && events.length === 0 && (
           <PanelEmpty title="No events yet">
-            <Link to="/events/new" className="font-medium text-emerald-700 underline">Create your first event</Link>.
+            <Link to="/events/new" className="link">Create your first event</Link>.
           </PanelEmpty>
         )}
         {events && events.length > 0 && shown.length === 0 && <PanelNote>No events here.</PanelNote>}
 
         {shown.length > 0 && (
-          <ul className="space-y-3 p-4">
+          <ul className="stagger divide-y-2 divide-dashed divide-ink/15">
             {shown.map((event) => <EventCard key={event._id} event={event} />)}
           </ul>
         )}
       </ListPanel>
     </DashboardPage>
   )
+}
+
+// The scrolling band on the dashboard: the numbers above, said out loud, and each upcoming
+// event's progress. Decoration only (the same facts are in the tiles and the list).
+function tickerWords(events, bento) {
+  const words = [`${bento.upcoming} upcoming`, `${bento.attending} guests coming`]
+  if (bento.drafts) words.push(`${bento.drafts} ${bento.drafts === 1 ? 'draft' : 'drafts'} to publish`)
+  if (bento.next) words.push(`Next up: ${bento.next.title} ${daysAway(bento.next.eventDate) || ''}`.trim())
+  events
+    .filter((event) => event.when === 'upcoming' && event.status !== 'cancelled')
+    .slice(0, 4)
+    .forEach((event) => {
+      const journey = eventJourney(event)
+      words.push(`${event.title}: ${journey.done}/${journey.total} steps`)
+    })
+  if (bento.completed) words.push(`${bento.completed} held`)
+  return words
 }
 
 // The big tile: the next event, when it is, and who is coming.
@@ -169,10 +184,11 @@ function NextEvent({ bento }) {
       title={`Next event · ${daysAway(event.eventDate) || 'soon'}`}
       action={{ to: `/events/${event._id}`, label: 'Open event' }}
     >
-      <p className="text-3xl font-bold leading-tight">{event.title}</p>
-      <p className="mt-1 text-sm text-emerald-50">
+      <p className="font-display text-3xl leading-tight [text-shadow:3px_3px_0_var(--color-ink)]">{event.title}</p>
+      <p className="mt-1 text-sm text-brand-50">
         {dayWord(event.eventDate)}, {clock(event.eventDate)} · {event.venue}
       </p>
+      <div className="mt-4"><Countdown to={event.eventDate} light /></div>
       <p className="mt-3 text-sm font-semibold">
         {event.status === 'draft'
           ? 'Draft: add an invitation and publish it so guests can reply.'
@@ -182,34 +198,43 @@ function NextEvent({ bento }) {
   )
 }
 
-// One event as a card: a calendar-style date, the title, where, and the replies so far.
+// One event as a ticket: a stub in the colour of its kind, a calendar-style date, the title,
+// where, the replies so far, and how far along its journey it is.
 function EventCard({ event }) {
   const rsvp = event.rsvpSummary || {}
   const showReplies = event.when === 'upcoming' && event.status === 'published'
   return (
-    <li className="flex gap-4 rounded-xl border border-gray-200 bg-white p-4">
-      <div aria-hidden="true" className="flex h-16 w-14 shrink-0 flex-col items-center justify-center rounded-lg bg-emerald-50 text-emerald-900">
-        <span className="text-xs font-semibold uppercase">{formatDhaka(event.eventDate, { month: 'short' })}</span>
-        <span className="text-2xl font-bold leading-none">{formatDhaka(event.eventDate, { day: 'numeric' })}</span>
+    <li style={themeStyle(event.eventType)} className="ticket-edge flex gap-4 py-5 pr-5 pl-7 transition-colors hover:bg-butter/40 sm:pr-6 sm:pl-8">
+      <div
+        aria-hidden="true"
+        style={{ backgroundColor: themeFor(event.eventType).soft }}
+        className="flex h-16 w-14 shrink-0 -rotate-2 flex-col items-center justify-center rounded-[10px] border-2 border-ink text-ink shadow-[2px_2px_0_var(--color-ink)] transition-transform hover:rotate-3"
+      >
+        <span className="text-[11px] font-extrabold tracking-wide uppercase">{formatDhaka(event.eventDate, { month: 'short' })}</span>
+        <span className="font-display text-2xl leading-none">{formatDhaka(event.eventDate, { day: 'numeric' })}</span>
       </div>
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <h3 className="text-lg font-semibold text-gray-900">{event.title}</h3>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h3 className="text-base font-semibold text-ink sm:text-lg">
+            <Link to={`/events/${event._id}`} className="hover:text-brand-700">{event.title}</Link>
+          </h3>
           <StatusBadge status={event.status} />
         </div>
-        <p className="text-sm text-gray-600">
+        <p className="mt-0.5 text-sm text-gray-600">
           {EVENT_TYPE_LABELS[event.eventType] || event.eventType} · {dayWord(event.eventDate)}, {clock(event.eventDate)}
+          <span className="hidden sm:inline"> · </span>
+          <span className="block truncate sm:inline" title={placeOf(event)}>{placeOf(event)}</span>
         </p>
-        <p className="truncate text-sm text-gray-600" title={placeOf(event)}>{placeOf(event)}</p>
         <p className="mt-1 text-sm text-gray-800">
           {showReplies
             ? <><span className="font-semibold">{rsvp.attending || 0} coming</span> of {event.guestCount} invited · {rsvp.awaitingReply || 0} not replied</>
             : <>{event.guestCount} guests</>}
         </p>
-        <div className="mt-2 flex flex-wrap gap-4 text-sm">
-          <Link to={`/events/${event._id}`} className="font-medium text-emerald-700 hover:underline">Open event →</Link>
-          <Link to={`/events/${event._id}/guests`} className="text-emerald-700 hover:underline">Guest list</Link>
-          <Link to={`/events/${event._id}/report`} className="text-emerald-700 hover:underline">Report</Link>
+        {event.when === 'upcoming' && <JourneyMeter event={event} />}
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          <Link to={`/events/${event._id}`} className="link">Open event →</Link>
+          <Link to={`/events/${event._id}/guests`} className="link">Guest list</Link>
+          <Link to={`/events/${event._id}/report`} className="link">Report</Link>
         </div>
       </div>
     </li>

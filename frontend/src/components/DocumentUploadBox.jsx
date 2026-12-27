@@ -45,7 +45,7 @@ export default function DocumentUploadBox({ providerId, docType, label, descript
   }
 
   return (
-    <li className="rounded-lg border border-gray-200 bg-white p-4">
+    <li className="card p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 className="font-medium text-gray-900">{label}</h3>
@@ -67,7 +67,7 @@ export default function DocumentUploadBox({ providerId, docType, label, descript
           </span>
           {document.fileUrl
             ? (
-              <a href={`${API_URL}${document.fileUrl}`} target="_blank" rel="noopener noreferrer" className="font-medium text-emerald-700 hover:underline">
+              <a href={`${API_URL}${document.fileUrl}`} target="_blank" rel="noopener noreferrer" className="link">
                 View
               </a>
             )
@@ -79,7 +79,7 @@ export default function DocumentUploadBox({ providerId, docType, label, descript
 
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <input id={inputId} type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" onChange={choose} disabled={uploading} className="sr-only" />
-        <label htmlFor={inputId} className={`cursor-pointer rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-800 hover:bg-gray-50 ${uploading ? 'pointer-events-none opacity-60' : ''}`}>
+        <label htmlFor={inputId} className={`cursor-pointer btn btn-secondary btn-sm ${uploading ? 'pointer-events-none opacity-60' : ''}`}>
           {file ? 'Choose another file' : document ? 'Replace file' : 'Choose file'}
         </label>
         {file && (
@@ -89,7 +89,7 @@ export default function DocumentUploadBox({ providerId, docType, label, descript
               type="button"
               onClick={() => (approved ? setConfirming(true) : upload())}
               disabled={uploading}
-              className="rounded-md bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
+              className="btn btn-primary"
             >
               {uploading ? 'Uploading…' : 'Upload'}
             </button>

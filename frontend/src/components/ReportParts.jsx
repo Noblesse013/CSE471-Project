@@ -50,7 +50,7 @@ export function FoodOutcomes({ food, detailed = false }) {
 
 export function Figure({ label, value, note, warn = false }) {
   return (
-    <div className="rounded-xl border border-gray-200 bg-white p-4">
+    <div className="card p-4">
       <p className="text-xs text-gray-500">{label}</p>
       <p className="mt-1 text-xl font-semibold text-gray-900">{value}</p>
       {note && <p className={`text-xs ${warn ? 'font-medium text-red-700' : 'text-gray-500'}`}>{note}</p>}
@@ -71,7 +71,7 @@ export function Table({ head, rows, empty, numeric = [] }) {
   if (rows.length === 0) return <p className="mt-2 text-sm text-gray-500">{empty}</p>
   const align = (i) => (numeric.includes(i) ? 'text-right' : 'text-left')
   return (
-    <div className="mt-2 overflow-x-auto rounded-lg border border-gray-200 bg-white">
+    <div className="card mt-2 overflow-x-auto">
       <table className="w-full text-sm">
         <thead className="border-b border-gray-200 bg-gray-50 text-xs text-gray-600">
           <tr>{head.map((h, i) => <th key={h} scope="col" className={`px-3 py-2 font-medium ${align(i)}`}>{h}</th>)}</tr>

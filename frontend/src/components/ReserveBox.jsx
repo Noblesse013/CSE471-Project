@@ -39,7 +39,7 @@ export default function ReserveBox({ match, request, onReserved, onStale }) {
   }
 
   if (request.stillNeeded <= 0) {
-    return <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800">You have reserved all you need.</p>
+    return <p className="alert alert-success">You have reserved all you need.</p>
   }
 
   return (
@@ -59,12 +59,12 @@ export default function ReserveBox({ match, request, onReserved, onStale }) {
           onChange={(event) => { setQuantity(event.target.value); setError('') }}
           aria-invalid={Boolean(error)}
           aria-describedby={error ? `${inputId}-error` : undefined}
-          className="block w-24 rounded-md border border-gray-300 px-2 py-2 text-sm text-gray-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+          className="input w-24"
         />
         <button
           type="submit"
           disabled={saving}
-          className="flex-1 rounded-md bg-emerald-700 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
+          className="btn btn-primary flex-1"
         >
           {saving ? 'Reserving…' : 'Reserve'}
         </button>

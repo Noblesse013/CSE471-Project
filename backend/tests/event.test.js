@@ -266,6 +266,10 @@ describe("Feature 1: events, invitations, RSVPs and food plan", () => {
 
     const good = { template: "modern", message: "Join us for {title}!", rsvpDeadline: inDays(10) };
     assert.equal((await api("PUT", `/api/events/${E.E02}/invitation`, { ...good, template: "neon" })).status, 400);
+    // The illustrated collection saves the same way.
+    const collection = await api("PUT", `/api/events/${E.E02}/invitation`, { ...good, template: "balloon_party" });
+    assert.equal(collection.status, 200);
+    assert.equal(collection.body.data.invitation.template, "balloon_party");
     assert.equal((await api("PUT", `/api/events/${E.E02}/invitation`, { ...good, message: "Hello {nickname}, welcome!" })).status, 400);
     assert.equal((await api("PUT", `/api/events/${E.E02}/invitation`, { ...good, rsvpDeadline: inDays(-1) })).status, 400);
     assert.equal((await api("PUT", `/api/events/${E.E02}/invitation`, { ...good, rsvpDeadline: inDays(20) })).status, 400, "deadline after the event");

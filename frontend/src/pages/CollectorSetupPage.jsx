@@ -66,9 +66,9 @@ export default function CollectorSetupPage() {
       <AuthCard
         title="Setup link not valid"
         subtitle="This link has expired or has already been used."
-        footer={<>Need a new link? Ask your coordinator. <Link to="/login" className="font-medium text-emerald-700 hover:underline">Log in</Link></>}
+        footer={<>Need a new link? Ask your coordinator. <Link to="/login" className="link">Log in</Link></>}
       >
-        <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{link.error}</p>
+        <p role="alert" className="alert alert-error">{link.error}</p>
       </AuthCard>
     )
   }
@@ -77,14 +77,14 @@ export default function CollectorSetupPage() {
     <AuthCard
       title="Set your password"
       subtitle={`For ${link.data.name} (${link.data.email})`}
-      footer={<>Already set your password? <Link to="/login" className="font-medium text-emerald-700 hover:underline">Log in</Link></>}
+      footer={<>Already set your password? <Link to="/login" className="link">Log in</Link></>}
     >
       <form onSubmit={submit} noValidate>
         <fieldset disabled={saving} className="space-y-4">
-          <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+          <p className="alert alert-success">
             This one-time link works once and expires in 7 days.
           </p>
-          {message && <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{message}</p>}
+          {message && <p role="alert" className="alert alert-error">{message}</p>}
           <FormField
             label="New password" name="password" type="password" autoComplete="new-password"
             value={form.password} onChange={update} error={errors.password}
@@ -97,7 +97,7 @@ export default function CollectorSetupPage() {
           <button
             type="submit"
             disabled={saving}
-            className="w-full rounded-md bg-emerald-700 px-4 py-2 font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
+            className="btn btn-primary btn-block"
           >
             {saving ? 'Saving...' : 'Set password and log in'}
           </button>

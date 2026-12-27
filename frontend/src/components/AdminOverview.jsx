@@ -21,7 +21,7 @@ const AREA = {
 function OverviewCard({ area, title, total, totalLabel, lines }) {
   const { color, icon } = AREA[area]
   return (
-    <section className="rounded-xl border border-l-4 border-gray-200 bg-white px-4 py-3 shadow-sm" style={{ borderLeftColor: color }}>
+    <section className="card border-l-4 px-4 py-3" style={{ borderLeftColor: color }}>
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-gray-600">
           <span aria-hidden="true" className="flex h-6 w-6 items-center justify-center rounded-md text-sm" style={{ backgroundColor: `${color}26` }}>{icon}</span>
@@ -166,7 +166,7 @@ export function RecentActivity({ overview }) {
               value={query}
               onChange={(event) => change(setQuery)(event.target.value)}
               placeholder="Search names, food…"
-              className="w-44 rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm"
+              className="input w-44"
             />
           </label>
           <FilterSelect label="What" value={kind} onChange={change(setKind)} options={KIND_FILTERS} />
@@ -182,7 +182,7 @@ export function RecentActivity({ overview }) {
           <button
             type="button"
             onClick={() => { setKind('all'); setRole('all'); setWhen('all'); setQuery(''); setLimit(PAGE) }}
-            className="font-medium text-emerald-700 hover:underline"
+            className="link"
           >
             Clear filters
           </button>
@@ -206,7 +206,7 @@ export function RecentActivity({ overview }) {
             Showing {shown.length} of {filtered.length}{filtering ? ' matching' : ''} · the latest 25 of each kind are kept here
           </span>
           {filtered.length > shown.length && (
-            <button type="button" onClick={() => setLimit((n) => n + PAGE)} className="font-medium text-emerald-700 hover:underline">
+            <button type="button" onClick={() => setLimit((n) => n + PAGE)} className="link">
               Show {Math.min(PAGE, filtered.length - shown.length)} more
             </button>
           )}

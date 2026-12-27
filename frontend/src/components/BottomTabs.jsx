@@ -36,7 +36,7 @@ export default function BottomTabs() {
     <>
       {/* Keeps the last part of each page above the tab bar. */}
       <div aria-hidden="true" className="h-20 md:hidden" />
-      <nav aria-label="Quick links" className="fixed inset-x-0 bottom-0 z-40 border-t border-gray-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+      <nav aria-label="Quick links" className="fixed inset-x-0 bottom-0 z-40 border-t-2 border-ink bg-canvas/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden">
         <ul className="mx-auto grid max-w-md" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
           {tabs.map((tab) => (
             <li key={tab.to}>
@@ -44,7 +44,7 @@ export default function BottomTabs() {
                 to={tab.to}
                 end
                 className={({ isActive }) => `flex min-h-[3.5rem] flex-col items-center justify-center gap-0.5 px-1 py-2 text-[11px] font-semibold leading-tight ${
-                  isActive ? 'text-emerald-700' : 'text-gray-600 hover:text-gray-900'
+                  isActive ? 'text-brand-700' : 'text-gray-500 hover:text-ink'
                 }`}
               >
                 <TabIcon to={tab.to} />

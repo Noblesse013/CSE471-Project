@@ -4,6 +4,8 @@ import AiInvitationDesign from '../components/AiInvitationDesign.jsx'
 import AiInvitationWording from '../components/AiInvitationWording.jsx'
 import FormField from '../components/FormField.jsx'
 import InvitationCard from '../components/InvitationCard.jsx'
+import DesignGallery, { PreviewDialog } from '../components/invitation/DesignGallery.jsx'
+import { designsFor, findDesign, occasionFor } from '../lib/invitationDesigns.js'
 import { api } from '../lib/api.js'
 import {
   INVITATION_FONTS, INVITATION_MESSAGE_MAX, INVITATION_MESSAGE_MIN, INVITATION_PALETTES, INVITATION_TEMPLATES, LOCKED_STATUSES, PLACEHOLDERS,
@@ -11,9 +13,17 @@ import {
 } from '../lib/events.js'
 import { fieldErrorFrom } from '../lib/fieldErrors.js'
 import { MAX_PHOTO_BYTES, PHOTO_TYPES } from '../lib/providers.js'
+import { PageLoading } from '../components/Motion.jsx'
 
 const FIELDS = ['template', 'palette', 'font', 'message', 'rsvpDeadline', 'coverImage']
 const DEFAULT_MESSAGE = 'Dear {guest},\n\nYou are warmly invited to {title} on {date} at {venue}.\n\nPlease let us know if you can come by {deadline}.'
+
+// The design a new invitation starts on: the first illustrated one for the kind of event, or the
+// classic card when there is none for it.
+function startingDesign(eventType) {
+  const occasion = occasionFor(eventType)
+  return occasion === 'all' ? 'classic' : designsFor(occasion)[0].value
+}
 
 // /events/:id/invitation: write the invitation (#12) with a live preview of what guests will see.
 export default function InvitationEditorPage() {
@@ -27,6 +37,7 @@ export default function InvitationEditorPage() {
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [now] = useState(() => new Date())
+  const [watching, setWatching] = useState(false)
   const messageRef = useRef(null)
 
   useEffect(() => {
@@ -37,7 +48,8 @@ export default function InvitationEditorPage() {
         setEvent(data)
         const inv = data.invitation
         setValues({
-          template: inv ? inv.template : 'classic',
+          // A new invitation starts on the first design for the kind of event.
+          template: inv ? inv.template : startingDesign(data.eventType),
           palette: (inv && inv.palette) || '',
           font: (inv && inv.font) || '',
           message: inv ? inv.message : DEFAULT_MESSAGE,
@@ -50,22 +62,22 @@ export default function InvitationEditorPage() {
     return () => { active = false }
   }, [id])
 
-  const backLink = <Link to={`/events/${id}`} className="text-sm text-emerald-700 hover:underline">← Back to the event</Link>
+  const backLink = <Link to={`/events/${id}`} className="link text-sm">← Back to the event</Link>
 
   if (loadError) {
     return (
-      <main className="mx-auto max-w-5xl px-4 py-10">
-        <Link to="/dashboard/host" className="text-sm text-emerald-700 hover:underline">← My events</Link>
+      <main className="page">
+        <Link to="/dashboard/host" className="link text-sm">← My events</Link>
         <p role="alert" className="mt-4 text-gray-700">
           {loadError.code === 'EVENT_NOT_FOUND' || loadError.code === 'INVALID_ID' ? 'Event not found.' : loadError.message}
         </p>
       </main>
     )
   }
-  if (!event || !values) return <main className="mx-auto max-w-5xl px-4 py-10 text-gray-500">Loading…</main>
+  if (!event || !values) return <PageLoading />
   if (LOCKED_STATUSES.includes(event.status)) {
     return (
-      <main className="mx-auto max-w-5xl px-4 py-10">
+      <main className="page">
         {backLink}
         <p className="mt-4 text-gray-700">This event is {event.status}, so its invitation can no longer be changed.</p>
       </main>
@@ -76,6 +88,13 @@ export default function InvitationEditorPage() {
     setValues((current) => ({ ...current, [name]: value }))
     setErrors((current) => ({ ...current, [name]: undefined }))
   }
+  // A collection design brings its own colours and font, so those choices are cleared.
+  const pickTemplate = (template) => {
+    set('template', template)
+    if (findDesign(template)) setValues((current) => ({ ...current, palette: '', font: '' }))
+  }
+  const design = findDesign(values.template)
+  const chosenLabel = (INVITATION_TEMPLATES.find((t) => t.value === values.template) || { label: values.template }).label
 
   // Puts {placeholder} where the cursor is in the message.
   function insertPlaceholder(key) {
@@ -167,34 +186,31 @@ export default function InvitationEditorPage() {
   })
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-10">
+    <main className="page">
       {backLink}
-      <h1 className="mt-2 text-2xl font-semibold text-gray-900">{event.invitation ? 'Edit the invitation' : 'Create the invitation'}</h1>
+      <h1 className="page-title mt-2">{event.invitation ? 'Edit the invitation' : 'Create the invitation'}</h1>
       <p className="mt-1 text-sm text-gray-600">Guests open it from a link you share. They can reply without an account until the deadline.</p>
 
-      <div className="mt-6 grid gap-8 lg:grid-cols-2">
-        <form onSubmit={save} noValidate className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+      <div className="mt-6">
+        <DesignGallery value={values.template} onChange={pickTemplate} event={event} message={previewMessage} />
+      </div>
+
+      <h2 className="section-title mt-10">2. Write your invitation</h2>
+      <div className="mt-4 grid gap-8 lg:grid-cols-2">
+        <form onSubmit={save} noValidate className="card p-6">
           <fieldset disabled={saving} className="space-y-5">
-            {message && <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{message}</p>}
+            {message && <p role="alert" className="alert alert-error">{message}</p>}
 
-            <fieldset>
-              <legend className="text-sm font-medium text-gray-800">Design</legend>
-              <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                {INVITATION_TEMPLATES.map((t) => (
-                  <label
-                    key={t.value}
-                    className={`cursor-pointer rounded-lg border p-3 text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-emerald-300 ${
-                      values.template === t.value ? 'border-emerald-600 bg-emerald-50 ring-1 ring-emerald-600' : 'border-gray-300 hover:border-gray-400'
-                    }`}
-                  >
-                    <input type="radio" name="template" value={t.value} className="sr-only" checked={values.template === t.value} onChange={() => set('template', t.value)} />
-                    <span className="block font-medium text-gray-900">{t.label}</span>
-                    <span className="mt-0.5 block text-gray-600">{t.description}</span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
+            <p className="rounded-[10px] border-2 border-ink bg-butter/60 px-3 py-2 text-sm text-ink">
+              Design: <strong>{chosenLabel}</strong>{' '}
+              <a href="#gallery-heading" className="link">change</a>
+            </p>
 
+            {design ? (
+              <p className="text-sm text-gray-700">
+                This design has its own colours and lettering. To pick your own, choose one of the <strong>Simple</strong> designs.
+              </p>
+            ) : (<>
             <fieldset>
               <legend className="text-sm font-medium text-gray-800">Colours</legend>
               <div className="mt-2 flex flex-wrap gap-2">
@@ -222,7 +238,7 @@ export default function InvitationEditorPage() {
               <label htmlFor="font" className="block text-sm font-medium text-gray-800">Font</label>
               <select
                 id="font" value={values.font} onChange={(e) => set('font', e.target.value)}
-                className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900 shadow-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                className="input mt-1"
               >
                 <option value="">The template's own font</option>
                 {INVITATION_FONTS.map((f) => <option key={f.value} value={f.value} style={{ fontFamily: f.family }}>{f.label}</option>)}
@@ -230,6 +246,7 @@ export default function InvitationEditorPage() {
               {errors.palette && <p className="mt-1 text-sm text-red-600">{errors.palette}</p>}
               {errors.font && <p className="mt-1 text-sm text-red-600">{errors.font}</p>}
             </div>
+            </>)}
 
             <div>
               <label htmlFor="message" className="block text-sm font-medium text-gray-800">Message</label>
@@ -280,7 +297,7 @@ export default function InvitationEditorPage() {
               <input type="file" id="cover-input" accept={PHOTO_TYPES.join(',')} onChange={uploadCover} className="sr-only" disabled={uploading} />
               <label
                 htmlFor="cover-input"
-                className={`rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-800 hover:bg-gray-50 has-[:focus-visible]:ring-2 ${uploading ? 'cursor-wait opacity-60' : 'cursor-pointer'}`}
+                className={`btn btn-secondary btn-sm has-[:focus-visible]:ring-2 ${uploading ? 'cursor-wait opacity-60' : 'cursor-pointer'}`}
               >
                 {uploading ? 'Uploading…' : 'Upload a picture'}
               </label>
@@ -292,10 +309,10 @@ export default function InvitationEditorPage() {
             </div>
 
             <div className="flex justify-end gap-3 pt-2">
-              <button type="button" onClick={() => navigate(`/events/${id}`)} className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-800 hover:bg-gray-50">
+              <button type="button" onClick={() => navigate(`/events/${id}`)} className="btn btn-secondary">
                 Cancel
               </button>
-              <button type="submit" disabled={uploading} className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60">
+              <button type="submit" disabled={uploading} className="btn btn-primary">
                 {saving ? 'Saving…' : 'Save invitation'}
               </button>
             </div>
@@ -303,8 +320,19 @@ export default function InvitationEditorPage() {
         </form>
 
         <section aria-labelledby="preview-heading">
-          <h2 id="preview-heading" className="text-sm font-medium text-gray-500">Preview: what guests will see</h2>
-          <div className="mt-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="preview-heading" className="text-sm font-medium text-gray-500">Preview: what guests will see</h2>
+            {design && <button type="button" onClick={() => setWatching(true)} className="btn btn-secondary btn-sm">▶ Watch the opening</button>}
+          </div>
+          {watching && design && (
+            <PreviewDialog
+              design={design}
+              card={{ title: event.title, eventDate: event.eventDate, venue: event.venue, division: event.division }}
+              message={previewMessage}
+              onClose={() => setWatching(false)}
+            />
+          )}
+          <div className="mt-2 lg:sticky lg:top-24">
             <InvitationCard
               template={values.template}
               title={event.title}

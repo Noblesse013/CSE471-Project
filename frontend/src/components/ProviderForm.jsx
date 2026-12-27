@@ -99,7 +99,7 @@ export default function ProviderForm({ initialValues, editing = false, submitLab
     <form onSubmit={submit} noValidate>
       {/* Locked while saving: no double "Create", and errors always match what is on screen. */}
       <fieldset disabled={saving} className="space-y-5">
-        {message && <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{message}</p>}
+        {message && <p role="alert" className="alert alert-error">{message}</p>}
 
         <FormField label="Business name" name="name" value={values.name} onChange={update} error={errors.name} />
 
@@ -161,12 +161,12 @@ export default function ProviderForm({ initialValues, editing = false, submitLab
         <LocationField value={values.location} onChange={(location) => set('location', location)} errors={errors.location} />
 
         <div className="flex justify-end gap-3 pt-2">
-          <button type="button" onClick={onCancel} className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-800 hover:bg-gray-50">
+          <button type="button" onClick={onCancel} className="btn btn-secondary">
             Cancel
           </button>
           <button
             type="submit"
-            className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
+            className="btn btn-primary"
           >
             {saving ? savingLabel : submitLabel}
           </button>

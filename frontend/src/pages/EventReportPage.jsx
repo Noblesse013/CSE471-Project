@@ -5,6 +5,7 @@ import { formatDhaka, formatTaka } from '../lib/events.js'
 import { UPGRADE_PATH, needsUpgrade } from '../lib/plans.js'
 import { CONTRIBUTOR_TYPE_LABELS } from '../lib/reports.js'
 import { Figure, FoodOutcomes, Table } from '../components/ReportParts.jsx'
+import { PageLoading } from '../components/Motion.jsx'
 
 // /events/:id/report (#100): the event's money and food outcomes.
 //   Money: budget, what was spent, contributions that actually arrived (pledges are listed apart
@@ -40,50 +41,50 @@ export default function EventReportPage() {
     }
   }
 
-  const back = <Link to={`/events/${id}`} className="text-sm text-emerald-700 hover:underline">← Back to the event</Link>
+  const back = <Link to={`/events/${id}`} className="link text-sm">← Back to the event</Link>
   if (loadError) {
     return (
-      <main className="mx-auto max-w-5xl px-4 py-10">
+      <main className="page">
         {back}
         <p role="alert" className="mt-4 text-gray-700">{loadError.code === 'EVENT_NOT_FOUND' ? 'Event not found.' : loadError.message}</p>
       </main>
     )
   }
-  if (!report) return <main className="mx-auto max-w-5xl px-4 py-10 text-gray-500">Loading the report…</main>
+  if (!report) return <PageLoading />
 
   const { money, food, access } = report
   const detailed = access.level === 'detailed'
 
   return (
-    <main className="mx-auto max-w-5xl px-4 py-10">
+    <main className="page">
       {back}
       <header className="mt-2 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Report: {report.event.title}</h1>
+          <h1 className="page-title">Report: {report.event.title}</h1>
           <p className="mt-1 text-sm text-gray-600">
             {formatDhaka(report.event.eventDate)} · {access.plan} plan, {detailed ? 'detailed' : 'summary'} report
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {access.canConsolidate && (
-            <Link to="/reports" className="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-800 hover:bg-gray-50">All my events</Link>
+            <Link to="/reports" className="btn btn-secondary btn-sm">All my events</Link>
           )}
           {access.canDownload ? (
             <button
               type="button" onClick={download} disabled={downloading}
-              className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
+              className="btn btn-primary"
             >
               {downloading ? 'Preparing…' : 'Download (CSV)'}
             </button>
           ) : (
             <p className="text-sm text-gray-600">
-              Downloads come with Plus. <Link to={UPGRADE_PATH} className="font-medium text-emerald-700 underline">See plans</Link>
+              Downloads come with Plus. <Link to={UPGRADE_PATH} className="link">See plans</Link>
             </p>
           )}
         </div>
       </header>
       {downloadError && (
-        <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p role="alert" className="alert alert-error mt-3">
           {downloadError.message}
           {needsUpgrade(downloadError) && <> <Link to={UPGRADE_PATH} className="font-medium underline">See plans</Link></>}
         </p>
@@ -162,7 +163,7 @@ export default function EventReportPage() {
 
       {!detailed && (
         <p className="mt-8 rounded-md bg-gray-50 px-4 py-3 text-sm text-gray-700">
-          Every expense, contribution and delivery line comes with the Pro plan. <Link to={UPGRADE_PATH} className="font-medium text-emerald-700 underline">See plans</Link>
+          Every expense, contribution and delivery line comes with the Pro plan. <Link to={UPGRADE_PATH} className="link">See plans</Link>
         </p>
       )}
     </main>

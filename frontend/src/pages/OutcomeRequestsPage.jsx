@@ -38,7 +38,7 @@ function DecisionForm({ request, decision, onDone, onClose }) {
   }
 
   return (
-    <form onSubmit={(event) => { event.preventDefault(); submit() }} className="mt-3 rounded-lg border border-gray-200 bg-gray-50 p-4">
+    <form onSubmit={(event) => { event.preventDefault(); submit() }} className="mt-3 card-muted p-4">
       <p className="text-sm text-gray-600">
         {approving
           ? 'Approving applies the change to the food record and tells the requester and the donor.'
@@ -51,7 +51,7 @@ function DecisionForm({ request, decision, onDone, onClose }) {
           className={INPUT}
         />
       </label>
-      {error && <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="alert alert-error mt-3">{error}</p>}
       <div className="mt-3 flex flex-wrap gap-3">
         <button type="submit" disabled={busy} className={`${approving ? PRIMARY_BUTTON : SECONDARY_BUTTON} disabled:opacity-60`}>
           {busy ? 'Saving…' : approving ? 'Approve request' : 'Reject request'}

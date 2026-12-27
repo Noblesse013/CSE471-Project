@@ -19,14 +19,15 @@ import {
   ACTIVE_STATUSES, FINISHED_STATUSES, NEXT_STATUS, PROBLEM_LABELS, describeActivity, formatDateTime, formatTime,
   formatWindow, isDelayed, pickupRef,
 } from '../lib/pickups.js'
+import { PageLoading } from '../components/Motion.jsx'
 
 // /pickups/:id: Pickup Tracking (#83-#85), laid out like the mockups (Figma): the pickup journey with
 // its actions (Update progress, Report delay, Assign collector, Cancel pickup), then the pickup and
 // destination details beside the latest update and the full activity history.
 
-const CARD = 'rounded-xl border border-gray-200 bg-white p-5 shadow-sm'
-const DANGER_BUTTON = 'rounded-md bg-red-50 px-4 py-2.5 text-sm font-medium text-red-700 hover:bg-red-100 disabled:opacity-60'
-const OUTLINE_BUTTON = 'inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-emerald-800 hover:bg-gray-50'
+const CARD = 'card p-5'
+const DANGER_BUTTON = 'alert alert-error'
+const OUTLINE_BUTTON = 'btn btn-secondary items-center gap-1.5'
 const VEHICLES = { on_foot: 'On foot', bicycle: 'Bicycle', motorbike: 'Motorbike', car: 'Car', van: 'Van' }
 const REFRESH_MS = 20000
 const MODES = ['progress', 'delay', 'cancel', 'assign']
@@ -57,13 +58,13 @@ export default function PickupTrackingPage() {
 
   if (loadError) {
     return (
-      <main className="mx-auto max-w-6xl px-4 py-10">
+      <main className="page">
         <LoadError error={loadError} onRetry={load} what="this pickup" />
-        <Link to="/pickups" className="mt-4 inline-block text-sm text-emerald-700 hover:underline">← Pickup dashboard</Link>
+        <Link to="/pickups" className="link text-sm mt-4 inline-block">← Pickup dashboard</Link>
       </main>
     )
   }
-  if (!pickup) return <main className="mx-auto max-w-6xl px-4 py-10 text-sm text-gray-500">Loading…</main>
+  if (!pickup) return <PageLoading />
 
   const amount = formatQuantity(pickup.quantity, pickup.unit, units)
   const finished = FINISHED_STATUSES.includes(pickup.status)
@@ -79,8 +80,8 @@ export default function PickupTrackingPage() {
 
   return (
     <div className="min-h-[calc(100vh-4rem)] bg-gray-50">
-    <main className="mx-auto max-w-6xl px-4 py-10">
-      <Link to="/pickups" className="text-sm text-emerald-700 hover:underline">← Pickup dashboard</Link>
+    <main className="page">
+      <Link to="/pickups" className="link text-sm">← Pickup dashboard</Link>
       <div className="mt-3">
         <PageHeading
           eyebrow="Pickup coordination"
@@ -183,7 +184,7 @@ export default function PickupTrackingPage() {
             {pickup.instructions && <div className="sm:col-span-2"><Detail label="Instructions for the collector" value={pickup.instructions} /></div>}
           </dl>
           {requestId && (
-            <Link to={`/food/requests/${requestId}`} className="mt-5 inline-block text-sm font-medium text-emerald-700 hover:underline">Open the food request →</Link>
+            <Link to={`/food/requests/${requestId}`} className="link text-sm mt-5 inline-block">Open the food request →</Link>
           )}
         </section>
 

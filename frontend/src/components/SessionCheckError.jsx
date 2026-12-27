@@ -6,7 +6,7 @@ export default function SessionCheckError({ error, onRetry }) {
       <p role="alert" className="mt-2 text-sm text-gray-600">{error.message}</p>
       <button
         onClick={onRetry}
-        className="mt-6 rounded-md bg-emerald-700 px-4 py-2 font-medium text-white hover:bg-emerald-800"
+        className="btn btn-primary mt-6"
       >
         Try again
       </button>

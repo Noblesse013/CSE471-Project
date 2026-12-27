@@ -60,7 +60,7 @@ function NumbersTable({ caption, columns, rows }) {
 function ChartCard({ title, subtitle, children, className = '' }) {
   const id = useId()
   return (
-    <section aria-labelledby={id} className={`rounded-xl border border-gray-200 bg-white p-5 shadow-sm ${className}`}>
+    <section aria-labelledby={id} className={`card p-5 ${className}`}>
       <h3 id={id} className="font-semibold text-gray-900">{title}</h3>
       {subtitle && <p className="text-xs text-gray-500">{subtitle}</p>}
       <div className="mt-4">{children}</div>
@@ -92,7 +92,7 @@ function SegmentedBar({ label, parts }) {
                 key={p.label}
                 tabIndex={0}
                 aria-label={`${p.label}: ${p.n} (${share(p.n, total)}%)`}
-                className="group relative flex items-center justify-center rounded-[4px] text-xs font-semibold tabular-nums outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-gray-500 focus-visible:ring-offset-1"
+                className="bar-grow group relative flex items-center justify-center rounded-[4px] text-xs font-semibold tabular-nums outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-gray-500 focus-visible:ring-offset-1"
                 style={{ width: `${pct}%`, minWidth: '8px', backgroundColor: p.color, color: INK_ON[p.color] || '#ffffff' }}
               >
                 {/* Only print the number where it fits comfortably. */}
@@ -248,7 +248,7 @@ export function RolesChart({ overview }) {
               <span
                 tabIndex={0}
                 aria-label={`${row.label}: ${row.n} (${share(row.n, users.total)}% of users)`}
-                className="group relative block h-4 rounded-r-[4px] outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+                className="bar-grow group relative block h-4 rounded-r-[4px] outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
                 style={{ width: `${Math.max(row.n ? 2 : 0, (row.n / max) * 85)}%`, backgroundColor: BRAND }}
               >
                 <Tooltip>{row.label}: {row.n} · {share(row.n, users.total)}% of users</Tooltip>

@@ -1,18 +1,24 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/auth-context.js'
+import { celebrate } from '../lib/confetti.js'
 import { initials, navigationFor } from '../lib/navigation.js'
 import { ROLE_LABELS } from '../lib/roles.js'
+import LanguageSwitch from './LanguageSwitch.jsx'
 import NotificationBell from './NotificationBell.jsx'
 
-const linkClass = ({ isActive }) => `rounded-md px-3 py-2 text-sm font-medium ${
-  isActive ? 'bg-emerald-50 text-emerald-800' : 'text-gray-700 hover:bg-gray-100'
+const linkClass = ({ isActive }) => `rounded-[10px] border-2 px-3 py-1.5 text-sm font-bold transition-colors ${
+  isActive ? 'border-ink bg-marigold text-ink shadow-[0_2px_0_var(--color-ink)]' : 'border-transparent text-ink hover:border-ink/20 hover:bg-butter'
 }`
-const mobileLinkClass = ({ isActive }) => `block rounded-md px-3 py-2 text-sm font-medium ${
-  isActive ? 'bg-emerald-50 text-emerald-800' : 'text-gray-700 hover:bg-gray-100'
+// The main links on wide screens: the marigold marker behind them shows the active one.
+const deskLinkClass = ({ isActive }) => `relative z-10 rounded-[10px] border-2 border-transparent px-3 py-1.5 text-sm font-bold text-ink transition-colors ${
+  isActive ? '' : 'hover:text-brand-800'
 }`
-const menuItemClass = ({ isActive }) => `block px-4 py-2 text-sm ${
-  isActive ? 'bg-emerald-50 text-emerald-800' : 'text-gray-700 hover:bg-gray-50'
+const mobileLinkClass = ({ isActive }) => `block rounded-[10px] border-2 px-3.5 py-2.5 text-sm font-bold ${
+  isActive ? 'border-ink bg-marigold text-ink' : 'border-transparent text-ink hover:bg-butter'
+}`
+const menuItemClass = ({ isActive }) => `mx-1.5 block rounded-lg px-3 py-2 text-sm ${
+  isActive ? 'bg-butter font-bold text-ink' : 'text-gray-700 hover:bg-sand'
 }`
 
 // The site navbar, on every page (#8, #23). Each role gets links to the pages it can use
@@ -28,6 +34,39 @@ export default function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false)
   const accountRef = useRef(null)
   const { main, account } = navigationFor(user)
+
+  // A soft shadow under the bar once the page is scrolled, so it reads as floating above it.
+  const [scrolled, setScrolled] = useState(false)
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8)
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+
+  // The marker slides to the link under the mouse, and back to the active one (or away) after.
+  const linksRef = useRef(null)
+  const markerRef = useRef(null)
+  function moveMarker(link) {
+    const marker = markerRef.current
+    if (!marker) return
+    if (!link) { marker.style.opacity = '0'; return }
+    marker.style.opacity = '1'
+    marker.style.setProperty('--x', `${link.offsetLeft}px`)
+    marker.style.setProperty('--w', `${link.offsetWidth}px`)
+  }
+  const markActive = () => moveMarker(linksRef.current && linksRef.current.querySelector('a[aria-current="page"]'))
+  useLayoutEffect(() => {
+    markActive()
+    // Turn the slide on only after the first placement, so it doesn't fly in from the left.
+    const frame = requestAnimationFrame(() => { if (markerRef.current) markerRef.current.dataset.ready = 'true' })
+    if (document.fonts) document.fonts.ready.then(markActive)
+    window.addEventListener('resize', markActive)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('resize', markActive)
+    }
+  })
 
   // Close both menus after moving to another page.
   const [lastPath, setLastPath] = useState(location.pathname)
@@ -70,22 +109,43 @@ export default function Navbar() {
   const roleLabel = user ? ROLE_LABELS[user.role] || user.role : ''
 
   return (
-    <header className="sticky top-0 z-40 border-b border-gray-200 bg-white/95 backdrop-blur">
-      <nav aria-label="Main" className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4">
+    <header data-scrolled={scrolled} className="site-header sticky top-0 z-40 border-b-2 border-ink bg-canvas/90 backdrop-blur-md">
+      <nav aria-label="Main" className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-6">
-          <Link to="/" className="flex shrink-0 items-baseline gap-2">
-            <span className="font-serif text-xl font-bold text-gray-900 sm:text-2xl">Utshob</span>
-            <span className="hidden text-sm text-amber-700 sm:inline" lang="bn">উৎসব</span>
+          <Link
+            to="/"
+            className="group flex shrink-0 items-center gap-2.5"
+            aria-label="Utshob home"
+            onClick={(event) => {
+              const box = event.currentTarget.getBoundingClientRect()
+              celebrate({ x: (box.left + 20) / window.innerWidth, y: (box.top + 20) / window.innerHeight, count: 70 })
+            }}
+          >
+            <span aria-hidden="true" className="flex h-10 w-10 -rotate-6 items-center justify-center rounded-[10px] border-2 border-ink bg-marigold text-xl leading-none font-extrabold text-ink shadow-[2px_2px_0_var(--color-ink)] transition-transform duration-300 group-hover:rotate-[354deg] group-hover:bg-marigold-light" lang="bn">উ</span>
+            <span className="flex items-baseline gap-2">
+              <span className="font-display text-xl text-ink sm:text-2xl">Utshob</span>
+              <span className="hidden text-base font-bold text-brand-700 sm:inline" lang="bn">উৎসব</span>
+            </span>
           </Link>
           {!loading && (
-            <div className="hidden items-center gap-1 md:flex">
-              {main.map((item) => <NavLink key={item.to} to={item.to} className={linkClass}>{item.label}</NavLink>)}
+            <div
+              ref={linksRef}
+              className="relative hidden items-center gap-1 md:flex"
+              onMouseOver={(event) => {
+                const link = event.target instanceof Element && event.target.closest('a')
+                if (link) moveMarker(link)
+              }}
+              onMouseLeave={markActive}
+            >
+              <span ref={markerRef} aria-hidden="true" className="nav-marker" style={{ opacity: 0 }} />
+              {main.map((item) => <NavLink key={item.to} to={item.to} className={deskLinkClass}>{item.label}</NavLink>)}
             </div>
           )}
         </div>
 
         {!loading && (
           <div className="flex items-center gap-1">
+            <LanguageSwitch className="mr-1" />
             {user ? (
               <>
                 <NotificationBell />
@@ -95,9 +155,9 @@ export default function Navbar() {
                     onClick={() => setAccountOpen((open) => !open)}
                     aria-expanded={accountOpen}
                     aria-haspopup="menu"
-                    className="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-gray-100"
+                    className="flex items-center gap-2 rounded-full py-1 pr-2.5 pl-1 hover:bg-sand"
                   >
-                    <span aria-hidden="true" className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-50 text-xs font-semibold text-emerald-800">
+                    <span aria-hidden="true" className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-ink bg-turquoise text-xs font-extrabold text-ink">
                       {initials(user.name)}
                     </span>
                     <span className="hidden text-left leading-tight lg:block">
@@ -108,8 +168,8 @@ export default function Navbar() {
                     <span className="sr-only">Account menu</span>
                   </button>
                   {accountOpen && (
-                    <div role="menu" className="absolute right-0 mt-2 w-60 overflow-hidden rounded-xl border border-gray-200 bg-white py-1 shadow-lg">
-                      <div className="border-b border-gray-100 px-4 py-3">
+                    <div role="menu" className="absolute right-0 mt-2 w-64 overflow-hidden rounded-[14px] border-2 border-ink bg-paper pb-1.5 shadow-raised">
+                      <div className="mb-1.5 border-b-2 border-ink bg-butter px-4 py-3">
                         <p className="truncate text-sm font-semibold text-gray-900">{user.name}</p>
                         <p className="truncate text-xs text-gray-500">{user.email || roleLabel}</p>
                         {user.status === 'pending' && (
@@ -124,7 +184,7 @@ export default function Navbar() {
                         role="menuitem"
                         onClick={handleLogout}
                         disabled={leaving}
-                        className="block w-full border-t border-gray-100 px-4 py-2 text-left text-sm text-red-700 hover:bg-red-50 disabled:opacity-60"
+                        className="mx-1.5 mt-1.5 block w-[calc(100%-0.75rem)] rounded-lg border-t border-gray-100 px-3 py-2 text-left text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-60"
                       >
                         {leaving ? 'Logging out…' : 'Log out'}
                       </button>
@@ -135,7 +195,7 @@ export default function Navbar() {
             ) : (
               <>
                 <NavLink to="/login" className={linkClass}>Log in</NavLink>
-                <Link to="/register" className="rounded-md bg-emerald-700 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-800 sm:px-4">
+                <Link to="/register" className="btn btn-primary ml-1 px-4 py-2">
                   Join
                 </Link>
               </>
@@ -147,7 +207,7 @@ export default function Navbar() {
                 onClick={() => setMobileOpen((open) => !open)}
                 aria-expanded={mobileOpen}
                 aria-controls="mobile-menu"
-                className="rounded-md p-2 text-gray-700 hover:bg-gray-100 md:hidden"
+                className="rounded-full p-2 text-gray-700 hover:bg-sand md:hidden"
               >
                 <span className="sr-only">{mobileOpen ? 'Close menu' : 'Open menu'}</span>
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-6 w-6">
@@ -162,10 +222,10 @@ export default function Navbar() {
       </nav>
 
       {mobileOpen && !loading && (
-        <div id="mobile-menu" className="border-t border-gray-200 bg-white px-4 py-3 md:hidden">
+        <div id="mobile-menu" className="border-t border-gray-200/70 bg-canvas px-4 py-3 md:hidden">
           {user && (
             <div className="mb-2 flex items-center gap-3 px-3 py-2">
-              <span aria-hidden="true" className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-50 text-sm font-semibold text-emerald-800">{initials(user.name)}</span>
+              <span aria-hidden="true" className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-100 text-sm font-bold text-brand-800">{initials(user.name)}</span>
               <span className="leading-tight">
                 <span className="block text-sm font-semibold text-gray-900">{user.name}</span>
                 <span className="block text-xs text-gray-500">{roleLabel}</span>
@@ -180,7 +240,7 @@ export default function Navbar() {
               type="button"
               onClick={handleLogout}
               disabled={leaving}
-              className="mt-2 block w-full rounded-md border-t border-gray-100 px-3 py-2 text-left text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-60"
+              className="mt-2 block w-full rounded-xl px-3.5 py-2.5 text-left text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
             >
               {leaving ? 'Logging out…' : 'Log out'}
             </button>

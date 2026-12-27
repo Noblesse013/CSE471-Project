@@ -47,7 +47,7 @@ function SelectField({ label, name, value, onChange, options }) {
         name={name}
         value={value}
         onChange={onChange}
-        className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-gray-900 shadow-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+        className="input mt-1"
       >
         {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
       </select>
@@ -218,7 +218,7 @@ export default function MyCollectors() {
               value={setupUrl}
               onFocus={(event) => event.target.select()}
               aria-label="Collector setup link"
-              className="min-w-0 flex-1 rounded-md border border-emerald-300 bg-white px-3 py-2 text-sm text-gray-900"
+              className="input min-w-0 flex-1 w-auto"
             />
             <button type="button" onClick={copyLink} className={SECONDARY_BUTTON}>Copy</button>
           </div>
@@ -234,7 +234,7 @@ export default function MyCollectors() {
           <p className="mt-1 text-sm text-gray-600">
             Collectors cannot sign up. Add their details and we&apos;ll email them a one-time link to set their password.
           </p>
-          {formError && <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{formError}</p>}
+          {formError && <p role="alert" className="alert alert-error mt-3">{formError}</p>}
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <FormField label="Full name" name="name" autoComplete="name" value={form.name} onChange={update} error={errors.name} />
             <FormField label="Phone" name="phone" type="tel" autoComplete="tel" value={form.phone} onChange={update} error={errors.phone} />
@@ -285,7 +285,7 @@ export default function MyCollectors() {
                 <span className="mt-1 block text-xs text-gray-500">{AVAILABILITY_LABELS[collector.availability] || collector.availability}</span>
               </span>
               <RowActions>
-                <button type="button" onClick={() => startEdit(collector)} className="text-left font-medium text-emerald-700 hover:underline">Edit</button>
+                <button type="button" onClick={() => startEdit(collector)} className="link text-left">Edit</button>
                 <button
                   type="button"
                   onClick={() => toggleActive(collector)}
@@ -299,7 +299,7 @@ export default function MyCollectors() {
                     type="button"
                     onClick={() => createNewLink(collector)}
                     disabled={busyId === collector._id}
-                    className="text-left font-medium text-emerald-700 hover:underline disabled:opacity-50"
+                    className="link text-left disabled:opacity-50"
                   >
                     New setup link
                   </button>

@@ -1,47 +1,46 @@
 @import "tailwindcss";
 
 /*
-  Utshob colour theme: the warm palette of the landing page (cream, dark brown, burnt amber),
-  used across the whole app. The pages keep their Tailwind class names; only the colours behind
-  three families change here:
-    emerald -> burnt amber / clay, the brand colour (buttons, links, active states).
-               700 is the landing page's #b45309 and 800 its hover #92400e.
-    gray    -> warm stone, so text, borders and pale backgrounds match the landing's browns
-               (900 = #2b211c, 600 = #5c4d44, 500 = #7a6a5f).
-    amber   -> a clear yellow, so warnings ("Late", "Ending soon") still stand out from the
-               brand colour.
-  Red (errors), blue and sky (information) are unchanged.
+  Utshob theme: a Bangladeshi festival poster. Cream paper, deep plum ink, and four bright
+  colours (hot pink, marigold, turquoise, leaf green). Thick plum outlines and hard, offset
+  shadows instead of soft blur, so cards and buttons look like printed stickers.
+
+  The pages keep their Tailwind class names; the colours behind three families change here:
+    emerald -> leaf green (positive things: published, verified, money left, progress)
+    gray    -> warm neutrals that lean plum for text and cream for borders and pale fills
+    amber   -> a clear yellow for warnings ("Late", "Ending soon")
+  Red (errors) and blue (information) are unchanged.
 */
 @theme {
-  --color-emerald-50: #fdf6ec;
-  --color-emerald-100: #f8e8d2;
-  --color-emerald-200: #f0d0a8;
-  --color-emerald-300: #e5b077;
-  --color-emerald-400: #d88d49;
-  --color-emerald-500: #c9722a;
-  --color-emerald-600: #bd5f15;
-  --color-emerald-700: #b45309;
-  --color-emerald-800: #92400e;
-  --color-emerald-900: #6f310d;
-  --color-emerald-950: #3f1b06;
+  --color-emerald-50: #effaf0;
+  --color-emerald-100: #d8f2dc;
+  --color-emerald-200: #b3e4bb;
+  --color-emerald-300: #82cf8f;
+  --color-emerald-400: #4fb562;
+  --color-emerald-500: #2f9a45;
+  --color-emerald-600: #25853a;
+  --color-emerald-700: #1f7432;
+  --color-emerald-800: #195d29;
+  --color-emerald-900: #144a21;
+  --color-emerald-950: #0a2a12;
 
-  --color-gray-50: #faf6f0;
-  --color-gray-100: #f3ece2;
-  --color-gray-200: #e7ddd0;
-  --color-gray-300: #d6c8b8;
-  --color-gray-400: #ab998a;
-  --color-gray-500: #7a6a5f;
-  --color-gray-600: #5c4d44;
-  --color-gray-700: #4a3a31;
-  --color-gray-800: #3a2d26;
-  --color-gray-900: #2b211c;
-  --color-gray-950: #1c1512;
+  --color-gray-50: #fdf8ee;
+  --color-gray-100: #f7eedc;
+  --color-gray-200: #ebdfc8;
+  --color-gray-300: #dacab0;
+  --color-gray-400: #aa97a2;
+  --color-gray-500: #78627f;
+  --color-gray-600: #5e4668;
+  --color-gray-700: #4c3158;
+  --color-gray-800: #401f4f;
+  --color-gray-900: #3a144e;
+  --color-gray-950: #240a31;
 
-  --color-amber-50: #fefce8;
-  --color-amber-100: #fef9c3;
-  --color-amber-200: #fef08a;
-  --color-amber-300: #fde047;
-  --color-amber-400: #facc15;
+  --color-amber-50: #fffbe8;
+  --color-amber-100: #fff3c2;
+  --color-amber-200: #ffe68a;
+  --color-amber-300: #ffd84d;
+  --color-amber-400: #fcc419;
   --color-amber-500: #eab308;
   --color-amber-600: #ca8a04;
   --color-amber-700: #a16207;
@@ -50,8 +49,541 @@
   --color-amber-950: #422006;
 }
 
-/* The app's background and text, the landing page's off-white and dark brown. */
-body {
-  background-color: #fffdf9;
-  color: #2b211c;
+/*
+  Design tokens. New code uses these names.
+    brand    hot pink. 700 (#c0105e) carries white text (6:1); 500 (#ec207a) is for large type
+             and decoration only, white text on it is too faint for small sizes.
+    ink      the deep plum used for text, outlines and the hard shadows
+    canvas   the cream paper of the page; paper = the warmer white of cards; sand = pale chips
+    marigold, turquoise, leaf, butter: the festival accents (tiles, tags, highlights)
+  Fonts (self-hosted from @fontsource, loaded in main.jsx):
+    display  Bungee, chunky capitals for titles, numbers, buttons and tags. It has no Bangla, so
+             Bangla in a title falls back to Baloo Da 2.
+    sans     Baloo Da 2, a rounded face with both Bangla and English, for everything else.
+  `font-serif` is kept as a name for the display face, so older headings switch over too.
+*/
+@theme {
+  --color-brand-50: #fff0f6;
+  --color-brand-100: #ffdcea;
+  --color-brand-200: #ffb8d4;
+  --color-brand-300: #ff86b4;
+  --color-brand-400: #f65396;
+  --color-brand-500: #ec207a;
+  --color-brand-600: #d4146b;
+  --color-brand-700: #c0105e;
+  --color-brand-800: #9a0c4b;
+  --color-brand-900: #730a39;
+  --color-brand-950: #470521;
+
+  --color-ink: #3a144e;
+  --color-canvas: #fff6e2;
+  --color-paper: #fffdf7;
+  --color-sand: #f8ecd3;
+  --color-marigold: #ffa812;
+  --color-marigold-light: #ffd05a;
+  --color-butter: #ffe390;
+  --color-turquoise: #00a9a6;
+  --color-turquoise-dark: #007d7b;
+  --color-turquoise-light: #9be6e0;
+  --color-leaf: #2f9a45;
+  --color-leaf-dark: #1f7432;
+  --color-leaf-light: #c4e8ab;
+  --color-blush: #ffc6dd;
+
+  --font-display: "Bungee", "Baloo Da 2", "Segoe UI", system-ui, sans-serif;
+  --font-serif: var(--font-display);
+  --font-sans: "Baloo Da 2", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, Arial, "Nirmala UI", sans-serif;
+
+  /* Hard shadows: an offset block of ink, no blur. */
+  --shadow-card: 3px 3px 0 0 var(--color-ink);
+  --shadow-raised: 6px 6px 0 0 var(--color-ink);
+  --shadow-press: 0 3px 0 0 var(--color-ink);
 }
+
+/*
+  The page: cream paper with a faint plum dot grid and a little grain, both drawn here (no image
+  files). Bungee has a single weight, so the browser must never fake a bold version of it.
+*/
+body {
+  background-color: var(--color-canvas);
+  background-image:
+    radial-gradient(circle, rgb(58 20 78 / 0.075) 1.1px, transparent 1.6px),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .23 0 0 0 0 .08 0 0 0 0 .3 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 22px 22px, 180px 180px;
+  color: var(--color-ink);
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+::selection { background-color: var(--color-butter); color: var(--color-ink); }
+
+/*
+  Bangla (the navbar's language switch). Bungee has no Bangla letters, so the display face becomes
+  Baloo Da 2 at its heaviest, and the wide letter spacing meant for Bungee's capitals is dropped:
+  it pulls apart Bangla's joined letters. Bangla also needs a little more line height.
+*/
+/* While the Bangla wording downloads (about a tenth of a second), the page waits unseen. */
+html[data-language-loading] body { visibility: hidden; }
+html[lang="bn"] {
+  --font-display: "Baloo Da 2", "Nirmala UI", system-ui, sans-serif;
+}
+html[lang="bn"] :is(h1, h2, .font-display, .font-serif, .btn, .eyebrow, .page-title, .section-title, .ticker-track) {
+  font-weight: 800;
+  letter-spacing: 0;
+}
+html[lang="bn"] :is(h1, h2, .page-title) { line-height: 1.3; }
+html[lang="bn"] body { line-height: 1.6; }
+
+@layer base {
+  /* Page and section titles use the display face. Smaller headings stay in Baloo. */
+  h1, h2 { font-family: var(--font-display); font-weight: 400; letter-spacing: 0.01em; line-height: 1.12; }
+  /* One visible focus ring for every link, button and field reached with the keyboard. */
+  :focus-visible { outline: 3px solid var(--color-marigold); outline-offset: 2px; }
+  input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; }
+  /* In-page links land below the sticky navbar. */
+  html { scroll-behavior: smooth; }
+  [id] { scroll-margin-top: 6rem; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+}
+
+/*
+  Shared component classes. Use these instead of spelling out a button or a card again:
+    <button className="btn btn-primary">Save</button>     primary | accent | dark | secondary | ghost | ai | danger
+    <Link className="btn btn-secondary btn-sm">Edit</Link> btn-sm | btn-lg | btn-block
+    <section className="card p-5">…</section>              card | card-muted | ai-surface
+    <input className="input" />                            input (also for select and textarea)
+    <main className="page">…</main>                        page (wide) | page-narrow | page-form
+    <p className="eyebrow">Event host</p>                  the small tilted tag above a title
+  Tailwind classes added beside them win (for example "btn btn-primary mt-4").
+*/
+@layer components {
+  /* Buttons sit on a block of ink and press down into it. */
+  .btn {
+    @apply inline-flex shrink-0 items-center justify-center gap-2 rounded-[10px] border-2 border-ink px-5 py-2.5 font-display text-[13px] leading-5 tracking-[0.04em] whitespace-nowrap select-none;
+    box-shadow: var(--shadow-press);
+    transition: translate 120ms ease, box-shadow 120ms ease, background-color 150ms ease, color 150ms ease;
+  }
+  .btn:not(:disabled):hover { translate: 0 -1px; box-shadow: 0 4px 0 0 var(--color-ink); }
+  .btn:not(:disabled):active { translate: 0 3px; box-shadow: 0 0 0 0 var(--color-ink); }
+  .btn:disabled, .btn[aria-disabled="true"] { @apply cursor-not-allowed opacity-50; box-shadow: none; }
+  .btn-primary { @apply bg-brand-700 text-white hover:bg-brand-800; }
+  .btn-accent { @apply bg-marigold text-ink hover:bg-marigold-light; }
+  .btn-dark { @apply bg-ink text-canvas hover:bg-gray-950; }
+  .btn-secondary { @apply bg-paper text-ink hover:bg-butter; }
+  .btn-ghost { @apply border-transparent text-brand-800 hover:bg-brand-50; box-shadow: none; }
+  .btn-ghost:not(:disabled):hover, .btn-ghost:not(:disabled):active { box-shadow: none; }
+  /* AI actions: turquoise with a marigold spark, so they read as "ask the assistant". */
+  .btn-ai { @apply bg-turquoise-dark text-white hover:bg-[#006664]; }
+  .btn-ai::before { content: "\2726"; @apply text-sm text-marigold-light; }
+  .btn-danger { @apply bg-paper text-red-700 hover:bg-red-50; }
+  .btn-sm { @apply px-3 py-1.5 text-[11px]; }
+  .btn-lg { @apply px-7 py-3.5 text-[15px]; }
+  .btn-block { @apply flex w-full; }
+
+  /* Cards are paper stickers: an ink outline and a hard shadow. */
+  .card { @apply rounded-[14px] border-2 border-ink bg-paper; box-shadow: var(--shadow-card); }
+  /* A panel holding something the AI wrote, for the host to check. */
+  .ai-surface { @apply rounded-[14px] border-2 border-dashed border-turquoise-dark/60 bg-turquoise-light/25; }
+  .card-muted { @apply rounded-[14px] border-2 border-dashed border-ink/25 bg-sand/70; }
+
+  .input {
+    @apply block w-full rounded-[10px] border-2 border-ink/30 bg-white px-3.5 py-2.5 text-sm text-ink transition-[border-color,box-shadow] duration-150 placeholder:text-gray-400 focus:border-ink focus:outline-none disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500;
+    box-shadow: inset 0 2px 0 rgb(58 20 78 / 0.07);
+  }
+  .input:focus { box-shadow: 0 0 0 4px rgb(255 168 18 / 0.45); }
+  .input[aria-invalid="true"] { @apply border-red-600; }
+  .label { @apply block text-sm font-semibold text-gray-800; }
+  .hint { @apply mt-1.5 text-xs text-gray-500; }
+  .field-error { @apply mt-1.5 text-sm font-medium text-red-700; }
+
+  .page { @apply mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 lg:py-10; }
+  .page-narrow { @apply mx-auto w-full max-w-3xl px-4 py-8 sm:px-6 lg:py-10; }
+  .page-form { @apply mx-auto w-full max-w-2xl px-4 py-8 sm:px-6 lg:py-10; }
+
+  /* The small tag above a title: plum, cream letters, a little crooked like a stamped label. */
+  .eyebrow { @apply inline-block -rotate-1 rounded-[4px] bg-ink px-2.5 py-1 font-display text-[11px] leading-none tracking-[0.14em] text-canvas uppercase; }
+  /* Titles: plum capitals on a marigold offset, like a printed poster. */
+  .page-title { @apply font-display text-3xl leading-[1.08] text-ink sm:text-[2.6rem]; text-shadow: 3px 3px 0 var(--color-marigold); }
+  .section-title { @apply font-display text-lg text-ink sm:text-xl; }
+  .link { @apply font-bold text-brand-700 decoration-2 underline-offset-4 hover:text-brand-800 hover:underline; }
+  .chip { @apply inline-flex items-center gap-1 rounded-full border-2 border-ink bg-butter px-2.5 py-0.5 text-xs font-bold text-ink; }
+
+  .alert { @apply rounded-[12px] border-2 px-4 py-3 text-sm; }
+  .alert-error { @apply border-red-700/70 bg-red-50 text-red-800; }
+  .alert-success { @apply border-leaf-dark/60 bg-emerald-50 text-emerald-900; }
+  .alert-warn { @apply border-ink/70 bg-butter text-ink; }
+  .alert-info { @apply border-turquoise-dark/60 bg-turquoise-light/30 text-ink; }
+
+  /* The big hero tile: pink sunburst rays with a fine dot pattern, outlined in ink. */
+  .festive-panel {
+    background-color: var(--color-brand-700);
+    background-image:
+      radial-gradient(circle, rgb(255 246 226 / 0.16) 1.1px, transparent 1.6px),
+      repeating-conic-gradient(from 0deg at 18% 110%, var(--color-brand-700) 0deg 7deg, var(--color-brand-600) 7deg 14deg);
+    background-size: 16px 16px, 100% 100%;
+  }
+
+  /* Bright tiles for counts. Pick one, or let .tile-cycle colour a row of them in turn. */
+  .tile-turquoise { @apply bg-turquoise text-ink; }
+  .tile-marigold { @apply bg-marigold text-ink; }
+  .tile-leaf { @apply bg-leaf-light text-ink; }
+  .tile-blush { @apply bg-blush text-ink; }
+  .tile-butter { @apply bg-butter text-ink; }
+  .tile-cycle > :nth-child(4n + 1) { @apply bg-turquoise; }
+  .tile-cycle > :nth-child(4n + 2) { @apply bg-marigold; }
+  .tile-cycle > :nth-child(4n + 3) { @apply bg-leaf-light; }
+  .tile-cycle > :nth-child(4n + 4) { @apply bg-blush; }
+  .tile-cycle > * { color: var(--color-ink); }
+  .tile-cycle > * :is(dt, p, dd) { color: inherit; }
+
+  /* Bento tiles take turns through the accents; a warning tile is butter with an ink tag. */
+  .bento-tile:nth-child(4n + 2) { @apply bg-turquoise; }
+  .bento-tile:nth-child(4n + 3) { @apply bg-marigold; }
+  .bento-tile:nth-child(4n + 4) { @apply bg-leaf-light; }
+  .bento-tile:nth-child(4n + 5) { @apply bg-blush; }
+  .bento-tile.is-warn { @apply bg-butter; background-image: repeating-linear-gradient(-45deg, transparent 0 10px, rgb(58 20 78 / 0.06) 10px 20px); }
+
+  /* Stickers sit a little crooked, alternating, and straighten when pointed at. */
+  .tilt > :nth-child(odd) { rotate: -0.6deg; }
+  .tilt > :nth-child(even) { rotate: 0.7deg; }
+  .tilt > * { transition: rotate 200ms ease, translate 200ms ease; }
+  .tilt > *:hover, .tilt > .no-tilt { rotate: 0deg; }
+
+  /* A strip of translucent tape holding a card to the page. */
+  .taped { position: relative; }
+  .taped::before {
+    content: ""; position: absolute; top: -11px; left: 50%; width: 76px; height: 22px; translate: -50% 0; rotate: -4deg;
+    background: rgb(155 230 224 / 0.75); border-left: 2px dashed rgb(255 255 255 / 0.6); border-right: 2px dashed rgb(255 255 255 / 0.6);
+    pointer-events: none;
+  }
+
+  /* The scrolling band of words (components/Festive.jsx). */
+  .ticker { @apply relative overflow-hidden border-y-2 border-ink bg-ink py-3 text-canvas; }
+  .ticker-track { @apply flex w-max items-center gap-6 font-display text-lg whitespace-nowrap sm:text-2xl; }
+  .ticker-dot { @apply inline-block h-4 w-4 shrink-0 rounded-full border-[3px] border-marigold bg-brand-500; }
+
+  /* Bunting: a string of little flags (components/Festive.jsx). */
+  .bunting { @apply pointer-events-none flex justify-between overflow-hidden border-t-2 border-ink px-2; }
+  .bunting > span { width: 26px; height: 30px; clip-path: polygon(0 0, 100% 0, 50% 100%); }
+  .bunting > span:nth-child(5n + 1) { background: var(--color-marigold); }
+  .bunting > span:nth-child(5n + 2) { background: var(--color-turquoise); }
+  .bunting > span:nth-child(5n + 3) { background: var(--color-butter); }
+  .bunting > span:nth-child(5n + 4) { background: var(--color-leaf); }
+  .bunting > span:nth-child(5n + 5) { background: var(--color-brand-500); }
+
+  /* The event page's header, coloured by the kind of event (--type and --type-soft come from
+     EVENT_TYPE_THEMES in lib/events.js): soft rays and dots, an ink frame, a strip of actions. */
+  .event-banner {
+    @apply relative overflow-hidden rounded-[18px] border-2 border-ink;
+    box-shadow: var(--shadow-raised);
+    background-color: var(--type-soft);
+    background-image:
+      radial-gradient(circle, rgb(58 20 78 / 0.09) 1.1px, transparent 1.6px),
+      repeating-conic-gradient(from 0deg at 92% 118%, var(--type-soft) 0deg 6deg, color-mix(in srgb, var(--type-soft) 50%, white) 6deg 12deg);
+    background-size: 16px 16px, 100% 100%;
+  }
+  .event-banner .page-title { text-shadow: 3px 3px 0 var(--type); }
+  .event-banner .bunting > span:nth-child(5n + 3) { background: var(--color-brand-700); }
+
+  /* A row like a ticket: a coloured stub on the left, torn off along a dashed line. */
+  .ticket-edge { position: relative; }
+  .ticket-edge::before {
+    content: ""; position: absolute; inset: 0 auto 0 0; width: 7px; background: var(--type, var(--color-marigold));
+    border-right: 2px dashed rgb(58 20 78 / 0.35);
+  }
+
+  /* A meter of small segments, one per step ("3 of 6 done"). */
+  .step-meter { @apply flex gap-1; }
+  .step-meter > span { @apply h-2 flex-1 rounded-full border-[1.5px] border-ink bg-paper; }
+  .step-meter > span[data-done="true"] { @apply bg-leaf; }
+  .step-meter > span[data-next="true"] { @apply bg-marigold; }
+}
+
+/*
+  Motion. Everything here is small and quick, and only plays for people who have not asked their
+  system for less motion. Elements animate once, when they appear; nothing loops except the
+  loading shimmer, the "live" dot, the ticker band, the bunting's sway and the sheen on the hero.
+
+    <div className="page-enter">        each page fades up a little when you arrive
+    <ul className="stagger">            children rise in one after another
+    <div className="slap-in">           children land like stickers slapped onto the page
+    <div className="rise" style={{ '--i': 2 }}>   one element, delayed by its position
+    <span className="bar-grow">         a progress bar fills from the left
+    <a className="card card-hover">     a clickable card lifts under the pointer
+    <span className="skeleton">         grey loading shape
+*/
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+@keyframes slap {
+  0% { opacity: 0; transform: scale(1.18) rotate(-5deg); }
+  55% { opacity: 1; transform: scale(0.97) rotate(1deg); }
+  100% { transform: none; }
+}
+@keyframes grow-x { from { transform: scaleX(0); } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(16px) rotate(-2deg) scale(0.96); } }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@keyframes digit-in { from { opacity: 0.2; transform: translateY(-35%); } }
+@keyframes live-ring { 0% { box-shadow: 0 0 0 0 rgb(236 32 122 / 0.55); } 100% { box-shadow: 0 0 0 9px rgb(236 32 122 / 0); } }
+@keyframes sheen { 0%, 70% { transform: translateX(-120%) skewX(-18deg); } 100% { transform: translateX(260%) skewX(-18deg); } }
+@keyframes ticker { to { transform: translateX(-50%); } }
+@keyframes sway { 0%, 100% { rotate: -1.2deg; } 50% { rotate: 1.2deg; } }
+@keyframes bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -6px; } }
+@keyframes spin { to { rotate: 360deg; } }
+@keyframes float { 0%, 100% { translate: 0 0; rotate: -5deg; } 50% { translate: 0 -12px; rotate: 5deg; } }
+@keyframes swing { 0%, 100% { rotate: -7deg; } 50% { rotate: 7deg; } }
+@keyframes twinkle { 0%, 100% { scale: 1; opacity: 1; } 50% { scale: 0.6; opacity: 0.55; } }
+@keyframes step-ring { 0% { box-shadow: 0 0 0 0 rgb(255 168 18 / 0.75); } 100% { box-shadow: 0 0 0 11px rgb(255 168 18 / 0); } }
+@keyframes reveal { from { opacity: 0; transform: translateY(28px) rotate(-0.8deg) scale(0.98); } }
+@keyframes pop { 0% { scale: 1; } 40% { scale: 1.18; } 100% { scale: 1; } }
+
+.skeleton {
+  border-radius: 0.5rem;
+  background: linear-gradient(90deg, #f2e6cf 0%, #fbf4e6 50%, #f2e6cf 100%);
+  background-size: 200% 100%;
+}
+.card-hover { transition: translate 180ms ease, box-shadow 180ms ease, rotate 180ms ease; }
+.card-hover:hover { box-shadow: var(--shadow-raised); }
+.site-header { transition: box-shadow 200ms ease, background-color 200ms ease; }
+
+/* Cards that lean towards the pointer, with a soft light where it is (lib/tilt3d.js sets
+   --rx, --ry, --mx, --my and .is-tilting; only for a mouse, and not for reduced motion). */
+.tilt-3d { position: relative; transition: transform 260ms cubic-bezier(0.2, 0.7, 0.2, 1), box-shadow 180ms ease, rotate 200ms ease, translate 200ms ease; }
+.tilt-3d::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0;
+  background: radial-gradient(circle at var(--mx, 50%) var(--my, 50%), rgb(255 255 255 / 0.5), transparent 58%);
+  transition: opacity 220ms ease;
+}
+.tilt-3d.is-tilting { transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(-4px); transition: transform 80ms linear, box-shadow 180ms ease, rotate 200ms ease; box-shadow: var(--shadow-raised); }
+.tilt-3d.is-tilting::after { opacity: 1; }
+
+/* The sliding marker under the active navbar link (Navbar.jsx moves it with --x and --w). */
+.nav-marker {
+  position: absolute; top: 50%; left: 0; height: 34px; width: var(--w, 0px); translate: var(--x, 0px) -50%;
+  border: 2px solid var(--color-ink); border-radius: 10px; background: var(--color-marigold);
+  box-shadow: 0 2px 0 var(--color-ink); pointer-events: none; z-index: 0;
+}
+.nav-marker[data-ready="true"] { transition: translate 340ms cubic-bezier(0.3, 1.3, 0.5, 1), width 340ms cubic-bezier(0.3, 1.3, 0.5, 1); }
+
+/* The moving background behind every page (components/FestiveBackdrop.jsx): colour glows and two
+   alpona patterns, festival food and culture doodles floating up, marigold petals falling. All of
+   it is soft (see-through, multiplied into the glows) so it sits in the paper rather than on it.
+   --px and --py follow the mouse. */
+.backdrop { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; --doodle-scale: 1.1; }
+@media (min-width: 1024px) { .backdrop { --doodle-scale: 1.45; } }
+.backdrop-glows, .backdrop-doodles, .backdrop-petals { position: absolute; transition: translate 1.1s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.backdrop-glows { inset: -10%; translate: calc(var(--px, 0) * -22px) calc(var(--py, 0) * -16px); }
+.backdrop-doodles { inset: 0; translate: calc(var(--px, 0) * 12px) calc(var(--py, 0) * 9px); mix-blend-mode: multiply; }
+.backdrop-petals { inset: 0; translate: calc(var(--px, 0) * 20px) calc(var(--py, 0) * 14px); display: none; }
+.glow { position: absolute; width: 56vmax; height: 56vmax; border-radius: 50%; }
+.glow-pink { top: -16vmax; left: -14vmax; background: radial-gradient(circle, rgb(236 32 122 / 0.2), transparent 64%); }
+.glow-marigold { right: -12vmax; bottom: -20vmax; background: radial-gradient(circle, rgb(255 168 18 / 0.26), transparent 64%); }
+.glow-turquoise { top: 28%; left: 42%; width: 42vmax; height: 42vmax; background: radial-gradient(circle, rgb(0 169 166 / 0.15), transparent 64%); }
+.alpona { position: absolute; width: min(72vmin, 660px); height: auto; opacity: 0.16; }
+.alpona-a { top: 8%; right: 8%; translate: 40% -40%; }
+.alpona-b { bottom: 8%; left: 8%; translate: -40% 40%; }
+/* A food post with under an hour left to collect pulses (components/CollectNowBoard.jsx). */
+.collect-urgent { outline: 3px solid var(--color-brand-500); outline-offset: 3px; }
+@media (prefers-reduced-motion: no-preference) {
+  .collect-urgent { animation: collect-pulse 1.6s ease-in-out infinite; }
+}
+@keyframes collect-pulse { 50% { outline-color: rgb(236 32 122 / 0.15); outline-offset: 6px; } }
+/* The alpona photo behind the invitation's countdown (pages/InvitationPage.jsx). */
+.photo-alpona { position: absolute; inset: 50% auto auto 50%; z-index: -1; width: 10rem; height: 10rem; translate: -50% -50%; border-radius: 9999px; object-fit: cover; opacity: 0.22; mix-blend-mode: multiply; pointer-events: none; }
+.doodle { position: absolute; top: var(--rest); opacity: 0.46; will-change: transform; }
+.doodle-sway { display: block; width: 100%; height: auto; }
+.petal { position: absolute; top: 0; opacity: 0.62; will-change: transform; }
+.petal-spin { display: block; width: 100%; height: 100%; }
+@media print { .backdrop { display: none; } }
+
+@keyframes float-up { from { transform: translate3d(0, 108vh, 0); } to { transform: translate3d(0, -18vh, 0); } }
+@keyframes doodle-sway { from { rotate: -10deg; translate: -10px 0; } to { rotate: 10deg; translate: 10px 0; } }
+@keyframes fall {
+  from { transform: translate3d(0, -8vh, 0); }
+  25% { transform: translate3d(3vw, 21vh, 0); }
+  50% { transform: translate3d(-2vw, 50vh, 0); }
+  75% { transform: translate3d(2.5vw, 79vh, 0); }
+  to { transform: translate3d(0, 108vh, 0); }
+}
+@keyframes flutter { from { rotate: -50deg; scale: 1 0.75; } to { rotate: 140deg; scale: 0.7 1; } }
+@keyframes alpona-turn { to { rotate: 360deg; } }
+@keyframes glow-a { to { translate: 14vmax 10vmax; scale: 1.15; } }
+@keyframes glow-b { to { translate: -16vmax -8vmax; scale: 0.9; } }
+@keyframes glow-c { to { translate: -10vmax 12vmax; scale: 1.2; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .backdrop-petals { display: block; }
+  .doodle { top: 0; animation: float-up linear infinite; }
+  .doodle-sway { animation: doodle-sway ease-in-out infinite alternate; }
+  .petal { animation: fall linear infinite; }
+  .petal-spin { animation: flutter ease-in-out infinite alternate; }
+  .alpona { animation: alpona-turn 200s linear infinite; }
+  .alpona-b { animation-direction: reverse; }
+  .photo-alpona { animation: alpona-turn 120s linear infinite; }
+  .glow-pink { animation: glow-a 34s ease-in-out infinite alternate; }
+  .glow-marigold { animation: glow-b 41s ease-in-out infinite alternate; }
+  .glow-turquoise { animation: glow-c 29s ease-in-out infinite alternate; }
+}
+/* Phones: fewer doodles and petals, and a fainter alpona, so the page stays calm. */
+@media (max-width: 640px) {
+  .doodle:nth-child(n + 10), .petal:nth-child(n + 6) { display: none; }
+  .alpona { opacity: 0.11; }
+  .doodle { opacity: 0.3; }
+}
+
+/* Food pictures (components/FoodArt.jsx): the handi's contents, steam, the pickup van and road. */
+.pot-fill { transform-box: fill-box; transform-origin: bottom; transition: transform 900ms cubic-bezier(0.2, 0.7, 0.2, 1); }
+.steam-wisp { opacity: 0.65; }
+.pickup-road { background: repeating-linear-gradient(90deg, rgb(58 20 78 / 0.3) 0 10px, transparent 10px 18px); }
+@keyframes pot-rise { from { scale: 1 0; } }
+@keyframes steam-rise { 0% { opacity: 0; translate: 0 5px; } 35% { opacity: 0.75; } 100% { opacity: 0; translate: 0 -6px; } }
+@keyframes van-bump { to { translate: 0 -2px; } }
+@keyframes road-roll { to { background-position: -18px 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .pot-fill { animation: pot-rise 1.1s cubic-bezier(0.2, 0.7, 0.2, 1) 0.15s backwards; }
+  .steam-wisp { animation: steam-rise 2.4s ease-in-out infinite; }
+  .van-moving { animation: van-bump 0.45s ease-in-out infinite alternate; }
+  .road-moving { animation: road-roll 0.9s linear infinite; }
+}
+
+/* Where "Take me there" landed: a marigold highlight that fades (Journey.jsx). */
+@keyframes flash {
+  0%, 35% { background-color: var(--color-marigold-light); box-shadow: 0 0 0 8px var(--color-marigold-light); }
+  100% { background-color: transparent; box-shadow: 0 0 0 8px transparent; }
+}
+.flash { border-radius: 8px; animation: flash 1.8s ease-out; }
+.flash:focus { outline: none; }
+
+/* The current step of the event journey, beating gently. */
+.step-now { position: relative; }
+.site-header[data-scrolled="true"] { box-shadow: 0 3px 0 0 var(--color-brand-500), 0 12px 24px -18px rgb(58 20 78 / 0.5); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .page-enter { animation: rise 420ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+  .rise { animation: rise 520ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards; animation-delay: calc(var(--i, 0) * 70ms); }
+  .stagger > * { animation: rise 520ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+  .slap-in > * { animation: slap 620ms cubic-bezier(0.2, 0.9, 0.3, 1.2) backwards; }
+  :is(.stagger, .slap-in) > :nth-child(2) { animation-delay: 70ms; }
+  :is(.stagger, .slap-in) > :nth-child(3) { animation-delay: 140ms; }
+  :is(.stagger, .slap-in) > :nth-child(4) { animation-delay: 210ms; }
+  :is(.stagger, .slap-in) > :nth-child(5) { animation-delay: 280ms; }
+  :is(.stagger, .slap-in) > :nth-child(6) { animation-delay: 350ms; }
+  :is(.stagger, .slap-in) > :nth-child(n + 7) { animation-delay: 400ms; }
+  .bar-grow { transform-origin: left; animation: grow-x 900ms cubic-bezier(0.2, 0.7, 0.2, 1) 150ms backwards; }
+  .toast { animation: toast-in 380ms cubic-bezier(0.2, 0.9, 0.3, 1.25) backwards; }
+  .skeleton { animation: shimmer 1.4s linear infinite; }
+  .countdown-digit { animation: digit-in 300ms ease-out; }
+  .live-dot { animation: live-ring 1.8s ease-out infinite; }
+  .card-hover:hover { translate: 0 -3px; rotate: -0.4deg; }
+  .ticker-track { animation: ticker 32s linear infinite; }
+  .ticker:hover .ticker-track { animation-play-state: paused; }
+  .bunting { transform-origin: top center; animation: sway 6s ease-in-out infinite; }
+  .bob { animation: bob 3.2s ease-in-out infinite; }
+  .sheen { position: relative; overflow: hidden; isolation: isolate; }
+  .sheen::after {
+    content: ""; position: absolute; inset: -20% auto -20% 0; width: 35%; z-index: -1; pointer-events: none;
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.16), transparent);
+    animation: sheen 7s ease-in-out 1.2s infinite;
+  }
+
+  /* Stickers: a slow spin, a float, a lantern's swing, a sparkle's twinkle; .pop on hover. */
+  .spin-slow { animation: spin 26s linear infinite; }
+  .float { animation: float 5.5s ease-in-out infinite; }
+  .float-late { animation: float 6.5s ease-in-out -2.5s infinite; }
+  .swing { transform-origin: top center; animation: swing 4.2s ease-in-out infinite; }
+  .twinkle { animation: twinkle 2.4s ease-in-out infinite; }
+  .twinkle-late { animation: twinkle 2.4s ease-in-out -1.2s infinite; }
+  .pop-hover:hover { animation: pop 420ms ease; }
+  .step-now::after { content: ""; position: absolute; inset: -2px; border-radius: 9999px; animation: step-ring 1.6s ease-out infinite; pointer-events: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-marker[data-ready="true"], .tilt-3d { transition: none; }
+}
+
+/* Long pages: sections slide up into place as they scroll into view, where the browser can tie
+   an animation to scrolling (elsewhere they are simply there). */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .reveal, .reveal-children > * {
+      animation: reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 45%;
+    }
+  }
+}
+
+/* ---------- Gentle motion inside the invitation designs (components/invitation/DesignArt.jsx) ----------
+   Garlands, lanterns and leaves sway from where they hang, balloons and kites bob, sparkles
+   twinkle, candles flicker and mandalas turn slowly. Only with motion allowed. */
+@media (prefers-reduced-motion: no-preference) {
+  .inv-sway { transform-box: fill-box; transform-origin: 50% 0; animation: inv-sway 3.4s ease-in-out infinite alternate; }
+  .inv-sway-root { transform-box: fill-box; transform-origin: 50% 100%; animation: inv-sway-soft 5s ease-in-out infinite alternate; }
+  .inv-bob { animation: inv-bob 3.2s ease-in-out infinite alternate; }
+  .inv-twinkle { transform-box: fill-box; transform-origin: center; animation: inv-twinkle 2.4s ease-in-out infinite; }
+  .inv-spin { transform-box: fill-box; transform-origin: center; animation: inv-spin 80s linear infinite; }
+  .inv-flicker { transform-box: fill-box; transform-origin: 50% 100%; animation: inv-flicker 0.8s ease-in-out infinite alternate; }
+  .inv-drift { animation: inv-drift 7s ease-in-out infinite alternate; }
+}
+@keyframes inv-sway { from { transform: rotate(-3.5deg); } to { transform: rotate(3.5deg); } }
+@keyframes inv-sway-soft { from { transform: rotate(-1.5deg); } to { transform: rotate(1.5deg); } }
+@keyframes inv-bob { from { transform: translateY(-5px); } to { transform: translateY(5px); } }
+@keyframes inv-twinkle { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.55); opacity: 0.45; } }
+@keyframes inv-spin { to { transform: rotate(360deg); } }
+@keyframes inv-flicker { from { transform: scale(1, 1); } to { transform: scale(0.85, 1.15); } }
+@keyframes inv-drift { from { transform: translateY(-6px); } to { transform: translateY(6px); } }
+
+/* ---------- Invitation openings (components/invitation/Reveal.jsx) ----------
+   The card waits under a cover until the guest taps it. Only the opening moves; with reduced
+   motion Reveal skips straight to the open card. */
+.reveal[data-stage="closed"] .reveal-card { visibility: hidden; }
+.reveal-seal, .reveal-doors { perspective: 1100px; }
+.reveal-flap { transform-origin: top; }
+.reveal-door-left { transform-origin: left; }
+.reveal-door-right { transform-origin: right; }
+.reveal-drape-left { transform-origin: left; }
+.reveal-drape-right { transform-origin: right; }
+.reveal-gift-lid, .reveal-gift-body { transform-box: fill-box; transform-origin: center; }
+.reveal-tap:focus-visible .reveal-hint { outline: 3px solid var(--color-brand-500); outline-offset: 3px; }
+.reveal[data-stage="opening"] .reveal-hint { opacity: 0; transition: opacity 150ms; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .reveal[data-stage="closed"] .reveal-hint { animation: hint-bob 1.8s ease-in-out infinite; }
+  .reveal[data-stage="closed"] .reveal-wax { animation: wax-glow 2.4s ease-in-out infinite; }
+
+  .reveal[data-stage="opening"] .reveal-flap { animation: flap-open 520ms ease-in forwards; }
+  .reveal[data-stage="opening"] .reveal-wax { animation: wax-pop 320ms ease-out forwards; }
+  .reveal[data-stage="opening"] .reveal-seal { animation: cover-drop 700ms 500ms ease-in forwards; }
+  .reveal[data-stage="opening"][data-reveal="seal"] .reveal-card { animation: card-rise 700ms 650ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+  .reveal[data-stage="opening"] .reveal-door-left { animation: door-left 1050ms cubic-bezier(0.5, 0, 0.3, 1) forwards; }
+  .reveal[data-stage="opening"] .reveal-door-right { animation: door-right 1050ms cubic-bezier(0.5, 0, 0.3, 1) forwards; }
+  .reveal[data-stage="opening"] .reveal-doors { animation: cover-fade 300ms 950ms forwards; }
+  .reveal[data-stage="opening"][data-reveal="doors"] .reveal-card { animation: card-grow 1100ms ease-out both; }
+
+  .reveal[data-stage="opening"] .reveal-drape-left { animation: drape-left 1000ms cubic-bezier(0.6, 0, 0.3, 1) forwards; }
+  .reveal[data-stage="opening"] .reveal-drape-right { animation: drape-right 1000ms cubic-bezier(0.6, 0, 0.3, 1) forwards; }
+  .reveal[data-stage="opening"] .reveal-valance { animation: valance-up 400ms 800ms ease-in forwards; }
+  .reveal[data-stage="opening"][data-reveal="curtain"] .reveal-card { animation: card-grow 1100ms ease-out both; }
+
+  .reveal[data-stage="opening"] .reveal-gift-lid { animation: lid-pop 600ms cubic-bezier(0.3, 1.4, 0.6, 1) forwards; }
+  .reveal[data-stage="opening"] .reveal-gift-body { animation: gift-shrink 450ms 380ms ease-in forwards; }
+  .reveal[data-stage="opening"] .reveal-box { animation: cover-fade 450ms 750ms forwards; }
+  .reveal[data-stage="opening"][data-reveal="box"] .reveal-card { animation: card-pop 650ms 700ms cubic-bezier(0.3, 1.3, 0.6, 1) both; }
+}
+
+@keyframes hint-bob { 50% { translate: 0 -5px; } }
+@keyframes wax-glow { 50% { scale: 1.06; filter: drop-shadow(0 0 10px rgb(255 211 107 / 0.8)); } }
+@keyframes flap-open { to { transform: rotateX(180deg); opacity: 0.4; } }
+@keyframes wax-pop { to { scale: 1.4; opacity: 0; } }
+@keyframes cover-drop { to { translate: 0 108%; opacity: 0; } }
+@keyframes cover-fade { to { opacity: 0; } }
+@keyframes card-rise { from { translate: 0 8%; opacity: 0; } }
+@keyframes card-grow { from { scale: 0.96; } }
+@keyframes card-pop { from { scale: 0.8; opacity: 0; } }
+@keyframes door-left { to { transform: rotateY(-108deg); } }
+@keyframes door-right { to { transform: rotateY(108deg); } }
+@keyframes drape-left { to { translate: -100% 0; scale: 0.35 1; } }
+@keyframes drape-right { to { translate: 100% 0; scale: 0.35 1; } }
+@keyframes valance-up { to { translate: 0 -100%; } }
+@keyframes lid-pop { to { translate: 0 -120%; rotate: -24deg; opacity: 0; } }
+@keyframes gift-shrink { to { scale: 0.3; opacity: 0; } }

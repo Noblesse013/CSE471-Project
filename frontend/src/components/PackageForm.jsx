@@ -103,9 +103,9 @@ function InclusionsField({ value, onChange, error }) {
           // Enter adds the item instead of submitting the whole form.
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add() } }}
           placeholder="Add an item and press Enter"
-          className="block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900 shadow-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 disabled:bg-gray-100"
+          className="input"
         />
-        <button type="button" onClick={add} className="rounded-md border border-gray-300 px-3 text-sm text-gray-700 hover:bg-gray-50">
+        <button type="button" onClick={add} className="btn btn-secondary">
           Add
         </button>
       </div>
@@ -162,7 +162,7 @@ export default function PackageForm({ initialValues, capacity = null, editing = 
     <form onSubmit={submit} noValidate>
       {/* Locked while saving: no double "Create", and errors always match what is on screen. */}
       <fieldset disabled={saving} className="space-y-5">
-        {message && <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{message}</p>}
+        {message && <p role="alert" className="alert alert-error">{message}</p>}
 
         <FormField label="Package name" name="name" value={values.name} onChange={update} error={errors.name} maxLength={100} />
 
@@ -227,12 +227,12 @@ export default function PackageForm({ initialValues, capacity = null, editing = 
         <InclusionsField value={values.inclusions} onChange={(inclusions) => set('inclusions', inclusions)} error={errors.inclusions} />
 
         <div className="flex justify-end gap-3 pt-2">
-          <button type="button" onClick={onCancel} className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-800 hover:bg-gray-50">
+          <button type="button" onClick={onCancel} className="btn btn-secondary">
             Cancel
           </button>
           <button
             type="submit"
-            className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
+            className="btn btn-primary"
           >
             {saving ? savingLabel : submitLabel}
           </button>

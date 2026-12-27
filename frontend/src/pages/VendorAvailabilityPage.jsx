@@ -6,6 +6,7 @@ import { api } from '../lib/api.js'
 import { addMonths, todayInDhaka, useMonthAvailability } from '../lib/availability.js'
 import { useMyProvider } from '../lib/myProvider.js'
 import { SHIFT_LABELS } from '../lib/providers.js'
+import { PageLoading } from '../components/Motion.jsx'
 
 const toMinutes = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3))
 
@@ -39,7 +40,7 @@ function ShiftRow({ providerId, shift, onSaved }) {
   }
 
   const label = SHIFT_LABELS[shift.name] || shift.name
-  const input = 'rounded-md border border-gray-300 px-2 py-1.5 text-sm text-gray-900 shadow-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 disabled:bg-gray-100'
+  const input = 'input w-auto'
   return (
     <form onSubmit={save} noValidate className="py-3">
       <fieldset disabled={saving} className="flex flex-wrap items-center gap-3">
@@ -61,7 +62,7 @@ function ShiftRow({ providerId, shift, onSaved }) {
         <button
           type="submit"
           disabled={!changed}
-          className="rounded-md bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+          className="btn btn-primary"
         >
           {saving ? 'Saving…' : 'Save'}
         </button>
@@ -102,35 +103,35 @@ export default function VendorAvailabilityPage() {
     }
   }
 
-  const back = <Link to="/dashboard/vendor" className="text-sm text-emerald-700 hover:underline">← Dashboard</Link>
+  const back = <Link to="/dashboard/vendor" className="link text-sm">← Dashboard</Link>
 
   if (missing) return <Navigate to="/vendor/profile/new" replace />
   if (error) {
     return (
-      <main className="mx-auto max-w-3xl px-4 py-10">
+      <main className="page-narrow">
         {back}
         <div className="mt-4"><LoadError error={error} onRetry={reload} what="your profile" /></div>
       </main>
     )
   }
-  if (!provider) return <main className="mx-auto max-w-3xl px-4 py-10 text-gray-500">Loading…</main>
+  if (!provider) return <PageLoading width="page-narrow" />
 
   const blocked = data ? Object.fromEntries(data.blackoutDates.map((b) => [b.date, b.reason])) : {}
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-10">
+    <main className="page-narrow">
       {back}
-      <h1 className="mt-2 text-2xl font-semibold text-gray-900">Availability</h1>
+      <h1 className="page-title mt-2">Availability</h1>
       <p className="mt-1 text-sm text-gray-600">
         Click a day to block it (busy) or open it again. Hosts see green for free and grey for busy, never your reasons.
       </p>
 
-      <section className="mt-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+      <section className="card mt-6 p-5">
         <div className="mb-4">
           <label htmlFor="reason" className="block text-sm font-medium text-gray-800">Reason for days you block (optional, only you see it)</label>
           <input
             id="reason" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)}
-            className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900 shadow-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+            className="input mt-1"
           />
         </div>
         {message && (
@@ -153,7 +154,7 @@ export default function VendorAvailabilityPage() {
         />
       </section>
 
-      <section className="mt-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+      <section className="card mt-6 p-5">
         <h2 className="text-lg font-semibold text-gray-900">Shift times</h2>
         <p className="text-sm text-gray-600">The same every day. A shift that is not open is busy on every day. Shifts can&apos;t overlap.</p>
         {data ? (

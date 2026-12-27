@@ -1,9 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   DashboardPage, ListPanel, PanelEmpty, PanelError, PanelNote, PRIMARY_BUTTON, StatTiles,
 } from '../components/Dashboard.jsx'
+import { ImpactPile, MilestoneStickers } from '../components/FoodVisuals.jsx'
+import { Polaroid } from '../components/Photo.jsx'
+import ImpactShareCard from '../components/ImpactShareCard.jsx'
+import { PAGE_PHOTOS } from '../lib/photos.js'
 import { api } from '../lib/api.js'
+import { shareCardLines } from '../lib/shareCard.js'
 import { impactTiles, latestBusyMonth, monthColumns, monthLabel, monthText } from '../lib/donorImpact.js'
 import { formatQuantity, useFoodUnits } from '../lib/food.js'
 import { historyStatusLabel, outcomePath } from '../lib/foodHistory.js'
@@ -11,9 +16,9 @@ import { dayLabel, dhakaDay } from '../lib/foodOutcome.js'
 
 const CATEGORY_LABELS = { orphanage: 'Orphanage', street: 'Street outreach' }
 const STATUS_TONES = {
-  awaiting: 'bg-amber-50 text-amber-800',
-  in_progress: 'bg-blue-50 text-blue-800',
-  complete: 'bg-emerald-50 text-emerald-800',
+  awaiting: 'border-2 border-ink bg-butter text-ink',
+  in_progress: 'border-2 border-ink bg-turquoise-light text-ink',
+  complete: 'border-2 border-ink bg-leaf-light text-ink',
 }
 
 // /donor/impact: what the donor's shared food has done, from GET /api/impact/mine. Only their own
@@ -35,6 +40,7 @@ export default function DonorImpactPage() {
 
   const amount = (value, unit) => formatQuantity(value, unit, units)
   const nothingYet = impact && impact.summary.deliveries === 0
+  const shareLines = useMemo(() => shareCardLines(impact, (value, unit) => formatQuantity(value, unit, units)), [impact, units])
 
   return (
     <DashboardPage
@@ -43,7 +49,7 @@ export default function DonorImpactPage() {
       subtitle="What your shared food has done, counted from your delivered pickups."
     >
       {error && (
-        <div className="mt-8 rounded-xl border border-gray-200 bg-white shadow-sm">
+        <div className="card mt-8">
           <PanelError what="your impact" error={error} onRetry={() => { setError(''); setAttempt((n) => n + 1) }} />
         </div>
       )}
@@ -51,7 +57,10 @@ export default function DonorImpactPage() {
       <StatTiles tiles={impactTiles(impact, amount)} />
 
       {nothingYet && (
-        <section className="mt-8 rounded-xl border border-gray-200 bg-white shadow-sm">
+        <section className="card mt-8">
+          <div aria-hidden="true" className="mx-auto w-60 max-w-[70%] pt-10">
+            <Polaroid srcs={PAGE_PHOTOS.impact} className="-rotate-2" />
+          </div>
           <PanelEmpty title="No delivered food yet">
             Your impact appears here once a pickup of your food is delivered.
           </PanelEmpty>
@@ -63,6 +72,9 @@ export default function DonorImpactPage() {
 
       {impact && !nothingYet && (
         <>
+          <ImpactShareCard lines={shareLines} />
+          <ImpactPile summary={impact.summary} recent={impact.recent} />
+          <MilestoneStickers summary={impact.summary} totals={impact.totals} />
           <div className="mt-8 grid items-start gap-6 lg:grid-cols-2">
             <ListPanel title="Month by month">
               <MonthChart months={impact.months} amount={amount} />
@@ -91,7 +103,7 @@ export default function DonorImpactPage() {
                 <li key={row._id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
                   <div>
                     {outcomePath(row.pickup) ? (
-                      <Link to={outcomePath(row.pickup)} className="text-sm font-medium text-emerald-700 hover:underline">{row.foodName}</Link>
+                      <Link to={outcomePath(row.pickup)} className="link text-sm">{row.foodName}</Link>
                     ) : (
                       <p className="text-sm font-medium text-gray-900">{row.foodName}</p>
                     )}
@@ -109,7 +121,7 @@ export default function DonorImpactPage() {
               ))}
             </ul>
             <div className="border-t border-gray-200 px-5 py-3 text-sm">
-              <Link to="/history" className="font-medium text-emerald-700 hover:underline">See all in History →</Link>
+              <Link to="/history" className="link">See all in History →</Link>
             </div>
           </ListPanel>
         </>
@@ -152,11 +164,11 @@ function MonthChart({ months, amount }) {
                   onFocus={() => setPicked(column.month)}
                   aria-pressed={isSelected}
                   aria-label={`${monthLabel(column.month)}: ${column.deliveries ? monthText(column, amount) : 'no deliveries'}`}
-                  className="group relative flex h-full flex-1 items-end justify-center rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                  className="group relative flex h-full flex-1 items-end justify-center rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-marigold"
                 >
                   {column.deliveries > 0 ? (
                     <span
-                      className={`w-full max-w-10 rounded-t ${isSelected ? 'bg-emerald-700' : 'bg-emerald-300 group-hover:bg-emerald-400'}`}
+                      className={`w-full max-w-10 rounded-t-[6px] border-2 border-b-0 border-ink ${isSelected ? 'bg-brand-700' : 'bg-blush group-hover:bg-brand-300'}`}
                       style={{ height: `${column.height}%` }}
                     />
                   ) : (
@@ -179,7 +191,7 @@ function MonthChart({ months, amount }) {
       </div>
 
       {selected && (
-        <div className="mt-4 rounded-lg border border-emerald-100 bg-emerald-50 px-4 py-3" aria-live="polite">
+        <div className="mt-4 rounded-[12px] border-2 border-ink bg-butter px-4 py-3" aria-live="polite">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <p className="text-sm font-semibold text-gray-900">{monthLabel(selected.month)}</p>
             <p className="text-sm text-gray-700">{selected.deliveries ? deliveriesText(selected.deliveries) : 'No deliveries'}</p>
@@ -187,7 +199,7 @@ function MonthChart({ months, amount }) {
           {selected.totals.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-2">
               {selected.totals.map((total) => (
-                <span key={total.unit} className="rounded-full bg-white px-2.5 py-1 text-xs font-medium text-emerald-800 ring-1 ring-emerald-200">
+                <span key={total.unit} className="chip bg-paper">
                   {amount(total.delivered, total.unit)}
                 </span>
               ))}

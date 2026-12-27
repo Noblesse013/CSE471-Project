@@ -174,7 +174,7 @@ export default function PickupDashboardPage() {
           <PanelNote>
             No pickups match.{' '}
             {filtered && (
-              <button type="button" onClick={() => { setStage(''); setFlag(''); setSearch('') }} className="font-medium text-emerald-700 underline">
+              <button type="button" onClick={() => { setStage(''); setFlag(''); setSearch('') }} className="link">
                 Clear filters
               </button>
             )}
@@ -211,7 +211,7 @@ function PickupStory({ pickup, units, now }) {
   const described = last && describeActivity(last)
   const latest = described && { at: last.at, text: [described.title, described.detail].filter(Boolean).join(' — ') }
   return (
-    <li className={`rounded-xl border bg-white p-4 ${pickup.late ? 'border-red-200' : 'border-gray-200'}`}>
+    <li className={`card p-4 ${pickup.late ? 'border-red-200' : 'border-gray-200'}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs font-medium text-gray-500">{pickupRef(pickup)}</p>
@@ -233,7 +233,7 @@ function PickupStory({ pickup, units, now }) {
       </div>
 
       {pending ? (
-        <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">No collector yet. Choose one so the food can be picked up.</p>
+        <p className="alert alert-warn mt-3">No collector yet. Choose one so the food can be picked up.</p>
       ) : (
         <div className="max-w-2xl"><PickupJourney pickup={pickup} compact showCollector /></div>
       )}
@@ -248,9 +248,9 @@ function PickupStory({ pickup, units, now }) {
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
         {pickup.collector && <span className="text-gray-600">Collector: <span className="font-medium text-gray-900">{pickup.collector.name}</span></span>}
         {pending && (
-          <Link to={`/pickups/${pickup._id}#assign`} className="rounded-md bg-emerald-700 px-4 py-2 font-medium text-white hover:bg-emerald-800">Assign collector</Link>
+          <Link to={`/pickups/${pickup._id}#assign`} className="btn btn-primary">Assign collector</Link>
         )}
-        <Link to={`/pickups/${pickup._id}`} className="font-medium text-emerald-700 hover:underline">View details →</Link>
+        <Link to={`/pickups/${pickup._id}`} className="link">View details →</Link>
       </div>
     </li>
   )
