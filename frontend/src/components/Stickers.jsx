@@ -93,6 +93,27 @@ export function Balloons({ className = '' }) {
   )
 }
 
+// A crescent moon with a small star, for Eid and Aqiqah.
+export function Moon({ className = '', colour = MARIGOLD_LIGHT }) {
+  return (
+    <svg viewBox="0 0 100 100" aria-hidden="true" className={className}>
+      <path d="M62 8 A 42 42 0 1 0 92 70 A 34 34 0 1 1 62 8 Z" fill={colour} stroke={INK} strokeWidth="3.5" strokeLinejoin="round" />
+      <path d="M78 22 l3.5 8 8 3.5 -8 3.5 -3.5 8 -3.5 -8 -8 -3.5 8 -3.5 z" fill={MARIGOLD} stroke={INK} strokeWidth="2" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+// A henna leaf with its vein and a curl, for Mehendi.
+export function Leaf({ className = '', colour = LEAF }) {
+  return (
+    <svg viewBox="0 0 100 120" aria-hidden="true" className={className}>
+      <path d="M50 6 C 86 30, 88 78, 50 108 C 12 78, 14 30, 50 6 Z" fill={colour} stroke={INK} strokeWidth="3.5" strokeLinejoin="round" />
+      <path d="M50 14 V 104 M50 40 L 34 28 M50 40 L 66 28 M50 62 L 30 48 M50 62 L 70 48 M50 84 L 36 72 M50 84 L 64 72" stroke={MARIGOLD_LIGHT} strokeWidth="3" strokeLinecap="round" fill="none" />
+      <path d="M50 108 C 50 116, 60 118, 62 112" fill="none" stroke={INK} strokeWidth="3" strokeLinecap="round" />
+    </svg>
+  )
+}
+
 // A four-pointed sparkle.
 export function Sparkle({ className = '', colour = MARIGOLD }) {
   return (
@@ -127,13 +148,15 @@ export function Burst({ children, className = '', colour = MARIGOLD, spin = true
   )
 }
 
-// The sticker for a kind of event (EVENT_TYPE_THEMES in lib/events.js names it).
+// The sticker for an event's theme (EVENT_THEMES in lib/eventThemes.js names it).
 const BY_NAME = {
   marigold: (className) => <Marigold className={`spin-slow ${className}`} />,
   balloons: (className) => <Balloons className={`float ${className}`} />,
   sparkle: (className) => <Sparkle className={`twinkle ${className}`} colour={MARIGOLD} />,
   lantern: (className) => <Lantern className={`swing ${className}`} colour={LEAF} />,
   kite: (className) => <Kite className={`float ${className}`} />,
+  moon: (className) => <Moon className={`float ${className}`} />,
+  leaf: (className) => <Leaf className={`swing ${className}`} />,
 }
 export function TypeSticker({ name, className = '' }) {
   return (BY_NAME[name] || BY_NAME.sparkle)(className)

@@ -1,6 +1,9 @@
 const mongoose = require("mongoose");
 
 const EVENT_TYPES = ["wedding", "birthday", "corporate", "religious", "community", "other"];
+// How the event's pages look (frontend/src/lib/eventThemes.js has the colours and decorations).
+// null means "the one that suits the event type".
+const EVENT_THEMES = ["wedding", "holud", "mehendi", "walima", "aqiqah", "iftar", "eid", "boishakh", "birthday", "office", "festival"];
 const DIVISIONS = ["Dhaka", "Chattogram", "Rajshahi", "Khulna", "Barishal", "Sylhet", "Rangpur", "Mymensingh"];
 const EVENT_STATUSES = ["draft", "published", "completed", "cancelled"];
 const LOCKED_STATUSES = ["completed", "cancelled"];
@@ -109,6 +112,7 @@ const eventSchema = new mongoose.Schema(
     owner: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
     title: { type: String, required: true, trim: true, minlength: 3, maxlength: 120 },
     eventType: { type: String, enum: EVENT_TYPES, required: true },
+    theme: { type: String, enum: [...EVENT_THEMES, null], default: null },
     eventDate: { type: Date, required: true },
     division: { type: String, enum: DIVISIONS, required: true },
     venue: { type: String, required: true, trim: true, maxlength: 200 },
@@ -152,6 +156,7 @@ eventSchema.index({ division: 1 });
 module.exports = mongoose.model("Event", eventSchema);
 Object.assign(module.exports, {
   EVENT_TYPES,
+  EVENT_THEMES,
   DIVISIONS,
   EVENT_STATUSES,
   LOCKED_STATUSES,

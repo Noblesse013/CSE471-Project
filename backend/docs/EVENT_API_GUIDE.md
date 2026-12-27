@@ -160,6 +160,7 @@ Also: **`GET /api/dietary-tags`** (no login needed) returns the shared diet list
 - `eventDate` must be in the future. Unknown fields are rejected, and `status` gives a hint to use API 6.
 - **Diets (#11):** `dietaryTags` (on the event, on each dish, and `dietaryNeeds` on RSVPs) only take the shared list. Case, spaces and hyphens don't matter (`"Gluten-free"` → `gluten_free`), repeats are dropped, and anything else gets a 400 that names it.
 - `customDietaryTags`: up to 10 of the host's own needs, 2 to 40 characters each, stored in lower case (`"No Shellfish"` → `"no shellfish"`). They stay separate from the shared list, and a shared diet typed here (`"Vegan"`) gets a 400 so it's chosen as a tag instead. `dietaryRequirements` remains free-text notes for the caterer.
+- `theme` (optional): how the event's pages look, one of `wedding`, `holud`, `mehendi`, `walima`, `aqiqah`, `iftar`, `eid`, `boishakh`, `birthday`, `office`, `festival`. `null` (the default) means the one that suits `eventType`; send `null` or `""` in a PATCH to go back to it. Anything else is a 400.
 
 **2. List events**: `GET /api/events?status=published`
 `200`: `{ "success": true, "count": 2, "data": [ { ..., "rsvpSummary": { ... } } ] }`. The list leaves out full RSVP lists and history. `q` searches titles as plain text, not as a regex.

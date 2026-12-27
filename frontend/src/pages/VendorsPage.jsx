@@ -7,7 +7,7 @@ import VendorCard from '../components/VendorCard.jsx'
 import { api } from '../lib/api.js'
 import { PROVIDER_CATEGORIES } from '../lib/providers.js'
 import { BUDGET_BANDS, inBudgetBand, isBudgetBand, readSavedVendors, toggleSavedVendor } from '../lib/vendorBrowse.js'
-import { Skeleton } from '../components/Motion.jsx'
+import { AnimatedNumber, Skeleton } from '../components/Motion.jsx'
 
 const TYPE_CHIPS = [{ value: '', label: 'All' }, ...PROVIDER_CATEGORIES.map((c) => ({ value: c.value, label: c.label }))]
 
@@ -160,7 +160,7 @@ export default function VendorsPage() {
         )}
         {!loading && result.vendors && shown.length > 0 && (
           <>
-            <p className="mb-3 text-sm text-gray-600">{shown.length} {shown.length === 1 ? 'vendor' : 'vendors'}</p>
+            <p className="mb-3 text-sm text-gray-600"><span className="font-display text-base text-ink"><AnimatedNumber value={shown.length} duration={450} /></span> {shown.length === 1 ? 'vendor' : 'vendors'}</p>
             <ul className="stagger grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {shown.map((vendor) => (
                 <VendorCard

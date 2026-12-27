@@ -27,14 +27,14 @@ const { uploadFile, IMAGE_TYPES } = require("../utils/upload");
 const { activeEventLimit, assertCanAddActiveEvent, keepWithinActiveLimit, isActiveEvent } = require("../utils/activeEvents");
 
 const {
-  EVENT_TYPES, DIVISIONS, EVENT_STATUSES, LOCKED_STATUSES, STATUS_TRANSITIONS, MENU_CATEGORIES,
+  EVENT_TYPES, EVENT_THEMES, DIVISIONS, EVENT_STATUSES, LOCKED_STATUSES, STATUS_TRANSITIONS, MENU_CATEGORIES,
   FOOD_UNITS, CONTINUOUS_UNITS, DIETARY_TAGS, INVITATION_TEMPLATES, INVITATION_PALETTES, INVITATION_FONTS, RSVP_RESPONSES, MAX_PARTY_SIZE,
   MAX_CUSTOM_TAGS, MAX_GUEST_CUSTOM_NEEDS, MAX_CUSTOM_TAG_LENGTH, maxPortionPerGuest
 } = Event;
 
 const EVENT_FIELDS = [
   "title", "eventType", "eventDate", "division", "venue", "guestCount", "budget", "organizers", "menu",
-  "dietaryRequirements", "dietaryTags", "customDietaryTags"
+  "dietaryRequirements", "dietaryTags", "customDietaryTags", "theme"
 ];
 const REQUIRED_ON_CREATE = ["title", "eventType", "eventDate", "division", "venue", "guestCount", "budget", "organizers"];
 const FIELD_HINTS = {
@@ -121,6 +121,16 @@ function readMenu(value) {
   return menu;
 }
 
+// The look of the event's pages: one of EVENT_THEMES, or null (or "") to go back to the one
+// that suits the event type. Not sent: undefined, so an edit leaves it as it is.
+function readTheme(body) {
+  if (!Object.hasOwn(body, "theme")) return undefined;
+  const value = body.theme;
+  if (value === null || value === "") return null;
+  if (!EVENT_THEMES.includes(value)) fail(`theme must be one of: ${EVENT_THEMES.join(", ")} (or null for the default).`);
+  return value;
+}
+
 // Validates a create (partial = false) or update (partial = true) body and returns only the fields sent.
 function parseEventFields(body, { partial }) {
   requireObjectBody(body);
@@ -138,7 +148,8 @@ function parseEventFields(body, { partial }) {
     menu: Object.hasOwn(body, "menu") ? readMenu(body.menu) : undefined,
     dietaryRequirements: readStringArray(body, "dietaryRequirements", { required: need("dietaryRequirements"), maxItems: 20 }),
     dietaryTags: readDietaryTags(body, "dietaryTags", { required: need("dietaryTags") }),
-    customDietaryTags: readCustomTags(body, "customDietaryTags", { max: MAX_CUSTOM_TAGS, required: need("customDietaryTags") })
+    customDietaryTags: readCustomTags(body, "customDietaryTags", { max: MAX_CUSTOM_TAGS, required: need("customDietaryTags") }),
+    theme: readTheme(body)
   };
   return Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
 }

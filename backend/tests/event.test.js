@@ -954,3 +954,39 @@ describe("#11: dietary requirements", () => {
     assert.equal(tooMany.status, 400);
   });
 });
+
+describe("event themes", () => {
+  test("a new event has no theme until one is chosen; any listed theme can be set, and null resets it", async () => {
+    const created = await api("POST", "/api/events", newEvent());
+    assert.equal(created.status, 201);
+    assert.equal(created.body.data.theme, null, "null: the page uses the theme that suits the type");
+    const id = created.body.data._id;
+
+    const withTheme = await api("POST", "/api/events", newEvent({ title: "Holud night", eventType: "wedding", theme: "holud" }));
+    assert.equal(withTheme.body.data.theme, "holud");
+
+    const changed = await api("PATCH", `/api/events/${id}`, { theme: "iftar" });
+    assert.equal(changed.status, 200);
+    assert.equal(changed.body.data.theme, "iftar");
+    assert.equal((await Event.findById(id)).theme, "iftar");
+    assert.deepEqual((await Event.findById(id)).history.at(-1).changes.map((c) => c.field), ["theme"]);
+
+    const reset = await api("PATCH", `/api/events/${id}`, { theme: null });
+    assert.equal(reset.body.data.theme, null);
+    const emptyText = await api("PATCH", `/api/events/${id}`, { theme: "iftar" }).then(() => api("PATCH", `/api/events/${id}`, { theme: "" }));
+    assert.equal(emptyText.body.data.theme, null);
+  });
+
+  test("an unknown theme is a 400, and another host can't change the theme", async () => {
+    const bad = await api("PATCH", `/api/events/${E.E02}`, { theme: "neon" });
+    assert.equal(bad.status, 400);
+    assert.match(bad.body.error.message, /theme must be one of/);
+    const notString = await api("POST", "/api/events", newEvent({ theme: 7 }));
+    assert.equal(notString.status, 400);
+
+    const other = await registerAs("theme.other@example.com");
+    const foreign = await api("PATCH", `/api/events/${E.E02}`, { theme: "eid" }, { cookie: other });
+    assert.ok([403, 404].includes(foreign.status), String(foreign.status));
+    assert.notEqual((await Event.findById(E.E02)).theme, "eid");
+  });
+});

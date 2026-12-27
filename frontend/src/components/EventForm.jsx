@@ -5,12 +5,14 @@ import {
   DIVISIONS, EVENT_TYPES, MAX_GUESTS, MAX_ORGANIZERS, fromDhakaInput, toDhakaInput,
 } from '../lib/events.js'
 import DietaryTagPicker from './DietaryTagPicker.jsx'
+import ThemePicker from './ThemePicker.jsx'
+import { eventTheme, suggestedTheme } from '../lib/eventThemes.js'
 import FormField from './FormField.jsx'
 import SelectField from './SelectField.jsx'
 
 const FIELDS = [
   'title', 'eventType', 'eventDate', 'division', 'venue', 'guestCount', 'budget', 'organizers',
-  'dietaryTags', 'customDietaryTags',
+  'dietaryTags', 'customDietaryTags', 'theme',
 ]
 const DIVISION_OPTIONS = DIVISIONS.map((d) => ({ value: d, label: d }))
 
@@ -54,6 +56,8 @@ function toBody(values, initial) {
     organizers: values.organizers.map((n) => n.trim()),
     dietaryTags: values.dietaryTags,
     customDietaryTags: values.customDietaryTags,
+    // '' (never picked): null, so the event keeps the theme that suits its type.
+    theme: values.theme || null,
   }
   if (!initial) return body
   const initialBody = toBody(initial)
@@ -74,7 +78,12 @@ export default function EventForm({ initialValues, editing = false, submitLabel,
   const initial = editing ? initialValues : null
 
   const set = (name, value) => {
-    setValues((current) => ({ ...current, [name]: value }))
+    // Choosing another type of event brings back the theme that suits it ('' = automatic).
+    setValues((current) => ({
+      ...current,
+      [name]: value,
+      ...(name === 'eventType' && value !== current.eventType ? { theme: '' } : {}),
+    }))
     setErrors((current) => ({ ...current, [name]: undefined }))
   }
   const update = (event) => set(event.target.name, event.target.value)
@@ -203,6 +212,26 @@ export default function EventForm({ initialValues, editing = false, submitLabel,
           onCustomChange={(list) => set('customDietaryTags', list)}
           error={errors.dietaryTags || errors.customDietaryTags}
         />
+
+        <div>
+          <ThemePicker
+            legend="Theme"
+            value={eventTheme(values).value}
+            suggested={suggestedTheme(values)}
+            onChange={(theme) => set('theme', theme)}
+          />
+          <p className="mt-2 text-xs text-gray-600">
+            {errors.theme || (values.theme
+              ? 'You picked this theme, so it stays when you change the type or title.'
+              : 'Picked automatically from the type of event and the title, and it changes with them. Pick one to keep it.')}
+            {!errors.theme && values.theme && (
+              <>
+                {' '}
+                <button type="button" onClick={() => set('theme', '')} className="link">Match my event again</button>
+              </>
+            )}
+          </p>
+        </div>
 
         <div className="flex justify-end gap-3 pt-2">
           <button

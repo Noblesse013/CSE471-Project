@@ -82,7 +82,7 @@ export function eventFormValues(event, { organizerName = '' } = {}) {
     return {
       title: '', eventType: '', eventDate: '', division: '', venue: '',
       guestCount: '', budget: '', organizers: [organizerName],
-      dietaryTags: [], customDietaryTags: [],
+      dietaryTags: [], customDietaryTags: [], theme: '',
     }
   }
   return {
@@ -96,6 +96,7 @@ export function eventFormValues(event, { organizerName = '' } = {}) {
     organizers: [...event.organizers],
     dietaryTags: [...(event.dietaryTags || [])],
     customDietaryTags: [...(event.customDietaryTags || [])],
+    theme: event.theme || '',
   }
 }
 
