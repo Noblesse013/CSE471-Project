@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const mongoose = require("mongoose");
 const { MongoMemoryServer } = require("mongodb-memory-server");
 
-const { seedShowcase, resetShowcase, SHOWCASE_HOURS } = require("../scripts/seedShowcase");
+const { seedShowcase, resetShowcase, OPEN_DAYS } = require("../scripts/seedShowcase");
 const User = require("../models/User");
 const FoodListing = require("../models/FoodListing");
 const FoodRequest = require("../models/FoodRequest");
@@ -17,6 +17,7 @@ const { remainingOf } = require("../utils/foodOutcome");
 let mongod;
 const quiet = () => {};
 const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
 
 before(async () => {
   for (const key of ["ADMIN_NAME", "ADMIN_EMAIL", "ADMIN_PASSWORD", "NODE_ENV", "SEED_USER_PASSWORD"]) delete process.env[key];
@@ -51,17 +52,39 @@ describe("npm run seed:showcase", () => {
     assert.equal(process.env.SMTP_HOST, "");
   });
 
-  test("open food and requests last the whole 2 days", async () => {
+  test("open food and requests stay within the app's own limits", async () => {
     const now = new Date();
-    const { biryani, boxes, hopeRequest, streetRequest } = await seedShowcase({ now, log: quiet });
-    for (const { listing } of [biryani, boxes]) {
-      assert.equal(listing.status, "open");
-      assert.equal(listing.pickupEnd.getTime(), now.getTime() + SHOWCASE_HOURS * HOUR);
+    const { kgPosts, boxPosts, hopeRequest, streetRequest } = await seedShowcase({ now, log: quiet });
+    for (const rota of [kgPosts, boxPosts]) {
+      const posts = rota.map((r) => r.listing).sort((a, b) => a.pickupStart - b.pickupStart);
+      assert.ok(posts[0].pickupStart <= now && posts[0].pickupEnd > now, "one post is open now");
+      assert.ok(posts.at(-1).pickupEnd.getTime() >= now.getTime() + OPEN_DAYS * DAY, "food until OPEN_DAYS from now");
+      posts.forEach((post, i) => {
+        assert.ok(post.pickupEnd - post.pickupStart <= FoodListing.MAX_PICKUP_WINDOW_HOURS * HOUR);
+        if (i > 0) assert.equal(post.pickupStart.getTime(), posts[i - 1].pickupEnd.getTime(), "no gap between posts");
+        assert.equal(post.status, "open");
+        assert.equal(post.remainingQuantity, post.quantity, "nothing reserved, so the donor can edit or delete it");
+      });
     }
     for (const { request } of [hopeRequest, streetRequest]) {
       assert.equal(request.status, "pending");
-      assert.ok(request.deadline.getTime() > now.getTime() + SHOWCASE_HOURS * HOUR);
+      assert.ok(request.deadline.getTime() >= now.getTime() + OPEN_DAYS * DAY);
+      assert.ok(request.deadline.getTime() <= now.getTime() + FoodRequest.MAX_DEADLINE_DAYS * DAY);
     }
+  });
+
+  test("the next run tops the food up and keeps what the app changed", async () => {
+    const now = new Date();
+    const first = await seedShowcase({ now, log: quiet });
+    const edited = first.kgPosts[0].listing;
+    await FoodListing.updateOne({ _id: edited._id }, { title: "Edited in the app", quantity: 12, remainingQuantity: 12 });
+
+    const later = new Date(now.getTime() + 4 * DAY);
+    const again = await seedShowcase({ now: later, log: quiet });
+    assert.ok(again.kgPosts.some((r) => r.created), "new posts keep the food going");
+    assert.ok(again.kgPosts.at(-1).listing.pickupEnd.getTime() >= later.getTime() + OPEN_DAYS * DAY);
+    assert.equal((await FoodListing.findById(edited._id)).title, "Edited in the app");
+    assert.equal(await FoodListing.countDocuments({ title: "Edited in the app" }), 1);
   });
 
   test("makes the six delivered pickups in the states the showcase needs", async () => {
@@ -94,7 +117,8 @@ describe("npm run seed:showcase", () => {
     const first = await counts();
     const again = await seedShowcase({ log: quiet });
     assert.deepEqual(await counts(), first);
-    assert.equal(again.biryani.created, false);
+    assert.ok([...again.kgPosts, ...again.boxPosts].every((r) => r.created === false));
+    assert.equal(again.hopeRequest.created, false);
     assert.ok(again.deliveries.every(([, , result]) => result.created === false));
   });
 
