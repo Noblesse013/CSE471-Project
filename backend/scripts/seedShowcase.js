@@ -1,4 +1,4 @@
-// Surplus food showcase data that stays usable for 2 days, without re-seeding anything else.
+// Surplus food showcase data, without re-seeding anything else.
 //
 //   npm run seed:showcase              add what is missing (safe to run again)
 //   npm run seed:showcase -- --reset   first clear the demo food accounts' surplus food, then add it fresh
@@ -7,7 +7,8 @@
 // green.leaf, waiting.coordinator). Events, vendors, Assignment 03 records and everyone else's
 // data are left alone. It adds:
 //   - collectors for Hope Orphanage (Karim, who can log in) and Street Meals (Rafi)
-//   - two food posts that stay open for 2 days, and a request from each coordinator that matches them
+//   - open food for the coming days (a rota of posts, each with the app's longest 72-hour pickup
+//     window; see openFood.js), and a request from each coordinator that matches it
 //   - six delivered pickups covering every Module 3 step: one to confirm, one partly accepted
 //     with unsafe and disputed food, one fully recorded with waste, one with a correction for the
 //     admin, one to hand out on the street, and one with distributions and a destination change
@@ -32,12 +33,11 @@ const outcomeNotify = require("../utils/outcomeNotify");
 const { dhakaDateOf } = require("../utils/availability");
 const { seedFoodAccounts } = require("./seedFood");
 const { seedAdmin, seedWaitingProof } = require("./seedAll");
+const { OPEN_DAYS, seedOpenFood, rotaSummary } = require("./openFood");
 
 const DEMO_PASSWORD = process.env.SEED_USER_PASSWORD || "password123";
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
-// How long the open food and requests stay usable.
-const SHOWCASE_HOURS = 48;
 
 const EXTRA_ACCOUNTS = [
   { name: "Green Leaf Children's Home", email: "green.leaf@example.com", role: "coordinator", coordinatorType: "orphanage", status: "active" },
@@ -83,32 +83,6 @@ async function seedCollectors({ hope, street, karimUser }) {
     name: "Rafi Hasan", phone: "+8801812345678", serviceArea: "Motijheel", vehicleType: "bicycle", coordinator: street._id
   });
   return { karim, rafi };
-}
-
-// An open post that lasts the whole showcase. An open post with the same title that already lasts
-// long enough is kept; a shorter one is left as it is and a new one is added.
-async function seedOpenPost(donor, fields, now) {
-  const until = new Date(now.getTime() + SHOWCASE_HOURS * HOUR);
-  const existing = await FoodListing.findOne({
-    donor: donor._id, title: fields.title, hiddenAt: null,
-    status: { $in: FoodListing.ACTIVE_STATUSES }, pickupEnd: { $gte: new Date(until.getTime() - HOUR) }
-  });
-  if (existing) return { listing: existing, created: false };
-  const listing = await FoodListing.create({
-    donor: donor._id, ...fields, remainingQuantity: fields.quantity, pickupStart: now, pickupEnd: until
-  });
-  return { listing, created: true };
-}
-
-// An open request that lasts past the showcase (a day longer than the food).
-async function seedOpenRequest(coordinator, fields, now) {
-  const until = new Date(now.getTime() + SHOWCASE_HOURS * HOUR + DAY);
-  const existing = await FoodRequest.findOne({
-    coordinator: coordinator._id, unit: fields.unit, status: "pending", deadline: { $gte: new Date(until.getTime() - DAY) }
-  });
-  if (existing) return { request: existing, created: false };
-  const request = await FoodRequest.create({ coordinator: coordinator._id, ...fields, deadline: until });
-  return { request, created: true };
 }
 
 // One pickup that was delivered `ago` ms before `now`, made the way the app makes it: a full food
@@ -274,36 +248,19 @@ async function seedShowcase({ reset = false, now = new Date(), log = console.log
   await seedWaitingProof();
   const collectors = await seedCollectors(people);
 
-  const biryani = await seedOpenPost(people.donor, {
-    title: "Chicken biryani", description: "Left over from a wedding lunch, packed in foil trays.",
-    quantity: 30, unit: "kg", dietaryTags: ["halal"],
-    pickupLocation: { address: "Community Centre, Road 7, Mirpur 2, Dhaka", lat: 23.8103, lon: 90.355 }
-  }, now);
-  const boxes = await seedOpenPost(people.donor, {
-    title: "Vegetable pulao meal boxes", description: "Packed meal boxes from a corporate lunch.",
-    quantity: 25, unit: "meal_box", dietaryTags: ["vegetarian", "halal"],
-    pickupLocation: { address: "Section 1, Mirpur 1, Dhaka", lat: 23.7956, lon: 90.3537 }
-  }, now);
-  const hopeRequest = await seedOpenRequest(people.hope, {
-    quantity: 20, unit: "kg", dietaryNeeds: ["halal"], location: HOPE_PLACE, peopleToServe: 60,
-    notes: "Dinner for the children. We can pick up by van."
-  }, now);
-  const streetRequest = await seedOpenRequest(people.street, {
-    quantity: 10, unit: "meal_box", location: STREET_PLACE, peopleToServe: 10,
-    notes: "Evening round at the station."
-  }, now);
+  const open = await seedOpenFood({ donor: people.donor, hope: people.hope, street: people.street, now });
 
   const deliveries = await seedDeliveries(people, collectors, now);
 
   const said = (result, what) => log(`${result.created ? "added" : "kept "}  ${what}`);
   log(`Admin: ${admin.skipped ? `skipped (${admin.skipped})` : admin.email}`);
   log(`Collectors: Karim Ahmed (Hope Orphanage, logs in as karim.collector@example.com), Rafi Hasan (Street Meals)`);
-  said(biryani, `food post: 30 kg halal chicken biryani, open until ${biryani.listing.pickupEnd.toISOString()}`);
-  said(boxes, `food post: 25 vegetable pulao meal boxes, open until ${boxes.listing.pickupEnd.toISOString()}`);
-  said(hopeRequest, "Hope Orphanage request: 20 kg halal (matches the biryani)");
-  said(streetRequest, "Street Meals request: 10 meal boxes (matches the pulao)");
+  log(`open   ${rotaSummary(open.kgPosts, "30 kg halal food")}`);
+  log(`open   ${rotaSummary(open.boxPosts, "25 meal boxes")}`);
+  said(open.hopeRequest, "Hope Orphanage request: 20 kg halal (matches the 30 kg posts)");
+  said(open.streetRequest, "Street Meals request: 10 meal boxes (matches the meal box posts)");
   for (const [key, what, result] of deliveries) said(result, `delivered ${key}: ${what}`);
-  return { admin, people, collectors, biryani, boxes, hopeRequest, streetRequest, deliveries };
+  return { admin, people, collectors, ...open, deliveries };
 }
 
 async function main() {
@@ -314,7 +271,7 @@ async function main() {
   console.log(reset ? "Mode: --reset (the showcase accounts' surplus food is cleared and added fresh)\n" : "Mode: add what is missing\n");
   await seedShowcase({ reset });
   const password = process.env.SEED_USER_PASSWORD ? "the one in SEED_USER_PASSWORD" : "password123";
-  console.log(`\nOpen food and requests stay usable for ${SHOWCASE_HOURS} hours. Password for every account: ${password}.`);
+  console.log(`\nPassword for every account: ${password}.`);
   console.log("  food.donor@example.com · hope.orphanage@example.com · street.meals@example.com · green.leaf@example.com");
   console.log("  karim.collector@example.com · admin@example.com");
   await mongoose.disconnect();
@@ -330,4 +287,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { SHOWCASE_HOURS, SHOWCASE_EMAILS, seedShowcase, resetShowcase };
+module.exports = { OPEN_DAYS, SHOWCASE_EMAILS, seedShowcase, resetShowcase };
