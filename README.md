@@ -80,11 +80,13 @@ cd frontend && npm install && npm run dev     # app on http://localhost:5173
 
 | Command (in `backend/`) | What it adds |
 |---|---|
-| `npm run seed:all` | Demo accounts and data for every feature (`-- --reset` to start over) |
-| `npm run seed:showcase` | Surplus food data that stays usable for 2 days, with pickups in every after-delivery state |
+| `npm run seed:all` | Demo accounts and data for every feature, with open food posts and requests for at least the next 2 weeks (`-- --reset` to start over) |
+| `npm run seed:showcase` | Surplus food that stays open for at least 2 weeks, with pickups in every after-delivery state |
 | `npm run create-admin` | An admin account from `ADMIN_NAME`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` |
 
 Demo accounts use the password in `SEED_USER_PASSWORD` (default `password123`).
+
+The seeded food is ordinary data, not hardcoded. It is stored in the database under the same rules as food a user posts. Each post's pickup window is at most 72 hours, so the donor gets one post after another, and each request's deadline is within 30 days. Nothing is reserved, so you can edit, cancel or delete any of it in the app. Running the seed again adds posts so the food reaches 2 weeks ahead again, and keeps what you changed.
 
 ## Tests
 

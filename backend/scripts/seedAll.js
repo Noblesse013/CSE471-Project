@@ -10,8 +10,9 @@
 //   1. an admin account                          (#20 review queue, #21 revoke)
 //   2. seedEvent      events for a demo host     (Tareq: #9 – #14)
 //   3. seedProvider   4 vendors, 1 still pending (Ridita: #16 – #21)
-//   4. seedFood       donor + coordinators       (Fiona: #23 – #28) plus a ready food request,
-//                     a second food post, and a coordinator waiting in the admin queue
+//   4. seedFood       donor + coordinators       (Fiona: #23 – #28) plus open food for the next
+//                     15 days, a ready request from each coordinator, and a coordinator waiting
+//                     in the admin queue
 //   5. seedAssignment03  collectors and deliveries (the Assignment 03 API)
 //
 // Every account logs in with the demo password: SEED_USER_PASSWORD, or "password123".
@@ -28,13 +29,12 @@ const Reservation = require("../models/Reservation");
 const { hashPassword } = require("../utils/password");
 const { seedEvent, DEMO_HOST } = require("./seedEvent");
 const { seedProvider, buildSeedData: buildProviderData } = require("./seedProvider");
-const { seedFoodAccounts, seedDemoFoodPost } = require("./seedFood");
+const { seedFoodAccounts } = require("./seedFood");
+const { seedOpenFood, rotaSummary } = require("./openFood");
 const { seedAssignment03 } = require("./seedAssignment03");
 
 const DEMO_PASSWORD = process.env.SEED_USER_PASSWORD || "password123";
 const DEMO_ADMIN = { name: "Demo Admin", email: "admin@example.com" };
-const HOUR = 60 * 60 * 1000;
-const DAY = 24 * HOUR;
 
 // ---------------------------------------------------------------------------
 // 1. Admin
@@ -58,56 +58,9 @@ async function seedAdmin() {
 }
 
 // ---------------------------------------------------------------------------
-// 4. Extra surplus-food data (on top of seedFood's accounts and biryani post)
+// 4. Extra surplus-food data (on top of seedFood's accounts): open food for the next 15 days and
+//    a request from each coordinator that matches it (see openFood.js)
 // ---------------------------------------------------------------------------
-
-// A second open post in a COUNTED unit (meal boxes). It is never suggested for a request in kg,
-// because matching (#27) only compares posts whose units can be converted. Street Meals can
-// request meal boxes to see it matched. Skipped if the donor already has this post open.
-async function seedMealBoxPost(now) {
-  const donor = await User.findOne({ email: "food.donor@example.com" });
-  if (!donor) return null;
-  const title = "Vegetable pulao meal boxes";
-  const open = await FoodListing.findOne({
-    donor: donor._id, title, status: { $in: FoodListing.ACTIVE_STATUSES }, pickupEnd: { $gt: now }
-  });
-  if (open) return { listing: open, created: false };
-  const listing = await FoodListing.create({
-    donor: donor._id,
-    title,
-    description: "Packed meal boxes from a corporate lunch.",
-    quantity: 25,
-    remainingQuantity: 25,
-    unit: "meal_box",
-    dietaryTags: ["vegetarian", "halal"],
-    pickupLocation: { address: "Section 1, Mirpur 1, Dhaka", lat: 23.7956, lon: 90.3537 },
-    pickupStart: now,
-    pickupEnd: new Date(now.getTime() + 8 * HOUR)
-  });
-  return { listing, created: true };
-}
-
-// An open request for Hope Orphanage, 1.4 km from the biryani, so "Suggested food" (#27) and
-// "Reserve" (#28) work straight away. Skipped if they already have an open request.
-async function seedHopeRequest(now) {
-  const hope = await User.findOne({ email: "hope.orphanage@example.com" });
-  if (!hope) return null;
-  const open = await FoodRequest.findOne({
-    coordinator: hope._id, status: { $in: FoodRequest.OPEN_STATUSES }, deadline: { $gt: now }
-  });
-  if (open) return { request: open, created: false };
-  const request = await FoodRequest.create({
-    coordinator: hope._id,
-    quantity: 20,
-    unit: "kg",
-    dietaryNeeds: ["halal"],
-    location: { address: "Hope Orphanage, Road 3, Mirpur 10, Dhaka", lat: 23.8069, lon: 90.3687 },
-    deadline: new Date(now.getTime() + 2 * DAY),
-    peopleToServe: 60,
-    notes: "Dinner for the children. We can pick up by van."
-  });
-  return { request, created: true };
-}
 
 // Puts the pending coordinator in the admin review queue (#20) with a proof document.
 // The document is a placeholder (no real file in Cloudinary), so the admin can approve or reject
@@ -192,14 +145,17 @@ async function seedAll({ reset = false, now = new Date(), log = console.log } = 
       : `   cleared practice data: ${cleared.posts} posts, ${cleared.requests} requests, ${cleared.reservations} reservations`);
   }
   await seedFoodAccounts(); // also puts each demo account's status back (e.g. the waiting coordinator to pending)
-  const biryani = await seedDemoFoodPost(now);
-  const mealBoxes = await seedMealBoxPost(now);
-  const request = await seedHopeRequest(now);
+  const people = await User.find({ email: { $in: ["food.donor@example.com", "hope.orphanage@example.com", "street.meals@example.com"] } });
+  const by = (email) => people.find((user) => user.email === email);
+  const food = await seedOpenFood({
+    donor: by("food.donor@example.com"), hope: by("hope.orphanage@example.com"), street: by("street.meals@example.com"), now
+  });
   const proof = await seedWaitingProof();
   const said = (result, what) => result && log(`   ${result.created ? "added" : "kept"}  ${what}`);
-  said(biryani, "food post: 30 kg halal chicken biryani (Mirpur 2)");
-  said(mealBoxes, "food post: 25 vegetable pulao meal boxes (Mirpur 1)");
-  said(request, "Hope Orphanage request: 20 kg halal (Mirpur 10)");
+  log(`   ${rotaSummary(food.kgPosts, "30 kg halal food")}`);
+  log(`   ${rotaSummary(food.boxPosts, "25 meal boxes")}`);
+  said(food.hopeRequest, "Hope Orphanage request: 20 kg halal (Mirpur 10)");
+  said(food.streetRequest, "Street Meals request: 10 meal boxes (Kamalapur)");
   said(proof, "Waiting Coordinator's proof in the admin queue");
 
   log("5. Deliveries (Assignment 03)");
@@ -207,7 +163,7 @@ async function seedAll({ reset = false, now = new Date(), log = console.log } = 
   const total = (field) => Object.values(deliveries).reduce((sum, c) => sum + (c[field] || 0), 0);
   log(`   ${total("inserted")} records added, ${total("reset")} reset, ${total("skipped")} already there`);
 
-  return { admin, events, vendors, biryani, mealBoxes, request, proof, deliveries };
+  return { admin, events, vendors, ...food, request: food.hopeRequest, proof, deliveries };
 }
 
 function printLogins(admin, log = console.log) {
@@ -249,4 +205,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { seedAll, seedAdmin, seedMealBoxPost, seedHopeRequest, seedWaitingProof, resetDemoFood, DEMO_ADMIN };
+module.exports = { seedAll, seedAdmin, seedWaitingProof, resetDemoFood, DEMO_ADMIN };

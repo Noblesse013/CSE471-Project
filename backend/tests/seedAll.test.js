@@ -13,6 +13,7 @@ const CoordinatorCredential = require("../models/CoordinatorCredential");
 const Collector = require("../models/Collector");
 const Reservation = require("../models/Reservation");
 const { rankMatches } = require("../utils/matching");
+const { KG_POSTS } = require("../scripts/openFood");
 
 let mongod;
 const quiet = () => {};
@@ -56,13 +57,16 @@ describe("npm run seed:all", () => {
     assert.equal(waiting.status, "pending");
     assert.equal((await CoordinatorCredential.findOne({ user: waiting._id })).status, "pending");
 
-    // #27: Hope Orphanage's ready request is matched with the biryani; the meal boxes can't be (unit).
+    // #27: Hope Orphanage's ready request is matched with every kg post; the meal boxes can't be (unit).
     const hope = await User.findOne({ email: "hope.orphanage@example.com" });
     const request = await FoodRequest.findOne({ coordinator: hope._id });
-    const { matches, skipped } = rankMatches(await FoodListing.find(), request);
-    assert.deepEqual(matches.map((m) => m.listing.title), ["Chicken biryani"]);
-    assert.equal(matches[0].coversNeed, true);
-    assert.deepEqual(skipped, { unit: 1 });
+    const listings = await FoodListing.find();
+    const { matches, skipped } = rankMatches(listings, request);
+    const kg = listings.filter((l) => l.unit === "kg");
+    assert.ok(kg.length >= 5, "a kg post for every 72 hours of the next 15 days");
+    assert.equal(matches.length, kg.length);
+    assert.ok(matches.every((m) => KG_POSTS.some((p) => p.title === m.listing.title) && m.coversNeed));
+    assert.deepEqual(skipped, { unit: listings.length - kg.length });
   });
 
   test("is safe to run twice: nothing is added again and existing accounts keep their password", async () => {
