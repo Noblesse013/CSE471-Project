@@ -81,7 +81,7 @@ cd frontend && npm install && npm run dev     # app on http://localhost:5173
 | Command (in `backend/`) | What it adds |
 |---|---|
 | `npm run seed:all` | Demo accounts and data for every feature (`-- --reset` to start over) |
-| `npm run seed:showcase` | Surplus food data that stays usable for 2 days, with pickups in every after-delivery state |
+| `npm run seed:showcase` | Surplus food data that stays usable for at least 2 weeks, with pickups in every after-delivery state |
 | `npm run create-admin` | An admin account from `ADMIN_NAME`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` |
 
 Demo accounts use the password in `SEED_USER_PASSWORD` (default `password123`).
